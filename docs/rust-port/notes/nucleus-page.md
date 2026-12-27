@@ -9,14 +9,16 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 | Variable | Use |
 |---|---|
-| `MELEE_NUCLEUS_PAGE=1` | the row and the page |
+| `MELEE_NUCLEUS_PAGE=1` | our rows on the menus, and the pages behind them |
 | `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address (`tools/rust-port/nucleus/fixture.py` is a made-up site) and a fresh folder, never the real site |
 | `MELEE_NUCLEUS_PERF=1` | pump and frame times in the log, every 600 frames |
 
 ## How it fits together
 
-- `melee_modes/src/tu/mnnucleus.rs`: the list. `mnnucleus_options.rs`: Sort and filter (Y). `mnnucleus_search.rs` and
-  `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
+- `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
+- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time. A `Screen` says what
+  its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
+- `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
 - `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB), and what a row asks the
   host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why.
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.

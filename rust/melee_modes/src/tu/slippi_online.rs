@@ -278,7 +278,7 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         let step = if buttons & MenuInput_Up as u32 != 0 { count - 1 } else { 1 };
         let mut s = cur;
         for _ in 0..count {
-            s = (s + step) % count;
+            s = (s + step) % count; // semantics: allow(count is 5 or 6)
             if mn_80229938(MENU_KIND_8, s) != 0 {
                 break;
             }

@@ -2,7 +2,10 @@
 //! cursor.
 #![allow(non_snake_case, clippy::missing_safety_doc)]
 
-use super::mnevent::ext::{GObj_Create, GObj_InitUserData, HSD_GObjFree, HSD_GObjProc_RemoveProc, HSD_GObj_SetupProc, HSD_JObjClearFlagsAll, HSD_JObjSetFlagsAll};
+use super::mnevent::ext::{
+    GObj_Create, GObj_InitUserData, HSD_GObjFree, HSD_GObjProc_RemoveProc, HSD_GObj_SetupProc, HSD_JObjAddAnimAll, HSD_JObjAnimAll, HSD_JObjClearFlagsAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll,
+    HSD_JObjSetFlagsAll,
+};
 use super::mnmain::{line_sis, mn_804D6BB4};
 use core::ptr::null_mut;
 use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc};
@@ -97,6 +100,15 @@ pub(super) unsafe fn show(j: *mut HSD_JObj, on: bool) {
     } else {
         HSD_JObjSetFlagsAll(j, JOBJ_HIDDEN as u32);
     }
+}
+
+/// A model of the disc's, at its first frame.
+pub(super) unsafe fn load(desc: *const StaticModelDesc) -> *mut HSD_JObj {
+    let tree = HSD_JObjLoadJoint((*desc).joint);
+    HSD_JObjAddAnimAll(tree, (*desc).animjoint, (*desc).matanim_joint, (*desc).shapeanim_joint);
+    HSD_JObjReqAnimAll(tree, 0.0);
+    HSD_JObjAnimAll(tree);
+    tree
 }
 
 pub(super) unsafe fn joint_no(tree: *mut HSD_JObj, n: i32) -> *mut HSD_JObj {
@@ -258,6 +270,19 @@ pub(super) fn width(s: &str) -> f32 {
         }
     }
     w as f32
+}
+
+/// Where each of these names starts on a line of `room` font units, evenly spaced.
+pub(super) fn places(names: &[&str], room: f32) -> Vec<f32> {
+    let wide: f32 = names.iter().map(|n| width(n)).sum();
+    let gap = ((room - wide) / (names.len() - 1) as f32).min(40.0); // semantics: allow(menu drawing)
+    let mut x = 0.0;
+    let place = |n: &&str| {
+        let at = x;
+        x += width(n) + gap;
+        at
+    };
+    names.iter().map(place).collect()
 }
 
 /// The description bar's line, in the scale of its text.

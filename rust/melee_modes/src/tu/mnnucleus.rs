@@ -13,13 +13,14 @@
 
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
-use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, joint_no, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, WHITE, Z};
+use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, joint_no, load, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, WHITE, Z};
 use super::menu_rows::NUCLEUS_SEL;
 use super::mnevent::ext::{
     lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_SetupGXLink, HSD_GObjFree,
-    HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjAddAnimAll, HSD_JObjAnimAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll,
+    HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint,
 };
 use super::mnmain::{mn_804A04F0, mn_804D6BB8, mn_804D6BC8, MenMainPanel_Top};
+use super::mnrows::{self, MENU_KIND_ROWS};
 use super::nucleus_card::{card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
 use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, LINES, PIC_H, PIC_W, TABS};
 use core::ptr::{addr_of, addr_of_mut, null, null_mut};
@@ -31,12 +32,10 @@ use std::vec::Vec;
 
 /// The page's `cur_menu`: a kind the retail menu never enters (row 10 of `mn_803EB6B0` is empty).
 pub const MENU_KIND_NUCLEUS: u8 = 10;
-/// The Sort and filter page's: also empty, and never entered.
-pub const MENU_KIND_OPTIONS: u8 = 11;
+/// The replay list's, empty as well.
+const MENU_KIND_REPLAYS: u8 = 14;
 /// The name-entry keyboard's own, while the search has it.
 const MENU_KIND_NAMES: u8 = 0x12;
-/// Whose panel windows the page plays.
-const MENU_KIND_EVENT: usize = 7;
 
 // Event Match's animation settings (mnEvent_803EF740, 74C, 758): our copies
 static mut ENTER: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
@@ -254,7 +253,7 @@ pub unsafe fn tick() {
     if mn_804A04F0.cur_menu as i32 == MENU_KIND_MAIN as i32 && mn_804D6BC8.cooldown == 0 {
         UP.store(false, Ordering::Relaxed);
     }
-    super::mnnucleus_options::tick();
+    mnrows::tick();
     super::mnnucleus_search::tick();
     tick_list(false);
 }
@@ -266,7 +265,7 @@ unsafe fn tick_list(now: bool) {
 /// The scene is ending, or the page is opened again before the last visit was cleared away: free everything now.
 pub unsafe fn finish_now() {
     UP.store(false, Ordering::Relaxed);
-    super::mnnucleus_options::finish_now();
+    mnrows::finish_now();
     super::mnnucleus_search::finish_now();
     if let Some(h) = AWAY.take().and(host()) {
         (h.close)();
@@ -516,12 +515,9 @@ unsafe fn child(g: *mut HSD_GObj, n: i32) -> *mut HSD_JObj {
 /// Event Match's list model, only for its scroll arrows: its character icon, score and row marks are hidden.
 unsafe fn build_arrows() {
     let g = gobj_new(addr_of_mut!(GOBJS[MODEL]), 6, 7);
-    let tree = HSD_JObjLoadJoint(CON_EV.joint);
+    let tree = load(addr_of!(CON_EV));
     HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
     GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
-    HSD_JObjAddAnimAll(tree, CON_EV.animjoint, CON_EV.matanim_joint, CON_EV.shapeanim_joint);
-    HSD_JObjReqAnimAll(tree, 0.0);
-    HSD_JObjAnimAll(tree);
     for n in [4, 6, 10, 12] {
         show(joint_no(tree, n), false);
     }
@@ -682,8 +678,15 @@ impl View {
 
 // ---- the menu's panel, from mnmain's fn_80229BF4
 
-fn ours(kind: u8) -> bool {
-    matches!(kind, MENU_KIND_NUCLEUS | MENU_KIND_OPTIONS) && super::menu_rows::nucleus_enabled()
+/// A page of ours: the main menu row it is behind, whose light and title it has, and the menu whose panel windows it plays.
+unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
+    match kind {
+        _ if !super::menu_rows::nucleus_enabled() => None,
+        MENU_KIND_NUCLEUS => Some((NUCLEUS_SEL, MENU_KIND_EVENT)),
+        MENU_KIND_ROWS => mnrows::SCREEN.map(|s| (s.light, if s.shown == 7 { MENU_KIND_RULES } else { MENU_KIND_EVENT })),
+        MENU_KIND_REPLAYS => Some((SEL_MAIN_DATA as i32, MENU_KIND_EVENT)),
+        _ => None,
+    }
 }
 
 /// The search has the name-entry keyboard, its panel and its light.
@@ -691,9 +694,9 @@ unsafe fn searching(kind: u8) -> bool {
     kind == MENU_KIND_NAMES && super::mnnucleus_search::active()
 }
 
-/// The panel window a menu kind plays: our pages take Event Match's.
-pub fn panel_kind(kind: usize) -> usize {
-    if ours(kind as u8) { MENU_KIND_EVENT } else { kind }
+/// The panel window a menu kind plays.
+pub unsafe fn panel_kind(kind: usize) -> usize {
+    ours(kind as u8).map_or(kind, |p| p.1 as usize)
 }
 
 /// Our pages follow each other without the panel's enter and exit windows, which come from and go to a list of plates.
@@ -706,7 +709,7 @@ pub enum Cut {
     Idle,
 }
 pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
-    match (ours(from), ours(to)) {
+    match (ours(from).is_some(), ours(to).is_some()) {
         (true, true) => Cut::Same,
         (true, false) if searching(to) => Cut::Idle,
         // retail never goes from the names to a page of ours
@@ -715,9 +718,9 @@ pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
     }
 }
 
-/// Whether a menu kind has the page's light.
-pub unsafe fn lights(kind: u8) -> bool {
-    ours(kind) || searching(kind)
+/// The main menu row whose light a page of ours has.
+pub unsafe fn light(kind: u8) -> Option<i32> {
+    ours(kind).map(|p| p.0).or(searching(kind).then_some(NUCLEUS_SEL))
 }
 
 /// What we changed on the panel this frame, put back before its next animation step, so the menu's own animation always
@@ -747,12 +750,10 @@ pub unsafe fn panel_forget() {
 }
 
 /// `kind`: whose window the panel is in. On our pages: no "subject" strip, no Event Match table or side plate; the tab
-/// reads Main Menu, then Nucleus. The search's keyboard gets the tab only.
+/// reads Main Menu, then the row's title. The search's keyboard gets the tab only.
 pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
-    let list = ours(kind);
-    if !list && !searching(kind) {
-        return;
-    }
+    let list = ours(kind).is_some();
+    let Some(row) = light(kind) else { return };
     let tex = |n| first_tobj(joint_no(panel, n));
     let parts = [75, 88, 89].map(|n| {
         let j = joint_no(panel, n);
@@ -769,12 +770,12 @@ pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
         (*over).imagedesc = (*main).imagedesc;
     }
     if !title.is_null() {
-        (*title).imagedesc = title_image();
+        (*title).imagedesc = title_image(row);
     }
     PANEL = Some(Panel { parts, images });
 }
 
-// ---- the title: "Nucleus" in the letters of the disc's own title plates
+// ---- the title: the disc's own, or "Nucleus" in the letters of its title plates
 
 const TITLE_W: usize = 168;
 const TITLE_H: usize = 28;
@@ -827,24 +828,25 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Made on the first visit and kept. Blank when the letters are not there: no title rather than a wrong one.
-unsafe fn title_image() -> *mut HSD_ImageDesc {
-    static mut IMAGE: *mut HSD_ImageDesc = null_mut();
-    if IMAGE.is_null() {
-        let texels = title_texels(|k| disc_title(k)).unwrap_or_else(|| {
-            eprintln!("nucleus page: the menu's title letters are not the disc's, the title stays blank");
-            vec![0; TITLE_BYTES]
-        });
+/// A main menu row's. Made on the first visit and kept. Blank when the disc's are not there: no title rather than a wrong one.
+unsafe fn title_image(row: i32) -> *mut HSD_ImageDesc {
+    static mut IMAGES: [*mut HSD_ImageDesc; NUCLEUS_SEL as usize + 1] = [null_mut(); NUCLEUS_SEL as usize + 1];
+    let image = &mut IMAGES[row as usize];
+    if image.is_null() {
+        let texels = if row == NUCLEUS_SEL { title_texels(|k| disc_title(85, k)) } else { disc_title(84, row as usize) };
         let p = Box::leak(Box::new(Picture::new(TITLE_W, TITLE_H, 0)));
-        p.write(&texels);
-        IMAGE = p.desc();
+        p.write(&texels.unwrap_or_else(|| {
+            eprintln!("nucleus page: the menu's titles are not the disc's, the tab stays blank");
+            vec![0; TITLE_BYTES]
+        }));
+        *image = p.desc();
     }
-    IMAGE
+    *image
 }
 
-/// Title `k` of the panel's table (joint 85's texture animation).
-unsafe fn disc_title(k: usize) -> Option<Vec<u8>> {
-    let (_, m) = desc_at(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut 85)?;
+/// Title `k` of a table of the panel's: the texture animation of joint 85, or of 84 (the main menu's rows).
+unsafe fn disc_title(mut joint: usize, k: usize) -> Option<Vec<u8>> {
+    let (_, m) = desc_at(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut joint)?;
     if m.is_null() || (*m).matanim.is_null() || (*(*m).matanim).texanim.is_null() {
         return None;
     }
@@ -859,17 +861,9 @@ unsafe fn disc_title(k: usize) -> Option<Vec<u8>> {
     Some(core::slice::from_raw_parts((*i).image_ptr, TITLE_BYTES).to_vec())
 }
 
-/// Where each category starts on the strip, evenly spaced and clear of the count.
-fn tab_places() -> [f32; TABS.len()] {
-    let room = (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0;
-    let names: f32 = TABS.iter().map(|t| width(t.1)).sum();
-    let gap = ((room - names) / (TABS.len() - 1) as f32).min(40.0); // semantics: allow(menu drawing)
-    let mut x = 0.0;
-    TABS.map(|t| {
-        let at = x;
-        x += width(t.1) + gap;
-        at
-    })
+/// Where each category starts on the strip, clear of the count.
+fn tab_places() -> Vec<f32> {
+    places(&TABS.map(|t| t.1), (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0)
 }
 
 #[cfg(test)]

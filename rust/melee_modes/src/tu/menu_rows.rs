@@ -28,7 +28,8 @@ pub struct Extra {
     pub kind: i32, // the menu, and the row's number there
     pub sel: i32,
     pub label: &'static str,
-    pub line: fn() -> &'static str, // for the description bar
+    pub line: fn() -> &'static str, // for the description bar, read when the cursor comes to the row
+    /// A row may turn grey, but not come or go, while its menu is up: the plates are built with the menu.
     pub shown: fn() -> Shown,
     pub open: unsafe fn() -> bool, // A. true: a page of ours has the menu now
 }
@@ -128,10 +129,11 @@ pub(super) struct Label {
 pub(super) static mut LABELS: [Option<Label>; 4] = [const { None }; 4];
 /// The menu camera's eye (mn_8022BA1C, with the C-stick tilt): a label is drawn on its plate's line of sight.
 pub(super) static mut MENU_EYE: Option<Vec3> = None;
-const BOX_W: f32 = 400.0;
+/// As wide as the widest of the disc's labels ("Screen Display"): a longer one is squeezed, as those are.
+const BOX_W: f32 = 182.0;
 const FONT: f32 = 0.056;
-/// Offsets from the plate face's point on the z 17 plane to the text box (menu world units), tuned on screenshots.
-const DX: f32 = 10.65;
+/// From the plate face's point on the z 17 plane to the text's middle and top (menu world units), tuned on screenshots.
+const DX: f32 = -0.55;
 const DY: f32 = -0.8;
 
 /// `row`'s label, for a menu that is being built.
@@ -141,6 +143,7 @@ pub(super) unsafe fn label(menu: *mut MainMenuData, face: *mut HSD_JObj, row: &'
     (*t).box_size_x = BOX_W;
     (*t).box_size_y = 80.0;
     (*t).default_alignment = 1;
+    (*t).default_fitting = 1;
     HSD_SisLib_803A6B98(t, 0.0, 0.0, Some(row.label));
     // placed from the next think on (setting up the plate's matrices before it is attached would freeze them)
     (*t).hidden = 1;
@@ -168,7 +171,7 @@ pub(super) unsafe fn labels_place(menu: *mut MainMenuData) {
         // the plate's own depth hides a text drawn there: pull the point toward the eye along its line of sight to the
         // description's depth plane (z 17), so it stays on the plate under any tilt
         let k = if (p.z - e.z).abs() > 1e-3 { (Z - e.z) / (p.z - e.z) } else { 1.0 };
-        (*t).pos_x = e.x + (p.x - e.x) * k - 0.5 * BOX_W * FONT + DX;
+        (*t).pos_x = e.x + (p.x - e.x) * k + DX;
         (*t).pos_y = -(e.y + (p.y - e.y) * k) + DY;
     }
 }

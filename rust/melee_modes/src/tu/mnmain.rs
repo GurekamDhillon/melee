@@ -2938,7 +2938,7 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
 }
 /// port: on a row of ours the retail right-hand panel is not drawn. Its root loses the bits that make the draw walk draw it
 /// and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..), so no joint's own visibility is touched.
-const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
+pub(super) const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
 /// The root `preview_hide` took them from, and what it took: the same in every menu, they are one model.
 static mut PREVIEW_OFF: (*mut HSD_JObj, u32) = (::core::ptr::null_mut(), 0);
 unsafe fn preview_hide(root: *mut HSD_JObj) {
@@ -3238,6 +3238,9 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
     }
     HSD_JObjReqAnimAll(hover_jobj, (*hover_anim).start_frame);
     HSD_JObjAnimAll(hover_jobj);
+    if menu_rows::at(cur_menu as i32, (*user_data).hovered_selection as i32).is_some() {
+        preview_hide(hover_jobj); // port: from the first frame on, or it flashes
+    }
     mn_80229A7C(
         user_data,
         (*user_data).menu_kind as MenuKind,
@@ -3508,9 +3511,10 @@ pub unsafe extern "C" fn mn_8022C010(
     if menu_kind == MENU_KIND_MAIN as ::core::ffi::c_int {
         return selection;
     }
+    if let Some(row) = super::mnnucleus::light(menu_kind as u8) {
+        return row; // port: a page of ours has the light of the row it is behind
+    }
     match menu_kind {
-        // port: the Nucleus page and its two pages keep its row's light
-        10 | 11 | 18 if super::mnnucleus::lights(menu_kind as u8) => return NUCLEUS_SEL,
         1 | 6 | 7 | 8 | 9 | 10 | 33 => return 0 as ::core::ffi::c_int,
         2 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 => return 1 as ::core::ffi::c_int,
         3 => return 2 as ::core::ffi::c_int,

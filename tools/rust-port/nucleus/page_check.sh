@@ -109,11 +109,10 @@ while [ $# -gt 0 ]; do
     [ "$n" -ge 600 ] && ok "the match ran $n frames" || bad "the match ran $n frames, want 600"
     ;;
   norand)
-    src="$repo/rust/melee_modes/src/tu"
-    n=$(ls "$src"/mnnucleus*.rs "$src/nucleus_page.rs" "$src/menu_parts.rs" | wc -l)
-    grep -n "HSD_Rand" "$src"/mnnucleus*.rs "$src/nucleus_page.rs" "$src/menu_parts.rs"
+    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/{nucleus_page,menu_parts,menu_rows,mnrows}.rs)
+    grep -n "HSD_Rand" "${files[@]}"
     case $? in
-    1) ok "no HSD_Rand in $n files" ;;
+    1) ok "no HSD_Rand in ${#files[@]} files" ;;
     0) bad "the page calls HSD_Rand" ;;
     *) bad "norand: the page's files could not be read" ;;
     esac
@@ -122,7 +121,7 @@ while [ $# -gt 0 ]; do
     [ -f "$here/${1:-}_pad.txt" ] || { bad "visit: no ${1:-}_pad.txt"; break; }
     v=$1; shift; d="$out/visit-$v"; rm -rf "$d"; mkdir -p "$d/mods"; l="$d/run.log"
     tr -d '\r' <"$here/${v}_pad.txt" >"$d/pad.txt"
-    cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/mods/lab.wasm" 2>/dev/null
+    cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/mods/lab.wasm" || echo "visit: without that file the 1-P menu has no LAB row"
     n=$(awk '/^[0-9]/ {n += $1} END {print n + 1200}' "$d/pad.txt")
     play "visit-$v" 120 0 "$n" "$fast" MELEE_TURBO=1 MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$(ls "$here/${v}_pad2.txt" 2>/dev/null)" \
       MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d/mods" MELEE_SETTINGS_CFG="$d/settings.cfg" MELEE_AUDIO_CFG="$d/audio.cfg"

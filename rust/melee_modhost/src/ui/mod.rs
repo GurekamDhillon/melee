@@ -1643,7 +1643,8 @@ impl PresHost {
             if !is_presentation(&b) {
                 continue;
             }
-            if h.lab.is_none() && crate::lab::imports_lab(&b) {
+            let lab = h.lab.is_none() && crate::lab::imports_lab(&b);
+            if lab {
                 h.install_lab();
             }
             // the package dir: <dir>/<file stem>/ (textures), else the mods dir itself
@@ -1654,6 +1655,11 @@ impl PresHost {
                 Ok(i) => i,
                 Err(e) => {
                     eprintln!("modhost: ui: {} refused: {e} (build the mods with tools/rust-port/modhost/build_mods.sh, or cargo build --release inside rust/mods/<mod>)", f.display());
+                    if lab {
+                        // no match is given to a LAB that is not there
+                        h.lab = None;
+                        h.exts.pop();
+                    }
                     continue;
                 }
             };

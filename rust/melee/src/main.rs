@@ -46,6 +46,7 @@ mod skin_seed;
 use melee_ladder::skin_report;
 mod skin_art;
 mod skin_share;
+mod stage_check;
 mod skin_guard;
 mod skin_drawer;
 mod skin_store;

@@ -301,7 +301,7 @@ pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
     subdirs(mods).into_iter().filter(|n| !is_look(n) && has(&own, n) || has(&theirs, n)).collect()
 }
 
-fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
+pub(crate) fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = format!("{pre}{}", e.file_name().to_string_lossy());
         if !e.path().is_dir() {
@@ -716,6 +716,10 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
                 first_err = e;
                 continue;
             }
+        }
+        for t in targets.iter().filter(|_| cat == "stage") {
+            let v = crate::stage_check::verdict(mods, t, &mods.join(&mod_id).join("files").join(t), env.reference);
+            log(format!("install {}: {t}: {}", post.id, v.why.unwrap_or("it changes only the look")));
         }
         installed += 1;
         log(format!("install {}: {mod_id}: {} file(s) for {grp_name}", post.id, targets.len()));

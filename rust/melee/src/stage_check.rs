@@ -1,0 +1,842 @@
+//! Whether a stage file changes only how the stage looks. One player can then use it in an online match alone, so
+//! everything the match reads has to be the disc's. What this check cannot read, it refuses.
+//!
+//! Free are meshes, materials, pictures and their keys, lights, the fog's values and shadows. How long a mesh's animation
+//! lasts is not: stages wait for one and then draw from the match's random numbers (`grAnime_801C83D0`, `grbattle.rs`).
+
+use crate::cosmetics::{class_like, Archive, Walk, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
+use crate::skin_share::{Cache, Entry};
+use melee_engine::dat_custom::Bounds;
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashSet};
+use std::ops::Range;
+use std::path::Path;
+
+/// The rule's version. Raise it when the check changes what passes: every file is then checked again.
+pub const STAGE_RULE: u32 = 1;
+
+/// Why a file is refused, as the player reads it.
+type Why = &'static str;
+type Check = Result<(), Why>;
+const GROUND: Why = "it changes the ground";
+const POINTS: Why = "it moves spawns, camera or blast zones";
+const DATA: Why = "it changes stage data";
+const PARTS: Why = "it moves parts of the stage";
+const LENGTH: Why = "its animations last longer or shorter";
+const PARTICLES: Why = "its particles can change a match";
+const UNKNOWN: Why = "the game could not check it";
+
+/// The largest file read. It keeps every sum of offsets far inside a u32.
+const MAX_FILE: usize = 64 << 20;
+/// The most list items read in one file, several times what the largest stage needs. A list can run in a circle.
+const MAX_STEPS: usize = 1 << 22;
+const JOBJ_INSTANCE: u32 = 1 << 12;
+/// `grGroundParam`: the shadow's strength (`lbshadow.c`) and the magnifier's nine colours (`ifmagnify.c`) are only drawn.
+const DRAWN_PARAMS: [u32; 10] = [4, 0xB8, 0xBC, 0xC0, 0xC4, 0xC8, 0xCC, 0xD0, 0xD4, 0xD8];
+/// The two pictures the stages' code asks for by name (`grizumi.c` 726, `grpstadium.c` 237). Fountain of Dreams stops the
+/// game without its own.
+const ASKED: [&str; 2] = ["GrdIzumi_cd_wt_GrdIzumiDummy1_1_image_desc", "GrdPStadiumBG_OVDummy_mat6962_GrdPStadiumDummy_0_image_desc"];
+
+/// A file as the game has it in memory.
+struct File<'a> {
+    arc: &'a Archive<'a>,
+    starts: Bounds,
+    /// The places that wait for another file's symbol. The game sets them to NULL.
+    waiting: HashSet<u32>,
+    steps: Cell<usize>,
+}
+
+impl<'a> File<'a> {
+    fn new(arc: &'a Archive<'a>) -> Result<File<'a>, Why> {
+        let mut waiting = HashSet::new();
+        for &(_, first) in &arc.externs {
+            // each place holds the next one's offset
+            let mut at = first;
+            while at != u32::MAX {
+                let next = arc.word(at).map_err(|_| UNKNOWN)?;
+                if arc.relocs.contains(&at) || !waiting.insert(at) {
+                    return Err(UNKNOWN);
+                }
+                at = next;
+            }
+        }
+        let mut starts: Vec<u32> = arc.relocs.iter().filter_map(|&at| arc.word(at).ok()).chain(arc.roots.iter().map(|r| r.1)).collect();
+        starts.push(arc.data.len() as u32);
+        starts.sort_unstable();
+        starts.dedup();
+        Ok(File { arc, starts: Bounds(starts, 0), waiting, steps: Cell::new(0) })
+    }
+
+    fn word(&self, at: u32) -> Result<u32, Why> {
+        self.arc.word(at).map_err(|_| UNKNOWN)
+    }
+
+    fn ptr(&self, at: u32) -> Result<Option<u32>, Why> {
+        self.arc.ptr(at).map_err(|_| UNKNOWN)
+    }
+
+    /// A block's length: up to the next place something points at. The game reads a script on past such a place, to its
+    /// end command, a zero word.
+    fn len(&self, at: u32, script: bool) -> u32 {
+        let mut n = self.starts.extent(at);
+        while script && at + n < self.arc.data.len() as u32 && self.word((at + n).wrapping_sub(4)) != Ok(0) {
+            n += self.starts.extent(at + n);
+        }
+        n
+    }
+
+    /// The items of a list. Each has the place of the next one at `next`.
+    fn list(&self, first: Option<u32>, next: u32) -> Result<Vec<u32>, Why> {
+        let (mut items, mut at) = (Vec::new(), first);
+        while let Some(item) = at {
+            if self.steps.replace(self.steps.get() + 1) > MAX_STEPS {
+                return Err(UNKNOWN);
+            }
+            items.push(item);
+            at = self.ptr(item + next)?;
+        }
+        Ok(items)
+    }
+}
+
+/// A joint, the one above it, and what each animation set has for it: its own record, its meshes' and its shapes'. All
+/// three begin with {child, next}.
+struct Joint {
+    at: u32,
+    above: Option<usize>,
+    sets: Vec<[Option<u32>; 3]>,
+}
+
+/// A model with its joints in the order the game counts them (`Ground_801C3FA4`).
+struct Model<'a> {
+    f: &'a File<'a>,
+    joints: Vec<Joint>,
+    /// Per set: does it play over and over?
+    loops: Vec<u8>,
+}
+
+impl<'a> Model<'a> {
+    /// The records are found as `HSD_JObjAddAnimAll` does: child by child beside the joints. Nothing on the disc has
+    /// constraints or HSD class names here. Both could run other code, so a file that has one is refused.
+    fn new(f: &'a File<'a>, root: Option<u32>, sets: Vec<[Option<u32>; 3]>, loops: Vec<u8>) -> Result<Model<'a>, Why> {
+        let (mut joints, mut drawn) = (Vec::new(), HashSet::new());
+        let mut todo: Vec<_> = root.map(|r| (r, None, sets)).into_iter().collect();
+        while let Some((at, above, sets)) = todo.pop() {
+            let flags = f.word(at + 4)?;
+            let named = f.arc.class_name(at).map_err(|_| UNKNOWN)?.is_some_and(class_like);
+            if joints.len() >= MAX_OBJS || named || f.ptr(at + 0x3C)?.is_some() {
+                return Err(UNKNOWN);
+            }
+            if flags & (JOBJ_PTCL | JOBJ_SPLINE) == 0 {
+                Walk::draw_objs(f.arc, f.ptr(at + 0x10)?, &mut drawn).map_err(|_| UNKNOWN)?;
+            }
+            let step = |k: u32| -> Result<Vec<[Option<u32>; 3]>, Why> {
+                let mut to = vec![[None; 3]; sets.len()];
+                for (to, from) in to.iter_mut().flatten().zip(sets.iter().flatten()) {
+                    *to = from.map_or(Ok(None), |p| f.ptr(p + k))?;
+                }
+                Ok(to)
+            };
+            // the child is taken first. Only the root's own tree is animated, not the joints beside it (grAnime_801C8138)
+            if let Some(next) = f.ptr(at + 0xC)? {
+                todo.push((next, above, if above.is_some() { step(4)? } else { vec![[None; 3]; sets.len()] }));
+            }
+            if let (Some(child), 0) = (f.ptr(at + 8)?, flags & JOBJ_INSTANCE) {
+                todo.push((child, Some(joints.len()), step(0)?));
+            }
+            joints.push(Joint { at, above, sets });
+        }
+        Ok(Model { f, joints, loops })
+    }
+
+    /// An entry of `map_head`. `disc`: how many animation sets the disc's one has. The game takes a set by its number and
+    /// does not check it against the table, so the file's tables must be as long.
+    fn entry(f: &'a File<'a>, at: u32, disc: Option<usize>) -> Result<Model<'a>, Why> {
+        let mut sets = Vec::new();
+        for (t, k) in [4, 8, 0xC].into_iter().enumerate() {
+            let Some(table) = f.ptr(at + k)? else { continue };
+            let long = f.len(table, false) as usize / 4;
+            if disc.is_some_and(|n| long < n) {
+                return Err(PARTS);
+            }
+            let n = disc.unwrap_or(long);
+            sets.resize(n.max(sets.len()), [None; 3]);
+            for s in 0..n {
+                sets[s][t] = f.ptr(table + 4 * s as u32)?;
+            }
+        }
+        // the disc's tables end with a NULL
+        sets.resize(disc.unwrap_or_else(|| sets.iter().rposition(|s| *s != [None; 3]).map_or(0, |s| s + 1)), [None; 3]);
+        let mut loops = vec![0; sets.len()];
+        if let Some(at) = f.ptr(at + 0x28)? {
+            loops.copy_from_slice(f.arc.data.get(at as usize..at as usize + sets.len()).ok_or(UNKNOWN)?);
+        }
+        Model::new(f, f.ptr(at)?, sets, loops)
+    }
+
+    /// Where set `s` hangs an animation on these joints, in the order `JObjForeachAnim` looks at them, and the animation.
+    /// None there takes an older one away. `kinds`: 1 the joints' own, 2 the materials' and pictures', 4 the shapes'.
+    fn hangs(&self, joints: Range<usize>, s: usize, kinds: u32) -> Result<BTreeMap<(usize, usize, usize), Option<u32>>, Why> {
+        let (f, mut on) = (self.f, BTreeMap::new());
+        for i in joints {
+            let Joint { at, sets, .. } = &self.joints[i];
+            let [own, mesh, shape] = sets[s];
+            if let (Some(own), 1) = (own, kinds & 1) {
+                on.insert((i, 0, 0), f.ptr(own + 8)?);
+            }
+            if f.word(at + 4)? & (JOBJ_PTCL | JOBJ_SPLINE) != 0 {
+                continue;
+            }
+            let of = |record: Option<u32>| f.list(record.map_or(Ok(None), |r| f.ptr(r + 8))?, 0);
+            let (meshes, shapes) = (of(mesh)?, of(shape)?);
+            for (d, mesh) in f.list(f.ptr(at + 0x10)?, 4)?.into_iter().enumerate() {
+                if let (Some(record), Some(material), 2) = (meshes.get(d), f.ptr(mesh + 8)?, kinds & 2) {
+                    on.insert((i, d + 1, 0), f.ptr(record + 4)?);
+                    let pictures = f.list(f.ptr(record + 8)?, 0)?;
+                    for (t, picture) in f.list(f.ptr(material + 8)?, 4)?.into_iter().enumerate() {
+                        // the first one for the picture's id (lookupTextureAnim)
+                        let id = f.word(picture + 8)?;
+                        if let Some(p) = pictures.iter().find(|p| f.word(*p + 4) == Ok(id)) {
+                            on.insert((i, d + 1, t + 1), f.ptr(p + 8)?);
+                        }
+                    }
+                }
+                if let (Some(record), Some(polygons), 4) = (shapes.get(d), f.ptr(mesh + 0xC)?, kinds & 4) {
+                    if let (Some(first), 0x1000) = (f.ptr(record + 4)?, f.word(polygons + 0xC)? >> 16 & 0x3000) {
+                        on.insert((i, d + 1, usize::MAX), f.ptr(first + 4)?);
+                    }
+                }
+            }
+        }
+        Ok(on)
+    }
+
+    /// What a wait on these joints sees: flags and end frame of the first animation it finds. For every set alone, and for
+    /// every set started on top of another one, because that leaves the older animations it has no record for.
+    fn waits(&self, joints: Range<usize>, kinds: u32) -> Result<Vec<Option<(u32, u32)>>, Why> {
+        let sets = (0..self.loops.len()).map(|s| self.hangs(joints.clone(), s, kinds)).collect::<Result<Vec<_>, _>>()?;
+        let mut seen = Vec::new();
+        for old in &sets {
+            for new in &sets {
+                let mut on = old.clone();
+                on.extend(new);
+                let first = on.into_values().flatten().next();
+                seen.push(first.map(|a| Ok((self.f.word(a)?, self.f.word(a + 4)?))).transpose()?);
+            }
+        }
+        Ok(seen)
+    }
+
+    /// How far joint `i`'s records are from the first one of each set. An animation started by number takes the `i`-th
+    /// record in memory, whatever the tree says (grAnime_801C7C1C).
+    fn order(&self, i: usize) -> Vec<[Option<u32>; 3]> {
+        let from = |(set, first): (&[Option<u32>; 3], &[Option<u32>; 3])| std::array::from_fn(|t| Some(set[t]?.wrapping_sub(first[t]?)));
+        self.joints[i].sets.iter().zip(&self.joints[0].sets).map(from).collect()
+    }
+}
+
+/// The disc's file and the other one, side by side.
+struct Pair<'a> {
+    a: &'a File<'a>,
+    b: &'a File<'a>,
+    /// The blocks already compared, as scripts or not.
+    seen: HashSet<(u32, u32, bool)>,
+}
+
+impl<'a> Pair<'a> {
+    /// `n` bytes of an object, but for the words at `free`, and whole blocks where its pointers lead. Or neither has it.
+    fn equal(&mut self, x: impl Into<Option<u32>>, y: impl Into<Option<u32>>, n: u32, free: &[u32]) -> bool {
+        match (x.into(), y.into()) {
+            (Some(x), Some(y)) => self.follow(x, y, n, free, false),
+            (x, y) => x == y,
+        }
+    }
+
+    fn follow(&mut self, x: u32, y: u32, n: u32, free: &[u32], script: bool) -> bool {
+        let (a, b) = (self.a, self.b);
+        let kind = |f: &File, at: u32| (f.arc.relocs.contains(&at), f.waiting.contains(&at));
+        let mut todo = vec![(x, y, n, free)];
+        while let Some((x, y, n, free)) = todo.pop() {
+            let mut k = 0;
+            while k < n {
+                if free.contains(&k) {
+                    k += 4;
+                    continue;
+                }
+                let (p, q) = (x + k, y + k);
+                let (listed, waits) = kind(a, p);
+                if kind(b, q) != (listed, waits) {
+                    return false;
+                }
+                if listed {
+                    let (Ok(x), Ok(y)) = (a.word(p), b.word(q)) else { return false };
+                    if self.seen.insert((x, y, script)) {
+                        todo.push((x, y, a.len(x, script), &[]));
+                    }
+                } else if !waits && a.arc.data.get(p as usize) != b.arc.data.get(q as usize) {
+                    return false;
+                }
+                k += if listed || waits { 4 } else { 1 };
+            }
+        }
+        true
+    }
+
+    /// Flags but those that only steer the drawing, rest pose, constraints, and the spline of a joint that has one.
+    fn desc(&mut self, x: u32, y: u32) -> Result<bool, Why> {
+        let (f, g) = (self.a.word(x + 4)?, self.b.word(y + 4)?);
+        let meshes = if (f | g) & (JOBJ_PTCL | JOBJ_SPLINE) == 0 { 0x10 } else { 0 };
+        Ok((f ^ g) & !RENDER_FLAGS == 0 && self.equal(x, y, 0x40, &[0, 4, 8, 0xC, meshes, 0x38]))
+    }
+
+    /// The same joint, and in every set the same animation of it or none.
+    fn joint(&mut self, p: &Joint, q: &Joint) -> Result<bool, Why> {
+        if !self.desc(p.at, q.at)? {
+            return Ok(false);
+        }
+        for (x, y) in p.sets.iter().zip(&q.sets) {
+            // {child, next, animation, the constraints' animations, flags}
+            if !self.equal(x[0], y[0], 0x14, &[0, 4, 8]) {
+                return Ok(false);
+            }
+            let (Some(x), Some(y)) = (x[0], y[0]) else { continue };
+            // {flags, end frame, keys, the joint whose spline it follows}
+            let (x, y) = (self.a.ptr(x + 8)?, self.b.ptr(y + 8)?);
+            if !self.equal(x, y, 0x10, &[0xC]) {
+                return Ok(false);
+            }
+            let (Some(x), Some(y)) = (x, y) else { continue };
+            let same = match (self.a.ptr(x + 0xC)?, self.b.ptr(y + 0xC)?) {
+                (Some(x), Some(y)) => self.desc(x, y)?,
+                (x, y) => x == y,
+            };
+            if !same {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Joint `i` of one model and `j` of the other are always in the same place: they and all joints above them are the
+    /// same. So it is when neither model has the joint.
+    fn place(&mut self, m: &Model, i: usize, n: &Model, j: usize) -> Result<bool, Why> {
+        let (mut i, mut j) = (m.joints.get(i), n.joints.get(j));
+        while let (Some(p), Some(q)) = (i, j) {
+            if !self.joint(p, q)? {
+                return Ok(false);
+            }
+            (i, j) = (p.above.map(|i| &m.joints[i]), q.above.map(|j| &n.joints[j]));
+        }
+        Ok(i.is_none() && j.is_none() && m.loops == n.loops)
+    }
+
+    /// The joint tree and everything on it but meshes, materials and pictures. The first animation on a joint's meshes
+    /// has to last as long, for whoever waits for it.
+    fn whole(&mut self, m: &Model, n: &Model) -> Check {
+        if m.joints.len() != n.joints.len() || m.loops != n.loops {
+            return Err(PARTS);
+        }
+        for (i, (p, q)) in m.joints.iter().zip(&n.joints).enumerate() {
+            let shapes = p.sets.iter().zip(&q.sets).all(|(x, y)| self.equal(x[2], y[2], 0xC, &[0, 4]));
+            if !shapes || p.above != q.above || !self.joint(p, q)? {
+                return Err(PARTS);
+            }
+            // no stage waits for shapes alone
+            for kinds in [2, 6] {
+                if m.waits(i..i + 1, kinds)? != n.waits(i..i + 1, kinds)? {
+                    return Err(LENGTH);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `itemdata`: pointers to {kind, article}, up to a NULL (`Ground_801C0800`).
+    fn items(&mut self, x: u32, y: u32) -> Check {
+        let (a, b) = (self.a, self.b);
+        for i in 0.. {
+            let (p, q) = match (a.ptr(x + 4 * i)?, b.ptr(y + 4 * i)?) {
+                (Some(p), Some(q)) => (p, q),
+                (None, None) => break,
+                _ => return Err(DATA),
+            };
+            let (Some(s), Some(t)) = (a.ptr(p + 4)?, b.ptr(q + 4)?) else { return Err(DATA) };
+            // the article's states are at 0xC, its model at 0x10
+            let (Some(u), Some(v)) = (a.ptr(s + 0xC)?, b.ptr(t + 0xC)?) else { return Err(DATA) };
+            let (Some(d), Some(e)) = (a.ptr(s + 0x10)?, b.ptr(t + 0x10)?) else { return Err(DATA) };
+            if !(self.equal(p, q, 4, &[]) && self.equal(s, t, 0x18, &[0xC, 0x10]) && self.equal(d, e, 0x10, &[0])) {
+                return Err(DATA);
+            }
+            // a state: {the joints' animation, the meshes', parameters, script}
+            let (mut m, mut n) = (Vec::new(), Vec::new());
+            for k in (0..a.len(u, false) / 0x10).map(|k| 0x10 * k) {
+                if !(self.equal(u + k, v + k, 0xC, &[0, 4]) && self.follow(u + k + 0xC, v + k + 0xC, 4, &[], true)) {
+                    return Err(DATA);
+                }
+                m.push([a.ptr(u + k)?, a.ptr(u + k + 4)?, None]);
+                n.push([b.ptr(v + k)?, b.ptr(v + k + 4)?, None]);
+            }
+            let loops = vec![0; m.len()];
+            let (m, n) = (Model::new(a, a.ptr(d)?, m, loops.clone())?, Model::new(b, b.ptr(e)?, n, loops)?);
+            self.whole(&m, &n).map_err(|_| DATA)?;
+        }
+        Ok(())
+    }
+
+    /// `map_texg`, the particles' pictures. A match reads how many a group has, whether each is there and the palette
+    /// flag (`psInitDataBankLocate`, `psEnableTexture`). Groups after the disc's are free.
+    fn particle_pictures(&self, x: u32, y: u32) -> Result<bool, Why> {
+        let (a, b) = (self.a, self.b);
+        let groups = a.word(x)?;
+        if b.word(y)? < groups {
+            return Ok(false);
+        }
+        for g in (1..=groups).map(|g| 4 * g) {
+            let (p, q) = (a.word(x + g)?, b.word(y + g)?);
+            if p == 0 || q == 0 {
+                if p == q {
+                    continue;
+                }
+                return Ok(false);
+            }
+            // offsets from the bank. {pictures, format, palette format, width, height, palettes and flag, then a place for each}
+            let (p, q) = (x.checked_add(p).ok_or(UNKNOWN)?, y.checked_add(q).ok_or(UNKNOWN)?);
+            let n = a.word(p)?;
+            if n != b.word(q)? || a.word(p + 0x14)? != b.word(q + 0x14)? {
+                return Ok(false);
+            }
+            for k in (0..n).map(|k| 0x18 + 4 * k) {
+                if (a.word(p + k)? == 0) != (b.word(q + k)? == 0) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// `map_head`'s points, which the game looks up by id: where fighters and items appear, the corners of the camera and
+    /// of the blast zones. `ma`, `mb`: the models.
+    fn points(&mut self, x: u32, y: u32, ma: &[u32], mb: &[u32]) -> Check {
+        let (a, b) = (self.a, self.b);
+        let count = a.word(x + 4)?;
+        if b.word(y + 4)? != count {
+            return Err(POINTS);
+        }
+        let (p, q) = (a.ptr(x)?, b.ptr(y)?);
+        for r in (0..count).map(|r| 0xC * r) {
+            // {the first joint of the model they are on, {joint number, id} each, how many}
+            let (p, q) = (p.ok_or(UNKNOWN)? + r, q.ok_or(UNKNOWN)? + r);
+            let on = |f: &File, at: u32, models: &[u32]| -> Result<Option<usize>, Why> {
+                let root = f.ptr(at)?;
+                Ok(models.iter().position(|m| root.is_some() && f.ptr(*m) == Ok(root)))
+            };
+            let n = a.word(p + 8)?;
+            let (Some(k), Some(l), true) = (on(a, p, ma)?, on(b, q, mb)?, b.word(q + 8)? == n) else { return Err(POINTS) };
+            if k != l {
+                return Err(POINTS);
+            }
+            let m = Model::entry(a, ma[k], None)?;
+            let o = Model::entry(b, mb[k], Some(m.loops.len()))?;
+            let (Some(p), Some(q)) = (a.ptr(p + 4)?, b.ptr(q + 4)?) else { return Err(UNKNOWN) };
+            for i in (0..n).map(|i| 4 * i) {
+                let (p, q) = (a.word(p + i)?, b.word(q + i)?);
+                if p as u16 != q as u16 || !self.place(&m, (p >> 16) as usize, &o, (q >> 16) as usize)? {
+                    return Err(POINTS);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// `map_head`: {points, how many, models, how many, splines, how many}, then lights and shadows.
+    fn head(&mut self, x: u32, y: u32) -> Check {
+        let (a, b) = (self.a, self.b);
+        if !self.equal(x + 0xC, y + 0xC, 0xC, &[]) {
+            return Err(PARTS);
+        }
+        let count = a.word(x + 0xC)?;
+        let models = |f: &File, at: Option<u32>| -> Result<Vec<u32>, Why> {
+            let at = at.filter(|at| (*at as usize + 0x34 * count as usize) <= f.arc.data.len()).ok_or(UNKNOWN)?;
+            Ok((0..count).map(|k| at + 0x34 * k).collect())
+        };
+        let (ma, mb) = (models(a, a.ptr(x + 8)?)?, models(b, b.ptr(y + 8)?)?);
+        self.points(x, y, &ma, &mb)?;
+        for (x, y) in ma.into_iter().zip(mb) {
+            self.model(x, y)?;
+        }
+        Ok(())
+    }
+
+    fn model(&mut self, x: u32, y: u32) -> Check {
+        let (a, b) = (self.a, self.b);
+        // the ground that moves with a joint
+        if !self.equal(x + 0x20, y + 0x20, 8, &[]) {
+            return Err(GROUND);
+        }
+        // Final Destination draws a colour until it is not the fog's (grlast.c 655)
+        if a.ptr(x + 0x1C)?.is_some() != b.ptr(y + 0x1C)?.is_some() {
+            return Err(DATA);
+        }
+        let m = Model::entry(a, x, None)?;
+        let n = Model::entry(b, y, Some(m.loops.len()))?;
+        self.whole(&m, &n)?;
+        if !self.equal(x + 0x2C, y + 0x2C, 8, &[]) || (0..m.joints.len()).any(|i| m.order(i) != n.order(i)) {
+            return Err(PARTS);
+        }
+        // the entry's camera. One with a field of view is two words shorter
+        let (c, d) = (a.ptr(x + 0x10)?, b.ptr(y + 0x10)?);
+        let size = if c.is_some_and(|c| a.word(c + 4).is_ok_and(|w| w as u16 == 1)) { 0x38 } else { 0x40 };
+        if !self.equal(c, d, size, &[]) || !self.equal(x + 0x14, y + 0x14, 4, &[]) {
+            return Err(POINTS);
+        }
+        Ok(())
+    }
+}
+
+/// The same bytes, and every pointer leads to a block that is the same, wherever the blocks sit in their files.
+#[allow(dead_code)] // the effects installer compares one part of a fighter file with it
+pub(crate) fn same_graph(a: &Archive, at_a: u32, b: &Archive, at_b: u32) -> bool {
+    let (Ok(a), Ok(b)) = (File::new(a), File::new(b)) else { return false };
+    let n = a.len(at_a, false);
+    Pair { a: &a, b: &b, seen: HashSet::new() }.equal(at_a, at_b, n, &[])
+}
+
+/// Everything the match reads from a stage file is the same in both. Err: what the player is told.
+pub fn looks_only(disc: &[u8], file: &[u8]) -> Check {
+    let parse = |dat| Archive::parse(dat).map(|arc| Archive { lax: true, ..arc }).map_err(|_| UNKNOWN);
+    let (a, b) = (parse(disc)?, parse(file)?);
+    let (a, b) = (File::new(&a)?, File::new(&b)?);
+    let find = |f: &File, name: &str| f.arc.roots.iter().find(|r| r.0 == name).map(|r| r.1);
+    if b.arc.roots.iter().any(|r| find(&a, &r.0).is_none()) {
+        return Err(UNKNOWN);
+    }
+    let mut both = Pair { a: &a, b: &b, seen: HashSet::new() };
+    for (name, x) in &a.arc.roots {
+        let (name, x) = (name.as_str(), *x);
+        let picture = ["_image", "_image_desc", "_tlut", "_tlut_desc"].iter().any(|end| name.ends_with(end));
+        let y = match find(&b, name) {
+            Some(y) => y,
+            None if picture && !ASKED.contains(&name) => continue,
+            None => return Err(UNKNOWN),
+        };
+        let n = a.len(x, false);
+        let (same, why) = match name {
+            "map_head" => (both.head(x, y).map(|()| true)?, UNKNOWN),
+            "itemdata" => (both.items(x, y).map(|()| true)?, UNKNOWN),
+            // both are read by their size, and other blocks can follow without a start of their own
+            "coll_data" => (both.equal(x, y, 0x2C, &[]), GROUND),
+            "quake_model_set" => (both.equal(x, y, 0x10, &[]), DATA),
+            "grGroundParam" => (both.equal(x, y, n, &DRAWN_PARAMS), DATA),
+            // a table of scripts
+            "ALDYakuAll" => (both.follow(x, y, n, &[], true), DATA),
+            "map_ptcl" => (both.equal(x, y, n, &[]), PARTICLES),
+            "map_texg" => (both.particle_pictures(x, y)?, PARTICLES),
+            // the lights
+            "map_plit" => (true, UNKNOWN),
+            _ => (picture || both.equal(x, y, n, &[]), DATA),
+        };
+        if !same {
+            return Err(why);
+        }
+    }
+    Ok(())
+}
+
+pub struct Verdict {
+    #[allow(dead_code)] // the match compares it with the file it is about to load
+    pub sha256: [u8; 32],
+    /// None: it changes only the look.
+    pub why: Option<&'static str>,
+}
+
+/// The answer for one file, by its disc name ("GrPs1.usd"). It is remembered in `<mods>/.looks/stage-checks.json`. Reads
+/// and hashes the file: never on the game thread.
+pub fn verdict(mods: &Path, name: &str, file: &Path, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Verdict {
+    let Ok(data) = melee_core::inlimits::read_capped(file, MAX_FILE) else { return Verdict { sha256: [0; 32], why: Some(UNKNOWN) } };
+    let sha256 = melee_data::sysfiles::sha256(&data);
+    let (path, key) = (mods.join(".looks").join("stage-checks.json"), melee_engine::skins_host::hex32(&sha256));
+    let stem = name.split('.').next().unwrap_or(name);
+    let mut cache = Cache::load(&path, STAGE_RULE);
+    if let Some(e) = cache.entries.get(&key).filter(|e| e.slot == stem) {
+        let why = [GROUND, POINTS, DATA, PARTS, LENGTH, PARTICLES].into_iter().find(|why| *why == e.note);
+        return Verdict { sha256, why: (!e.ok).then(|| why.unwrap_or(UNKNOWN)) };
+    }
+    // the two languages differ only in their text, and the installer copies a .dat over the .usd: either will do
+    let other = format!("{stem}{}", if name.ends_with(".usd") { ".dat" } else { ".usd" });
+    let mut answer: Option<Check> = None;
+    for disc in [name, &other].into_iter().filter_map(disc) {
+        let this = looks_only(&disc, &data);
+        answer = answer.filter(|_| this.is_err()).or(Some(this));
+    }
+    // no disc file to compare with is no answer, so it is not remembered
+    if let Some(answer) = answer {
+        let note = answer.err().unwrap_or_default().into();
+        cache.entries.insert(key, Entry { ok: answer.is_ok(), note, slot: stem.into(), partner: String::new() });
+        cache.save(&path, STAGE_RULE);
+    }
+    Verdict { sha256, why: answer.unwrap_or(Err(UNKNOWN)).err() }
+}
+
+/// Every file of the mod is a stage file that changes only the look.
+#[allow(dead_code)] // the search on Slippi asks
+pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> bool {
+    let (dir, mut files) = (mods.join(id), Vec::new());
+    crate::nucleus::install::list_files(&dir, "", 0, &mut files);
+    files.retain(|f| f != "mod.json");
+    let stage = |f: &str| f.strip_prefix("files/").filter(|n| melee_data::modreg::skin_file_retail(n.as_bytes()) >= 0).map(str::to_string);
+    let Some(names) = files.iter().map(|f| stage(f)).collect::<Option<Vec<_>>>() else { return false };
+    !names.is_empty() && names.iter().all(|n| verdict(mods, n, &dir.join("files").join(n), disc).why.is_none())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nucleus::installed::tests::Tmp;
+    use melee_runtime::dat::DatBuilder;
+    use std::collections::HashMap;
+
+    /// A made-up stage: named blocks, the pointers between them and the public names.
+    #[derive(Clone)]
+    struct Stage {
+        blocks: Vec<(&'static str, Vec<u8>)>,
+        /// (block, place in it, block it leads to)
+        ptrs: Vec<(&'static str, usize, &'static str)>,
+        names: Vec<(&'static str, &'static str)>,
+    }
+
+    impl Stage {
+        fn new() -> Stage {
+            let blocks = [
+                // the ground: {vertices, how many}
+                ("coll", 0x2C), ("vertices", 0x10), ("params", 0xDC), ("yakumono", 8),
+                // one item with one state
+                ("items", 8), ("item", 8), ("article", 0x18), ("states", 0x10), ("item model", 0x10), ("item joint", 0x40),
+                ("script", 8), ("script end", 8), ("scripts", 12),
+                ("head", 0x30), ("points", 0xC), ("ids", 8), ("models", 0x68), ("splines", 4), ("spline", 0x18), ("spline points", 0x18),
+                // model 0: the points
+                ("p0", 0x40), ("p1", 0x40),
+                // model 1: a root and the platform below it. One set moves the platform and animates the picture on the root
+                ("m0", 0x40), ("m1", 0x40), ("links", 8), ("loops", 4),
+                ("anims", 8), ("records", 0x14), ("record 1", 0x14), ("move", 0x10), ("track", 0x14), ("keys", 4),
+                ("mesh anims", 8), ("mesh records", 0x18), ("material anim", 0x10), ("picture anim", 0x18), ("lasts", 0x10), ("glow", 0x14), ("glow keys", 4),
+                ("mesh", 0x10), ("material", 0x18), ("picture", 0x5C), ("polygons", 0x18), ("image", 0x18), ("pixels", 0x20),
+                // more of the same, not in use
+                ("mesh 2", 0x10), ("material anim 2", 0x10), ("lasts 2", 0x10),
+                ("particles", 0x20), ("particle pictures", 0x40),
+            ];
+            let mut s = Stage {
+                blocks: blocks.map(|(name, n)| (name, vec![0; n])).to_vec(),
+                ptrs: vec![
+                    ("coll", 0, "vertices"),
+                    ("items", 0, "item"), ("item", 4, "article"), ("article", 0xC, "states"), ("article", 0x10, "item model"),
+                    ("item model", 0, "item joint"), ("states", 0xC, "script"), ("scripts", 4, "script"),
+                    ("head", 0, "points"), ("head", 8, "models"), ("head", 0x10, "splines"), ("splines", 0, "spline"), ("spline", 8, "spline points"),
+                    ("points", 0, "p0"), ("points", 4, "ids"), ("p0", 8, "p1"),
+                    ("models", 0, "p0"), ("models", 0x34, "m0"), ("m0", 8, "m1"), ("m0", 0x10, "mesh"),
+                    ("models", 0x38, "anims"), ("models", 0x3C, "mesh anims"), ("models", 0x54, "links"), ("models", 0x5C, "loops"),
+                    ("anims", 0, "records"), ("records", 0, "record 1"), ("record 1", 8, "move"), ("move", 8, "track"), ("track", 0x10, "keys"),
+                    ("mesh anims", 0, "mesh records"), ("mesh records", 8, "material anim"), ("material anim", 8, "picture anim"),
+                    ("picture anim", 8, "lasts"), ("lasts", 8, "glow"), ("glow", 0x10, "glow keys"),
+                    ("mesh", 8, "material"), ("mesh", 0xC, "polygons"), ("material", 8, "picture"), ("picture", 0x4C, "image"), ("image", 0, "pixels"),
+                    ("material anim 2", 4, "lasts 2"),
+                ],
+                names: vec![
+                    ("map_head", "head"), ("coll_data", "coll"), ("grGroundParam", "params"), ("itemdata", "items"), ("ALDYakuAll", "scripts"),
+                    ("yakumono_param", "yakumono"), ("map_ptcl", "particles"), ("map_texg", "particle pictures"), ("Wall_image_desc", "image"),
+                ],
+            };
+            for (block, at, v) in [
+                ("coll", 4, 2), ("script", 0, 0x1000_0001), ("script", 4, 0x2000_0002), ("script end", 0, 0x3000_0003),
+                // two points, 1 on joint 1 and 2 on joint 0
+                ("head", 4, 1), ("head", 0xC, 2), ("head", 0x14, 1), ("points", 8, 2), ("ids", 0, 0x0001_0001), ("ids", 4, 0x0000_0002),
+                ("models", 0x58, 1), ("links", 4, 0x0001_0000),
+                // key data of one byte, for the height; the picture's animation is found by its id
+                ("track", 4, 1), ("track", 0xC, 6 << 24), ("picture", 8, 1), ("picture anim", 4, 1),
+                // one group with one picture
+                ("particles", 0, 0x40 << 16), ("particle pictures", 0, 1), ("particle pictures", 4, 8), ("particle pictures", 8, 1), ("particle pictures", 0x20, 0x30),
+            ] {
+                s.put(block, at, v);
+            }
+            for (block, at, v) in [("vertices", 8, 10.0), ("p1", 0x30, 5.0), ("m1", 0x30, 20.0), ("move", 4, 100.0), ("lasts", 4, 60.0), ("lasts 2", 4, 7.0)] {
+                s.put(block, at, f32::to_bits(v));
+            }
+            s
+        }
+        fn put(&mut self, block: &str, at: usize, v: u32) {
+            let b = &mut self.blocks.iter_mut().find(|b| b.0 == block).unwrap().1;
+            b[at..at + 4].copy_from_slice(&v.to_be_bytes());
+        }
+        /// The place leads to another block now.
+        fn lead(&mut self, block: &'static str, at: usize, to: &'static str) {
+            self.ptrs.retain(|p| (p.0, p.1) != (block, at));
+            self.ptrs.push((block, at, to));
+        }
+        fn dat(&self) -> Vec<u8> {
+            let mut d = DatBuilder::new();
+            let mut at = HashMap::new();
+            for (name, b) in &self.blocks {
+                let to = d.alloc(b.len(), 4);
+                d.data[to as usize..].copy_from_slice(b);
+                at.insert(*name, to);
+            }
+            for (block, k, to) in &self.ptrs {
+                d.put_ptr(at[block] + *k as u32, at[to]);
+            }
+            for (name, block) in &self.names {
+                d.public(name, at[block]);
+            }
+            d.finish()
+        }
+    }
+
+    /// The answer for the made-up stage after `edit`.
+    fn after(edit: impl Fn(&mut Stage)) -> Check {
+        let mut s = Stage::new();
+        edit(&mut s);
+        looks_only(&Stage::new().dat(), &s.dat())
+    }
+
+    #[test]
+    fn a_texture_change_is_a_look() {
+        assert_eq!(after(|_| ()), Ok(()));
+        assert_eq!(after(|s| s.put("pixels", 0, 0xF00D)), Ok(()));
+        assert_eq!(after(|s| s.put("glow keys", 0, 0xF00D)), Ok(()), "other keys");
+        assert_eq!(after(|s| s.lead("mesh", 4, "mesh 2")), Ok(()), "one more mesh");
+        assert_eq!(after(|s| s.blocks.rotate_left(20)), Ok(()), "the blocks in another order");
+        assert_eq!(after(|s| s.put("params", 0xB8, 0xF00D)), Ok(()), "the magnifier's colour");
+        assert_eq!(after(|s| s.names.retain(|n| n.0 != "Wall_image_desc")), Ok(()), "the name of a picture nobody asks for");
+    }
+
+    #[test]
+    fn a_moved_collision_vertex_fails() {
+        assert_eq!(after(|s| s.put("vertices", 8, 0)), Err(GROUND));
+        assert_eq!(after(|s| s.put("links", 4, 0)), Err(GROUND), "the ground on another joint");
+    }
+
+    #[test]
+    fn a_changed_spawn_point_fails() {
+        assert_eq!(after(|s| s.put("ids", 0, 0x0001_0003)), Err(POINTS), "another id");
+        assert_eq!(after(|s| s.put("ids", 4, 0x0001_0002)), Err(POINTS), "another joint");
+        assert_eq!(after(|s| s.put("p1", 0x30, 0)), Err(POINTS), "the joint is elsewhere");
+        assert_eq!(after(|s| s.lead("points", 0, "p1")), Err(POINTS), "a joint that is no model's first");
+    }
+
+    #[test]
+    fn a_changed_platform_animation_fails() {
+        for (block, at) in [("keys", 0), ("move", 4), ("loops", 0), ("m1", 0x30), ("m1", 4), ("spline points", 0), ("record 1", 0x10)] {
+            assert_eq!(after(|s| s.put(block, at, 0x0100_0010)), Err(PARTS), "{block}");
+        }
+        assert_eq!(after(|s| s.lead("m1", 0xC, "p1")), Err(PARTS), "one more joint");
+        assert_eq!(after(|s| s.lead("record 1", 8, "lasts")), Err(PARTS), "another animation");
+    }
+
+    #[test]
+    fn a_longer_background_animation_fails() {
+        assert_eq!(after(|s| s.put("lasts", 4, 0)), Err(LENGTH));
+        assert_eq!(after(|s| s.put("picture anim", 4, 9)), Err(LENGTH), "the picture has another id: no animation");
+        let in_front = |s: &mut Stage| {
+            s.lead("m0", 0x10, "mesh 2");
+            s.lead("mesh 2", 4, "mesh");
+            s.lead("mesh 2", 8, "material");
+            s.lead("mesh records", 8, "material anim 2");
+            s.lead("material anim 2", 0, "material anim");
+        };
+        assert_eq!(after(in_front), Err(LENGTH), "one more animated mesh in front");
+    }
+
+    #[test]
+    fn changed_particle_commands_fail() {
+        assert_eq!(after(|s| s.put("particles", 0x10, 1)), Err(PARTICLES));
+        assert_eq!(after(|s| s.put("particle pictures", 0x38, 0xF00D)), Ok(()), "a picture");
+    }
+
+    #[test]
+    fn changed_stage_data_fails() {
+        for (block, at) in [("params", 8), ("yakumono", 4), ("item", 0), ("article", 4), ("states", 8), ("item model", 4), ("item joint", 0x30)] {
+            assert_eq!(after(|s| s.put(block, at, 5)), Err(DATA), "{block}");
+        }
+    }
+
+    #[test]
+    fn a_change_behind_an_inner_pointer_fails() {
+        // a free name leads into the script, so the block ends there. The game reads on
+        let split = |s: &mut Stage| s.names.push(("Inner_image", "script end"));
+        let (mut disc, mut file) = (Stage::new(), Stage::new());
+        split(&mut disc);
+        split(&mut file);
+        assert_eq!(looks_only(&disc.dat(), &file.dat()), Ok(()));
+        file.put("script end", 0, 0x3000_0004);
+        assert_eq!(looks_only(&disc.dat(), &file.dat()), Err(DATA));
+    }
+
+    #[test]
+    fn unknown_content_fails() {
+        assert_eq!(after(|s| s.names.push(("extra", "script"))), Err(UNKNOWN));
+        assert_eq!(after(|s| s.names.retain(|n| n.0 != "map_texg")), Err(UNKNOWN));
+        assert_eq!(after(|s| s.lead("mesh", 4, "mesh")), Err(UNKNOWN), "a list in a circle");
+        assert_eq!(after(|s| s.lead("m1", 0xC, "m1")), Err(UNKNOWN), "joints in a circle");
+        assert_eq!(after(|s| s.lead("m1", 0x3C, "keys")), Err(UNKNOWN), "a constraint");
+        let (disc, whole) = (Stage::new().dat(), Stage::new().dat());
+        for n in 0..whole.len() {
+            assert_eq!(looks_only(&disc, &whole[..n]), Err(UNKNOWN), "cut off at {n:#x}");
+        }
+        // every pointer in turn leads outside the file, and to its last bytes, where only a picture could be
+        let n = u32::from_be_bytes(whole[4..8].try_into().unwrap());
+        let relocs = 0x20 + n as usize;
+        for i in 0..Stage::new().ptrs.len() {
+            let at = 0x20 + u32::from_be_bytes(whole[relocs + 4 * i..][..4].try_into().unwrap()) as usize;
+            for to in [u32::MAX, n, n - 2] {
+                let mut file = whole.clone();
+                file[at..at + 4].copy_from_slice(&to.to_be_bytes());
+                let answer = looks_only(&disc, &file);
+                assert!(answer.is_err() || to == n - 2, "pointer {i} to {to:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_verdict_is_remembered() {
+        let mods = Tmp::new("stage-verdict");
+        let (disc, file) = (Stage::new().dat(), mods.0.join("files.dat"));
+        let reads = Cell::new(0);
+        let ask = |bytes: &[u8]| {
+            std::fs::write(&file, bytes).unwrap();
+            reads.set(0);
+            let v = verdict(&mods.0, "GrXx.dat", &file, &mut |name| {
+                reads.set(reads.get() + 1);
+                (name == "GrXx.dat").then(|| disc.clone())
+            });
+            (v.why, reads.get() > 0)
+        };
+        assert_eq!(ask(&disc), (None, true));
+        assert_eq!(ask(&disc), (None, false));
+        let mut moved = Stage::new();
+        moved.put("vertices", 8, 0);
+        assert_eq!(ask(&moved.dat()), (Some(GROUND), true), "a changed file");
+        assert_eq!(ask(&moved.dat()), (Some(GROUND), false));
+        let kept = mods.0.join(".looks/stage-checks.json");
+        Cache::load(&kept, STAGE_RULE).save(&kept, STAGE_RULE + 1);
+        assert_eq!(ask(&disc), (None, true), "another rule");
+        // no disc: no answer, and none to remember
+        std::fs::remove_file(&kept).unwrap();
+        assert_eq!(verdict(&mods.0, "GrXx.dat", &file, &mut |_| None).why, Some(UNKNOWN));
+        assert!(!kept.exists());
+    }
+
+    #[test]
+    fn a_mod_with_anything_else_is_no_look() {
+        let mods = Tmp::new("stage-mod");
+        let mut disc = |_: &str| Some(Stage::new().dat());
+        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "no mod");
+        mods.put("m/mod.json", "{}");
+        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "no stage file");
+        std::fs::create_dir_all(mods.0.join("m/files")).unwrap();
+        std::fs::write(mods.0.join("m/files/GrPs1.usd"), Stage::new().dat()).unwrap();
+        assert!(mod_is_looks_only(&mods.0, "m", &mut disc));
+        mods.put("m/files/GrOp.dat", "no stage");
+        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "one that fails");
+        std::fs::remove_file(mods.0.join("m/files/GrOp.dat")).unwrap();
+        mods.put("m/main.lua", "");
+        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "a script");
+    }
+}

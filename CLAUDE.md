@@ -42,6 +42,10 @@ building and checking).
 
 ## Conventions
 
+- **Lean and tight** (owner, 2026-12-26). Look for an existing helper first. Write only for the user you have. What a
+  change replaces leaves in the same branch. Generated output, recorded data and one-off scripts stay out of git. When
+  it works, read your diff once more and cut, then report the lines added and removed. The full rules and the list of
+  shared helpers: `docs/LEAN-CODE.md` in the workspace repo.
 - Match the surrounding code: comments explain *why* and cite the decomp function or the m-ex asm they mirror
   (`ftCo_LandingAir_EnterWithLag`, `ftCo_800986B0`...). Numbers from the game come from its tables (PlCo, attributes),
   never typed in.

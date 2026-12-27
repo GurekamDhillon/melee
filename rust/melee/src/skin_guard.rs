@@ -217,6 +217,10 @@ fn bindable(d: &Dat, t: &Tree, i: usize) -> Result<bool, String> {
 pub fn check(skin: &[u8], joint: &str, fighter: Option<&[u8]>) -> Result<usize, String> {
     // it refuses two symbols of the same name: the game would take the other one
     crate::cosmetics::Archive::parse(skin)?;
+    // before anything else reads it: the worker that decodes files ahead would not get through it either
+    if crate::stage_check::costume_endless(skin, joint) {
+        return Err("a list in it runs in a circle, or it has more joints, meshes or pictures than the game can load".into());
+    }
     let sd = Dat::parse(skin)?;
     let top = sd.root(|n| n == joint).ok_or_else(|| format!("no {joint} root in the file"))?;
     let st = tree(&sd, top, true)?;
@@ -315,6 +319,7 @@ pub fn install(iso: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use melee_runtime::dat::DatBuilder;
 
     const J: &str = "PlyTest5K_Share_joint";
 
@@ -460,7 +465,7 @@ mod tests {
     #[test]
     fn two_joints_of_one_name_are_refused() {
         let costume = |second: &str| {
-            let mut b = melee_runtime::dat::DatBuilder::new();
+            let mut b = DatBuilder::new();
             for name in [J, second] {
                 let joint = b.alloc(0x40, 4);
                 b.put_u32(joint + 4, JOBJ_SKELETON_ROOT);
@@ -470,6 +475,52 @@ mod tests {
         };
         assert_eq!(check(&costume("PlyTest5K_Share_matanim_joint"), J, None), Ok(0));
         assert!(check(&costume(J), J, None).unwrap_err().contains("two symbols"));
+    }
+
+    /// Lists in a circle, and what a list makes when many name it. Real costumes have at most 118 joints and 800 things.
+    #[test]
+    fn what_the_game_would_not_finish_loading_is_refused() {
+        // two joints, a mesh with a material and a picture on the second; its material's animation, which follows a joint
+        let costume = |change: &dyn Fn(&mut DatBuilder, [u32; 6])| {
+            let mut b = DatBuilder::new();
+            let [root, joint, mesh, material, picture, anims, record, change_of, anim, follows] =
+                [0x40, 0x40, 0x10, 0x18, 0x5C, 0xC, 0xC, 0x10, 0x10, 0x40].map(|n| b.alloc(n, 4));
+            b.put_u32(root + 4, JOBJ_SKELETON_ROOT);
+            for (at, to) in [(root + 8, joint), (joint + 0x10, mesh), (mesh + 8, material), (material + 8, picture)] {
+                b.put_ptr(at, to);
+            }
+            for (at, to) in [(anims, record), (record + 8, change_of), (change_of + 4, anim), (anim + 0xC, follows)] {
+                b.put_ptr(at, to);
+            }
+            b.public(J, root);
+            b.public("PlyTest5K_Share_matanim_joint", anims);
+            change(&mut b, [joint, mesh, material, picture, change_of, follows]);
+            b.finish()
+        };
+        let refused = |change: &dyn Fn(&mut DatBuilder, [u32; 6])| check(&costume(change), J, None).is_err_and(|e| e.contains("circle"));
+        assert_eq!(check(&costume(&|_, _| ()), J, None), Ok(0));
+        assert!(refused(&|b, [_, mesh, ..]| b.put_ptr(mesh + 4, mesh)), "meshes");
+        assert!(refused(&|b, [_, _, _, picture, ..]| b.put_ptr(picture + 4, picture)), "pictures");
+        assert!(refused(&|b, [_, _, _, _, change_of, _]| b.put_ptr(change_of, change_of)), "a material's animations");
+        assert!(refused(&|b, [_, _, _, _, _, follows]| b.put_ptr(follows + 8, follows)), "the joint that one follows");
+        assert!(refused(&|b, [joint, _, _, picture, ..]| b.put_ptr(joint + 0x3C, picture)), "a constraint, which leads to lists of its own");
+        // 64 pictures on one material, which `meshes` name
+        let shared = |meshes: usize| {
+            refused(&|b, [_, mut mesh, material, mut picture, ..]| {
+                for _ in 1..64 {
+                    let next = b.alloc(0x5C, 4);
+                    b.put_ptr(picture + 4, next);
+                    picture = next;
+                }
+                for _ in 1..meshes {
+                    let next = b.alloc(0x10, 4);
+                    b.put_ptr(next + 8, material);
+                    b.put_ptr(mesh + 4, next);
+                    mesh = next;
+                }
+            })
+        };
+        assert_eq!([shared(252), shared(253)], [false, true]);
     }
 
     /// The corpus, when it is on this machine (MELEE_SKIN_CORPUS=<dir of .dat files>, plus GW_ISO_VANILLA for the

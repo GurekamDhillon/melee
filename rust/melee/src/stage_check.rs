@@ -888,6 +888,17 @@ fn ends(f: &File) -> Check {
     Ok(())
 }
 
+/// The same for a costume: the joints of its `joint` with what hangs on them, and each animation of its materials.
+pub(crate) fn costume_endless(file: &[u8], joint: &str) -> bool {
+    let walk = |arc: &Archive| {
+        let f = File::new(arc)?;
+        let sets: Vec<_> = arc.roots.iter().filter(|r| r.0.contains("matanim")).map(|r| [None, Some(r.1), None]).collect();
+        let loops = vec![0; sets.len()];
+        Model::new(&f, f.root(joint), sets, loops).map(drop)
+    };
+    parse(file).is_none_or(|arc| walk(&arc).is_err())
+}
+
 /// What tells the stages apart (`map_head`): how many points, models, splines, lights and shadows, and which models have
 /// a joint. Then how many shadow materials, which a look can leave out. None: the game cannot load the file as a stage.
 pub(crate) fn outline(file: &[u8]) -> Option<(Vec<u32>, u32)> {

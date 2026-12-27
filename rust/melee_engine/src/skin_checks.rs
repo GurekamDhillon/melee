@@ -32,7 +32,8 @@ use std::path::{Path, PathBuf};
 /// 3 (Dec 27): names longer than the file, and particle pictures that run past the end of the data, are refused.
 /// 4 (Dec 27): an archive has at most 2,048 names.
 /// 5 (Dec 27): no two of them are the same.
-pub const CHECK_VERSION: u32 = 5;
+/// 6 (Dec 27): skin_guard::check has the limits of `stage_check`.
+pub const CHECK_VERSION: u32 = 6;
 
 const MAGIC: &str = "melee-skin-checks 1";
 /// The largest cache file read (a line per checked file; far under this).

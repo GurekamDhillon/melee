@@ -78,7 +78,8 @@ pub fn files(m: &Mod) -> Vec<(String, PathBuf)> {
 /// A file as the table takes it. A worker's.
 pub fn read(id: &str, name: &str, path: &Path, max: usize) -> Result<ModFile, String> {
     let bytes = melee_core::inlimits::read_capped(path, max).map_err(|_| format!("{name} is gone or too big"))?;
-    melee_runtime::dat::DatArchive::parse(&bytes).map_err(|e| format!("{name}: {e}"))?;
+    // the game would stop at a file that its load refuses
+    melee_engine::archive::check_loadable(&bytes, &[]).map_err(|e| format!("{name} {e}"))?;
     Ok(ModFile { mod_id: id.into(), sha256: melee_data::sysfiles::sha256(&bytes), bytes: bytes.into() })
 }
 
@@ -145,13 +146,18 @@ mod tests {
     #[test]
     fn the_last_mod_wins_a_file_and_a_bad_one_is_left_out() {
         let t = Tmp::new("live-read");
-        for (post, n) in [(1, 8), (2, 16), (3, 1 << 20)] {
+        let file = |n| {
             let mut b = melee_runtime::dat::DatBuilder::new();
             b.alloc(n, 4);
+            b.finish()
+        };
+        // the last two: too big, and one that the engine refuses
+        let cut = melee_engine::dat_regress::cases().into_iter().find(|c| c.name.starts_with("map_texg slot")).unwrap().file;
+        for (post, file) in [(1, file(8)), (2, file(16)), (3, file(1 << 20)), (4, cut)] {
             t.put(&format!("nucleus-{post}-fx/mod.json"), "{}");
             t.put(&format!("nucleus-{post}-fx/files/x"), "");
             std::fs::remove_file(t.0.join(format!("nucleus-{post}-fx/files/x"))).unwrap();
-            std::fs::write(t.0.join(format!("nucleus-{post}-fx/files/EfFxData.dat")), b.finish()).unwrap();
+            std::fs::write(t.0.join(format!("nucleus-{post}-fx/files/EfFxData.dat")), file).unwrap();
         }
         let read = || read_all(&ModSet::load(&t.0, false), Kind::Bank, &mut |_| Some(vec![0; 8])).into_iter().map(|f| f.1.mod_id).collect::<Vec<_>>();
         assert_eq!(read(), ["nucleus-2-fx"]);

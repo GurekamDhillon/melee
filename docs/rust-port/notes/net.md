@@ -623,8 +623,10 @@ The handshake's "global data" word (`play_net::mods_identity`) used to fold each
 It now hashes contents (`rust/melee_data/src/netid.rs`):
 - **What**: every regular file under each mounted mod's folder (the folder holding `mod.json`: `files/`, `geno.json`,
   `anim_overrides`, `script_overrides`, wasm, anything a future loader reads). No hand-kept list; dot-files and
-  dot-folders are skipped, and never mounted (`Overlay::scan`). Wasm code mods (`MELEE_WASM_MODS`), Geno salts and
-  gameplay codes enter as before.
+  dot-folders are skipped, and never mounted (`Overlay::scan`). `files` can be a link, but no folder in it. Wasm code
+  mods (`MELEE_WASM_MODS`), Geno salts and gameplay codes enter as before.
+- **Left out**: costumes and stage looks that pass their checks (`play_net::is_cosmetic_mod`), but not one with a file
+  of the same name as a mod that counts: the order of the two says which file the game reads (`Mods::shares_a_name`).
 - **Order and normalisation**: relative path with `/`, ASCII-lowercased, sorted bytewise; mod ids sorted lowercased. The
   directory listing order, the OS separator and timestamps never enter. Text files (`.lua .json .md .txt .wgsl .csv .cfg
   .toml .xml .glsl .yml .yaml .ini`, as `fingerprint_size`) hash with CR LF folded to LF (a lone CR is kept); binary

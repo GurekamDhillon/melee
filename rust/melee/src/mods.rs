@@ -10,7 +10,7 @@
 //! Nothing read here is written anywhere: the mods are the user's disc-derived files.
 
 use melee_data::modreg::{ModSet, Overlay, OverlayFile};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Default)]
@@ -27,7 +27,7 @@ pub struct Mods {
     /// The resolved set (every installed mod, its status, the fingerprint).
     pub set: ModSet,
     overlay: Overlay,
-    /// Lowercased bare file name -> file on disk (Disc::read looks files up by bare name), without the costumes' files.
+    /// [`name`] -> file on disk (Disc::read looks files up by bare name).
     by_name: HashMap<String, PathBuf>,
     /// The mods folder.
     pub dir: PathBuf,
@@ -44,6 +44,12 @@ pub fn enabled_arg(args: &[String]) -> Option<Vec<String>> {
 /// A costume's file. The game asks for it by its whole path, and it never replaces one of the disc's.
 fn in_skins(f: &OverlayFile) -> bool {
     f.disc.trim_start_matches(['/', '\\']).to_ascii_lowercase().starts_with("skins/")
+}
+
+/// The name a mounted file answers to: its bare name, a costume's its whole path. Lowercased.
+fn name(f: &OverlayFile) -> String {
+    let path = f.disc.to_ascii_lowercase();
+    if in_skins(f) { path } else { path.rsplit('/').next().unwrap_or_default().into() }
 }
 
 impl Mods {
@@ -92,11 +98,7 @@ impl Mods {
         set.order.retain(|&i| crate::live_mods::kind(&set.mods[i]).is_none());
         let overlay = Overlay::mount(&mut set);
         let active = set.order.iter().map(|&i| ModInfo { id: set.mods[i].id_str(), kind: set.mods[i].kind_str() }).collect();
-        let mut by_name = HashMap::new();
-        for f in overlay.files.iter().filter(|f| !in_skins(f)) {
-            let name = f.disc.rsplit('/').next().unwrap_or(&f.disc).to_ascii_lowercase();
-            by_name.insert(name, f.host.clone());
-        }
+        let by_name = overlay.files.iter().map(|f| (name(f), f.host.clone())).collect();
         Ok(Mods { active, set, overlay, by_name, dir: dir.to_path_buf(), refused: Vec::new() })
     }
 
@@ -160,6 +162,14 @@ impl Mods {
     /// True if every overlay file contributed by mod `mod_index` lives under `skins/` (never replacing a disc file).
     pub fn files_in_skins_only(&self, mod_index: usize) -> bool {
         self.overlay.files.iter().filter(|f| f.mod_index == mod_index).all(in_skins)
+    }
+
+    /// Whether mod `i` and one of `others` have a file of one name. The game reads the later mod's.
+    pub fn shares_a_name(&self, i: usize, others: &[usize]) -> bool {
+        let names = |mods: &[usize]| -> HashSet<String> {
+            self.overlay.files.iter().filter(|f| f.prov.iter().any(|p| mods.contains(&p.mod_index))).map(name).collect()
+        };
+        !names(&[i]).is_disjoint(&names(others))
     }
 
     /// The file that an entry of `list` names in mod `id`. The players' identities leave out names that start with a dot

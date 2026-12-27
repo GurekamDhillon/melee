@@ -192,7 +192,8 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> std::io::R
         }
         let p = e.path();
         let ft = e.file_type()?;
-        if ft.is_dir() {
+        // `files` is mounted if it is a link too (`ModSet::load_meta`), but no link in it (`Overlay::scan`)
+        if ft.is_dir() || dir == root && name.eq_ignore_ascii_case("files") && p.is_dir() {
             walk(root, &p, out)?;
         } else if ft.is_file() || (ft.is_symlink() && p.is_file()) {
             let rel = p.strip_prefix(root).unwrap_or(&p).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
@@ -349,6 +350,15 @@ mod tests {
         let mounted: Vec<String> = Overlay::mount(&mut ModSet::load_with(&d, false, None)).files.iter().map(|f| format!("files/{}", f.disc).to_lowercase()).collect();
         let hashed: Vec<String> = id_of(&d.join("m")).files.into_iter().map(|f| f.rel).collect();
         assert_eq!((mounted, hashed), (vec!["files/plfx.dat".into()], vec!["files/plfx.dat".into(), "mod.json".into()]));
+        // a `files` that is a link
+        let (link, to) = (d.join("n").join("files"), d.join("m").join("files"));
+        std::fs::create_dir_all(d.join("n")).unwrap();
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &to]).output().unwrap().status.success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&to, &link).unwrap();
+        assert_eq!(Overlay::mount(&mut ModSet::load_with(&d, false, None)).files[0].mod_id, "n");
+        assert_eq!(id_of(&d.join("n")).files.len(), 1);
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -1429,7 +1429,7 @@ pub fn mods_identity_mode(args: &[String], mode: melee_data::netid::Mode) -> Res
     // the online lab: both peers must run a lab session with the same command version (a lab peer and a plain one
     // never match: one would run the match in lockstep, the other under rollback)
     let lab = args.iter().any(|a| a == "--np-lab").then(|| format!("lab cmd v{}", melee_modhost::lab::LAB_CMD_VERSION));
-    let wasm = match (wasm_mods_identity(args.iter().any(|a| a == "--np-lab")), lab) {
+    let wasm = match (melee_modhost::dir_from_env().and_then(|dir| wasm_mods_identity(&dir, lab.is_some())), lab) {
         (Some(w), Some(l)) => Some(format!("{w}; {l}")),
         (None, Some(l)) => Some(l),
         (w, None) => w,
@@ -1444,13 +1444,10 @@ pub fn mods_identity_mode(args: &[String], mode: melee_data::netid::Mode) -> Res
         return no_mods();
     };
     let iso = crate::iso_path(args).ok();
-    let kept: Vec<usize> = m
-        .set
-        .order
-        .iter()
-        .copied()
-        .filter(|&idx| !is_cosmetic_mod(&m, idx, iso.as_deref()))
-        .collect();
+    let order = || m.set.order.iter().copied();
+    let counted: Vec<usize> = order().filter(|&idx| !is_cosmetic_mod(&m, idx, iso.as_deref())).collect();
+    // a look over a file of one that counts takes the place of that file
+    let kept: Vec<usize> = order().filter(|&idx| counted.contains(&idx) || m.shares_a_name(idx, &counted)).collect();
     if kept.is_empty() {
         return no_mods();
     }
@@ -1490,14 +1487,13 @@ pub fn with_codes((h, d): (u64, String)) -> (u64, String) {
     (melee_net::hash64(format!("{h:016x}|codes {}", melee_core::codes::encode(w, l)).as_bytes(), 0), format!("{d}; gameplay codes {}", melee_core::codes::describe(w, l)))
 }
 
-/// The wasm code mods `MELEE_WASM_MODS` will load (notes/modhost.md), as "file#fnv64, ..." sorted by file name; None when
-/// off. Both peers must run the same sim code mods, so they enter the handshake digest (read from the files before boot).
+/// The wasm code mods in `dir` (`MELEE_WASM_MODS`, notes/modhost.md), as "file#fnv64, ..." sorted by file name; None
+/// without any. Both peers must run the same sim code mods, so they enter the handshake digest (read before boot).
 /// Presentation-only mods (gd-ui-v1: they import `gd_ui` and have no sim hooks) are sim-inert and are not hashed, so a
 /// different menu or HUD mod never splits two peers (wasm-ui-lab-api.md section 0). Lab mods (they import `gd_lab`)
 /// are hashed in an online lab session (`lab`), where both peers must load the same Lab mods (the 2-player amendment).
-fn wasm_mods_identity(lab: bool) -> Option<String> {
-    let dir = melee_modhost::dir_from_env()?;
-    let mut v: Vec<String> = std::fs::read_dir(&dir).ok()?
+fn wasm_mods_identity(dir: &std::path::Path, lab: bool) -> Option<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).ok()?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wasm")))
         .filter_map(|p| {
@@ -3454,10 +3450,8 @@ mod lab_identity_tests {
         std::fs::write(dir.join("c_lab.wasm"), &lab).unwrap();
         assert!(melee_modhost::ui::is_presentation(&ui) && melee_modhost::ui::is_presentation(&lab));
         assert!(melee_modhost::lab::imports_lab(&lab) && !melee_modhost::lab::imports_lab(&ui));
-        std::env::set_var("MELEE_WASM_MODS", &dir);
-        let plain = super::wasm_mods_identity(false).unwrap();
-        let online_lab = super::wasm_mods_identity(true).unwrap();
-        std::env::remove_var("MELEE_WASM_MODS");
+        let plain = super::wasm_mods_identity(&dir, false).unwrap();
+        let online_lab = super::wasm_mods_identity(&dir, true).unwrap();
         assert!(plain.starts_with("a_sim#") && !plain.contains("b_menu") && !plain.contains("c_lab"), "{plain}");
         assert!(online_lab.contains("a_sim#") && online_lab.contains("c_lab#") && !online_lab.contains("b_menu"), "{online_lab}");
         let _ = std::fs::remove_dir_all(&dir);
@@ -3686,5 +3680,27 @@ mod skin_identity_tests {
         }
 
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The order of the mods says which of two files the game reads.
+    #[test]
+    fn a_look_over_another_mods_stage_counts() {
+        use crate::{skin_share::{Cache, Entry}, stage_check::STAGE_RULE};
+        let t = crate::nucleus::installed::tests::Tmp::new("look-over");
+        for (id, text) in [("big", "other ground"), ("look-1", "a look"), ("look-2", "a look")] {
+            t.put(&format!("{id}/mod.json"), r#"{"kind":"stage"}"#);
+            t.put(&format!("{id}/files/GrNBa.dat"), text);
+        }
+        // the look has passed the check, without a disc
+        let hex = |text: &str| melee_engine::skins_host::hex32(&melee_data::sysfiles::sha256(text.as_bytes()));
+        let mut cache = Cache::default();
+        cache.entries.insert(hex("a look"), Entry { ok: true, note: String::new(), slot: "GrNBa".into(), partner: hex("") });
+        cache.save(&t.0.join(".looks/stage-checks.json"), STAGE_RULE);
+        let identity = |on: &str| {
+            let args = ["--mods", t.0.to_str().unwrap(), "--enable", on, "--iso", "none"].map(String::from);
+            mods_identity_mode(&args, melee_data::netid::Mode::Force).unwrap().0
+        };
+        assert_eq!(identity("look-1,look-2"), 0, "two looks");
+        assert_ne!(identity("big,look-1"), identity("big"));
     }
 }

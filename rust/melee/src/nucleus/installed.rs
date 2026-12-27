@@ -454,6 +454,9 @@ pub(crate) mod tests {
         t.put("menu/files/readme.txt", "x");
         t.put("menu/files/GmPause.usd", "x");
         assert_eq!([block("skin"), block("song"), block("menu")], [None, None, None]);
+        // a folder that is named like a sound
+        t.put("deep/files/1/2/3/4/5/6/7/8/x.hps/PlFx.dat", "x");
+        assert_eq!(block("deep"), name("deep"));
         // a stage that passes, if there is a disc to compare it with
         t.put("stage/mod.json", r#"{"kind":"stage"}"#);
         std::fs::create_dir_all(t.0.join("stage/files")).unwrap();

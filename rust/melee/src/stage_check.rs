@@ -9,7 +9,7 @@
 use crate::cosmetics::{class_like, classical_scale_free, Archive, Walk, JOBJ_CLASSICAL_SCALE, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
 use crate::skin_share::{Cache, Entry};
 use melee_data::modreg;
-use melee_engine::dat_custom::Bounds;
+use melee_engine::dat_custom::{ptcl_places, Bounds};
 use melee_runtime::jobj::{make_matrix_local, JOBJ_USE_QUATERNION};
 use melee_runtime::mtx::{Quaternion, Vec3};
 use std::cell::Cell;
@@ -65,27 +65,30 @@ struct Row {
     started: &'static [(usize, usize)],
     /// The model whose fog the match reads: Final Destination draws a colour until it is not the fog's (`grlast.c` 655).
     fog: Option<usize>,
+    /// The model whose lights the stage starts with: the first one with that flag in its code (`Ground_801C466C`).
+    lights: usize,
 }
 
-const FREE: Row = Row { stage: "", place: &[], wait: &[], needs: &[], started: &[], fog: None };
+const FREE: Row = Row { stage: "", place: &[], wait: &[], needs: &[], started: &[], fog: None, lights: 0 };
 const ROWS: [Row; 6] = [
     // the code ties ground to these (grPs_803E1248); only model 5 has joints in this file
-    Row { stage: "GrPs", place: &[(3, 0), (4, 0), (5, 0), (6, 0), (9, 0)], ..FREE },
+    Row { stage: "GrPs", place: &[(3, 0), (4, 0), (5, 0), (6, 0), (9, 0)], lights: 2, ..FREE },
     // Whispy Woods
-    Row { stage: "GrOp", wait: &[(7, 0)], ..FREE },
-    Row { stage: "GrNBa", wait: &[(3, 0)], ..FREE },
+    Row { stage: "GrOp", wait: &[(7, 0)], lights: 5, ..FREE },
+    Row { stage: "GrNBa", wait: &[(3, 0)], lights: 6, ..FREE },
     // Randall
-    Row { stage: "GrSt", place: &[(2, 1)], started: &[(3, 5)], ..FREE },
+    Row { stage: "GrSt", place: &[(2, 1)], started: &[(3, 5)], lights: 3, ..FREE },
     Row {
         stage: "GrNLa",
         place: &[(3, 0), (7, 5)],
         wait: &[(4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (7, 2)],
         started: &[(4, 1), (4, 2), (4, 16), (5, 1), (5, 2), (6, 1), (6, 2), (7, 1), (7, 2), (8, 1), (8, 2)],
         fog: Some(4),
+        lights: 3,
         ..FREE
     },
     // the platforms and the water below them
-    Row { stage: "GrIz", place: &[(3, 1), (3, 2), (3, 3), (3, 4), (3, 6)], needs: &[(2, 2), (2, 3)], ..FREE },
+    Row { stage: "GrIz", place: &[(3, 1), (3, 2), (3, 3), (3, 4), (3, 6)], needs: &[(2, 2), (2, 3)], lights: 3, ..FREE },
 ];
 
 /// A file as the game has it in memory.
@@ -317,13 +320,14 @@ impl<'a> Model<'a> {
     }
 
     /// The `i`-th record of each set in memory is joint `i`'s. An animation started by number takes that one, whatever the
-    /// tree says (grAnime_801C7C1C). Without the joint or the set nothing starts. The engine's records end at the next
-    /// public name (`ptr_table_arrays`).
+    /// tree says (grAnime_801C7C1C). Without the joint or the set nothing starts. The engine has the whole records up to
+    /// the next public name or the end of the data (`ptr_table_arrays`).
     fn in_order(&self, i: usize) -> bool {
         let Some(joint) = self.joints.get(i) else { return true };
         let by_number = |t: usize, first: u32, set: Option<u32>| {
-            let own = first + [0x14, 0xC, 0xC][t] * i as u32;
-            set == Some(own) && self.f.arc.roots.iter().all(|r| r.1 <= first || r.1 > own)
+            let size = [0x14, 0xC, 0xC][t];
+            let (own, data) = (first + size * i as u32, self.f.arc.data.len() as u32);
+            set == Some(own) && self.f.arc.roots.iter().map(|r| r.1).chain([data]).all(|end| end <= first || end >= own + size)
         };
         joint.sets.iter().zip(&self.joints[0].sets).all(|(set, first)| (0..3).all(|t| first[t].is_none_or(|f| by_number(t, f, set[t]))))
     }
@@ -505,8 +509,8 @@ impl<'a> Pair<'a> {
         Ok(())
     }
 
-    /// `map_texg`, the particles' pictures. A match reads how many a group has, whether each is there and the palette
-    /// flag (`psInitDataBankLocate`, `psEnableTexture`). Groups after the disc's are free.
+    /// `map_texg`, the particles' pictures. A match reads how many a group has, their format and palettes, and whether
+    /// each is there (`psInitDataBankLocate`, `psEnableTexture`). Groups after the disc's are free.
     fn particle_pictures(&self, x: u32, y: u32) -> Check {
         let (a, b) = (self.a, self.b);
         need(a.word(x)? <= b.word(y)?, PARTICLES)?;
@@ -518,8 +522,9 @@ impl<'a> Pair<'a> {
             }
             // offsets from the bank. {pictures, format, palette format, width, height, palettes and flag, then a place for each}
             let (p, q) = (x.checked_add(p).ok_or(UNKNOWN)?, y.checked_add(q).ok_or(UNKNOWN)?);
-            need(a.word(p)? == b.word(q)? && a.word(p + 0x14)? == b.word(q + 0x14)?, PARTICLES)?;
-            for k in (0..a.word(p)?).map(|k| 0x18 + 4 * k) {
+            let (n, format, palettes) = (a.word(p)?, a.word(p + 4)?, a.word(p + 0x14)?);
+            need((n, format, palettes) == (b.word(q)?, b.word(q + 4)?, b.word(q + 0x14)?), PARTICLES)?;
+            for k in (0..ptcl_places(n, format, palettes) as u32).map(|k| 0x18 + 4 * k) {
                 need((a.word(p + k)? == 0) == (b.word(q + k)? == 0), PARTICLES)?;
             }
         }
@@ -554,9 +559,20 @@ impl<'a> Pair<'a> {
     fn head(&mut self, x: u32, y: u32) -> Check {
         need(self.equal(x + 0xC, y + 0xC, 0xC, &[]), PARTS)?;
         self.points(x, y)?;
+        // {the lights' switches, how many, the lights' animations, how many}
+        let b = self.b;
+        let (switches, anims) = (b.ptr(y + 0x18)?, b.ptr(y + 0x20)?);
+        need(switches.is_some() || b.word(y + 0x1C)? == 0, UNKNOWN)?;
+        let known = (0..b.word(y + 0x24)?).map(|i| b.ptr(anims.ok_or(UNKNOWN)? + 8 * i)).collect::<Result<HashSet<_>, _>>()?;
         let (p, q) = self.both(x + 8, y + 8)?;
-        for k in 0..self.a.word(x + 0xC)? {
-            self.model(k as usize, p + 0x34 * k, q + 0x34 * k)?;
+        for (k, at) in (0..self.a.word(x + 0xC)?).map(|k| (k as usize, 0x34 * k)) {
+            self.model(k, p + at, q + at)?;
+            if self.row.is_none_or(|row| row.lights == k) {
+                match b.ptr(q + at + 0x18)? {
+                    Some(list) => lights(b, list, &known)?,
+                    None => need(self.a.ptr(p + at + 0x18)?.is_none(), UNKNOWN)?,
+                }
+            }
         }
         Ok(())
     }
@@ -610,14 +626,49 @@ impl<'a> Pair<'a> {
     }
 }
 
-/// How many points, models, splines, lights, shadows and materials a stage has (`map_head`). It tells the stages apart, but
-/// for Stadium's shapes and a few that no match is played on. None: the game cannot load the file as a stage.
-pub(crate) fn counts(file: &[u8]) -> Option<[u32; 6]> {
-    let arc = Archive::parse(file).ok()?;
+/// {light, its animations} each, up to a NULL: how the game loads the lights of a stage (`Ground_801C466C`) and of the
+/// fighters (`map_plit`). How they shine is free. `known`: the stage's table of their animations (`Ground_801C43C4`).
+fn lights(f: &File, list: u32, known: &HashSet<Option<u32>>) -> Check {
+    let mut all = Vec::new();
+    while let Some(entry) = f.ptr(list + 4 * all.len() as u32)? {
+        all.push((f.ptr(entry)?.ok_or(UNKNOWN)?, f.ptr(entry + 4)?));
+    }
+    let kind = |light: u32| f.word(light + 8).map(|flags| flags >> 16 & 3);
+    // if the first one has animations, the game takes everyone's. Before that it can take out lights of kinds 1 to 3
+    let &(first, anims) = all.first().ok_or(UNKNOWN)?;
+    let animated = all.iter().all(|l| l.1.is_some() == anims.is_some()) || anims.is_none() && kind(first)? == 0;
+    need(animated && (all.len() as u32) < f.len(list, false) / 4, UNKNOWN)?;
+    for (light, anims) in all {
+        // nothing on the disc has a class name (0) or a next light (4) here. Kinds 2 and 3 have their distances at 0x18
+        need(f.ptr(light)?.or(f.ptr(light + 4)?).is_none() && (kind(light)? < 2 || f.ptr(light + 0x18)?.is_some()), UNKNOWN)?;
+        // where it is and where it shines to, without a class name or constraints
+        for place in [f.ptr(light + 0x10)?, f.ptr(light + 0x14)?].into_iter().flatten() {
+            need(f.ptr(place)?.or(f.ptr(place + 0x10)?).is_none(), UNKNOWN)?;
+        }
+        let Some(anim) = anims.map_or(Ok(None), |a| f.ptr(a))? else { continue };
+        need(known.is_empty() || known.contains(&Some(anim)), UNKNOWN)?;
+        // {next, the colour's animation, the two places'}
+        let place = |at: u32| f.ptr(at)?.map_or(Ok(None), |p| f.ptr(p));
+        for anim in [f.ptr(anim + 4)?, place(anim + 8)?, place(anim + 0xC)?].into_iter().flatten() {
+            f.list(f.ptr(anim + 8)?, 0)?;
+            Model::new(f, f.ptr(anim + 0xC)?, Vec::new(), Vec::new())?;
+        }
+    }
+    Ok(())
+}
+
+/// What tells the stages apart (`map_head`): how many points, models, splines, lights and shadows, and which models have
+/// a joint. Then how many shadow materials, which a look can leave out. None: the game cannot load the file as a stage.
+pub(crate) fn outline(file: &[u8]) -> Option<(Vec<u32>, u32)> {
+    let arc = Archive { lax: true, ..Archive::parse(file).ok()? };
     let root = |name: &str| arc.roots.iter().find(|r| r.0 == name).map(|r| r.1);
-    let head = root("coll_data").and(root("grGroundParam")).and(root("map_head"))?;
-    let counts: Vec<u32> = (0..6).filter_map(|k| arc.word(head + 8 * k + 4).ok()).collect();
-    counts.try_into().ok()
+    let head = root("coll_data").and(root("grGroundParam")).and(root("yakumono_param")).and(root("map_head"))?;
+    let mut seen = (0..5).map(|k| arc.word(head + 8 * k + 4).ok()).collect::<Option<Vec<_>>>()?;
+    let models = arc.ptr(head + 8).ok()??;
+    for k in 0..seen[1] {
+        seen.push(arc.ptr(models + 0x34 * k).ok()?.is_some() as u32);
+    }
+    Some((seen, arc.word(head + 0x2C).ok()?))
 }
 
 /// The same bytes, and every pointer leads to a block that is the same, wherever the blocks sit in their files.
@@ -643,8 +694,8 @@ fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
     let (a, b) = (parse(disc)?, parse(file)?);
     let (a, b) = (File::new(&a)?, File::new(&b)?);
     let find = |f: &File, name: &str| f.arc.roots.iter().find(|r| r.0 == name).map(|r| r.1);
-    // the engine takes the last one of a name
-    need(b.arc.roots.iter().all(|r| find(&a, &r.0).is_some() && find(&b, &r.0) == Some(r.1)), UNKNOWN)?;
+    let mut names = HashSet::new();
+    need(b.arc.roots.iter().all(|r| find(&a, &r.0).is_some() && names.insert(&r.0)), UNKNOWN)?;
     let mut both = Pair { a: &a, b: &b, row, seen: HashSet::new() };
     for (name, x) in &a.arc.roots {
         let (name, x) = (name.as_str(), *x);
@@ -667,8 +718,7 @@ fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
             "grGroundParam" => need(both.equal(x, y, n, &DRAWN_PARAMS), DATA),
             // a table of scripts
             "ALDYakuAll" => need(b.len(y, false) >= n && both.follow(x, y, n, &[], true), DATA),
-            // the lights
-            "map_plit" => Ok(()),
+            "map_plit" => lights(&b, y, &HashSet::new()),
             STAR if star => Model::new(&b, Some(y), Vec::new(), Vec::new()).and_then(|m| need(m.emitters()?.is_empty(), PARTICLES)),
             _ => need(free || both.equal(x, y, n, &[]), DATA),
         }?;
@@ -715,7 +765,7 @@ pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Op
     let (mut set, mut m) = (modreg::ModSet::default(), modreg::Mod { id: id.into(), ..Default::default() });
     set.load_meta(&mut m, &dir);
     // a mod.json can bring clips and scripts, costumes (kind "skin") and a scene to start, which this game does not read yet.
-    // A mod it requires is mounted before it, and the players' identities do not hold the order
+    // A mod it requires is mounted before it: that can change the order of the others, and the players' identities hold it
     let more = m.kind == b"skin" || !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || !m.autostart.is_empty() || !m.req.is_empty();
     // where the reader says that something is wrong with the file
     let wrong = !set.log.is_empty() || !m.anim_override_errors.is_empty() || !m.script_override_errors.is_empty() || !m.engine_miss.is_empty();
@@ -723,7 +773,8 @@ pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Op
         return false;
     }
     crate::nucleus::install::list_files(&dir, "", 0, &mut files);
-    files.retain(|f| f != "mod.json" && f != ".nucleus-bundle");
+    // the game does not mount names that start with a dot
+    files.retain(|f| f != "mod.json" && !f.split('/').any(|name| name.starts_with('.')));
     let stage = |f: &str| f.strip_prefix("files/").filter(|n| modreg::skin_file_retail(n.as_bytes()) >= 0).map(str::to_string);
     let Some(names) = files.iter().map(|f| stage(f)).collect::<Option<Vec<_>>>() else { return false };
     !names.is_empty() && names.iter().all(|n| verdict(mods, n, &dir.join("files").join(n), disc).why.is_none())
@@ -764,6 +815,8 @@ pub(crate) mod tests {
                 ("anims", 8), ("records", 0x14), ("record 1", 0x14), ("record 2", 0x14), ("move", 0x10), ("track", 0x14), ("keys", 4),
                 ("mesh anims", 8), ("mesh records", 0xC), ("mesh record 1", 0xC), ("mesh record 2", 0xC), ("material anim", 0x10), ("picture anim", 0x18), ("lasts", 0x10), ("glow", 0x14), ("glow keys", 4),
                 ("mesh", 0x10), ("material", 0x18), ("picture", 0x5C), ("polygons", 0x18), ("image", 0x18), ("pixels", 0x20),
+                // its light, animated, and the stage's table of such animations
+                ("lights", 8), ("light", 8), ("lamp", 0x1C), ("lamp place", 0x14), ("lamp data", 0xC), ("lamp anims", 4), ("lamp anim", 0x10), ("listed", 8),
                 // not in use
                 ("mesh 2", 0x10), ("material anim 2", 0x10), ("lasts 2", 0x10), ("start", 0x10), ("start track", 0x14), ("class", 12),
                 ("particles", 0x20), ("particle pictures", 0x40),
@@ -783,6 +836,8 @@ pub(crate) mod tests {
                     ("mesh anims", 0, "mesh records"), ("mesh records", 0, "mesh record 1"), ("mesh record 1", 4, "mesh record 2"), ("mesh records", 8, "material anim"), ("material anim", 8, "picture anim"),
                     ("picture anim", 8, "lasts"), ("lasts", 8, "glow"), ("glow", 0x10, "glow keys"),
                     ("mesh", 8, "material"), ("mesh", 0xC, "polygons"), ("material", 8, "picture"), ("picture", 0x4C, "image"), ("image", 0, "pixels"),
+                    ("models", 0x4C, "lights"), ("lights", 0, "light"), ("light", 0, "lamp"), ("lamp", 0x10, "lamp place"), ("lamp", 0x18, "lamp data"),
+                    ("light", 4, "lamp anims"), ("lamp anims", 0, "lamp anim"), ("lamp anim", 4, "lasts 2"), ("head", 0x20, "listed"), ("listed", 0, "lamp anim"),
                     ("material anim 2", 4, "lasts 2"), ("start", 8, "start track"),
                 ],
                 names: vec![
@@ -798,6 +853,8 @@ pub(crate) mod tests {
                 ("models", 0x58, 1), ("links", 4, 0x0001_0000),
                 // key data of one byte, for the height; the picture's animation is found by its id
                 ("track", 4, 1), ("track", 0xC, 6 << 24), ("picture", 8, 1), ("picture anim", 4, 1), ("camera", 4, 1),
+                // a light with a place, and how many are in the table
+                ("lamp", 8, 2 << 16), ("head", 0x24, 1),
                 // a track that starts a particle generator, and a class name: "hsd_jobj"
                 ("start track", 0xC, 40 << 24), ("class", 0, 0x6873_645F), ("class", 4, 0x6A6F_626A),
                 // one group with one picture
@@ -820,7 +877,7 @@ pub(crate) mod tests {
             self.cut(block, at);
             self.ptrs.push((block, at, to));
         }
-        fn cut(&mut self, block: &str, at: usize) {
+        pub(crate) fn cut(&mut self, block: &str, at: usize) {
             self.ptrs.retain(|p| (p.0, p.1) != (block, at));
         }
         fn add(&mut self, block: &'static str, n: usize) {
@@ -920,12 +977,15 @@ pub(crate) mod tests {
         let (no_joint, no_fog) = (|s: &mut Stage| s.cut("m1", 0xC), |s: &mut Stage| s.cut("models", 0x50));
         assert_eq!(answer(Some(&FREE), &disc, no_joint), Ok(()));
         assert_eq!(answer(Some(&FREE), &disc, no_fog), Ok(()));
+        let no_lights = |s: &mut Stage| s.cut("models", 0x4C);
+        assert_eq!(answer(Some(&FREE), &disc, no_lights), Ok(()));
         assert_eq!(answer(Some(&FREE), &disc, |s| s.names.retain(|n| n.0 != STAR)), Ok(()));
         assert_eq!(answer(None, &disc, |s| s.names.retain(|n| n.0 != STAR)), Err(UNKNOWN));
         // the code names them
-        let named = Row { place: &[(1, 2)], fog: Some(1), ..FREE };
+        let named = Row { place: &[(1, 2)], fog: Some(1), lights: 1, ..FREE };
         assert_eq!(answer(Some(&named), &disc, no_joint), Err(PARTS));
         assert_eq!(answer(Some(&named), &disc, no_fog), Err(DATA));
+        assert_eq!(answer(Some(&named), &disc, no_lights), Err(UNKNOWN));
         assert_eq!(answer(Some(&named), &disc, |s| s.put("m2", 0x30, 5)), Err(PARTS));
     }
 
@@ -1094,10 +1154,7 @@ pub(crate) mod tests {
                 s.cut("models", 0x34);
                 s.put("models", 0x58, 0);
             }, |s| s.lead("models", 0x34, "m0"), PARTS),
-            ("a second ground under the same name", None, same, |s| {
-                s.add("coll 2", 0x2C);
-                s.names.push(("coll_data", "coll 2"));
-            }, UNKNOWN),
+            ("a name that is there twice", None, same, |s| s.names.push(("coll_data", "coll")), UNKNOWN),
             ("an empty place inside a table of sets", Some(&FREE), |s| {
                 s.cut("models", 0x38);
                 s.resize("mesh anims", 12);
@@ -1112,6 +1169,15 @@ pub(crate) mod tests {
                 s.inner = Some(("anims", 2));
             }, PARTS),
             ("a picture's name among the records of a set", Some(&by_number), same, |s| s.names.last_mut().unwrap().1 = "record 1", PARTS),
+            ("a picture's name inside one of them", Some(&by_number), same, |s| {
+                s.resize("record 2", 8);
+                s.names.last_mut().unwrap().1 = "move";
+            }, PARTS),
+            ("a record that the end of the file cuts", Some(&by_number), same, |s| {
+                let i = s.blocks.iter().position(|b| b.0 == "records").unwrap();
+                s.blocks[i..].rotate_left(3);
+                s.resize("record 2", 0xC);
+            }, PARTS),
             ("shorter particle commands", None, same, |s| s.inner = Some(("particles", 0x10)), PARTICLES),
             ("a shorter list of items", None, same, |s| s.inner = Some(("items", 4)), DATA),
             ("an item with fewer states", None, |s| s.resize("states", 0x20), |s| s.inner = Some(("states", 0x10)), DATA),
@@ -1129,6 +1195,26 @@ pub(crate) mod tests {
                 s.lead("m2", 8, "m1");
             }, UNKNOWN),
             ("shadows on less than no joint", Some(&FREE), same, |s| s.put("models", 0x64, u32::MAX), UNKNOWN),
+            ("a light that leads back to itself", None, same, |s| s.lead("lamp", 4, "lamp"), UNKNOWN),
+            ("a light with a class", None, same, |s| s.lead("lamp", 0, "class"), UNKNOWN),
+            ("a light without its distances", None, same, |s| s.cut("lamp", 0x18), UNKNOWN),
+            ("a light that is not there", None, same, |s| s.cut("light", 0), UNKNOWN),
+            ("a light's place with constraints", None, same, |s| s.lead("lamp place", 0x10, "keys"), UNKNOWN),
+            ("a light's keys in a circle", None, same, |s| {
+                s.lead("lasts 2", 8, "start track");
+                s.lead("start track", 0, "start track");
+            }, UNKNOWN),
+            ("a light's animation that is not in the table", None, same, |s| s.cut("listed", 0), UNKNOWN),
+            ("a table that is not there", None, same, |s| s.cut("head", 0x20), UNKNOWN),
+            ("a light without an animation after one that has it", None, same, |s| {
+                s.resize("lights", 12);
+                s.add("light 2", 8);
+                s.lead("lights", 4, "light 2");
+                s.lead("light 2", 0, "lamp");
+            }, UNKNOWN),
+            ("an empty list of lights", None, same, |s| s.cut("lights", 0), UNKNOWN),
+            ("a list of lights without its end", None, same, |s| s.resize("lights", 4), UNKNOWN),
+            ("the fighters' lights lead elsewhere", None, |s| s.names.push(("map_plit", "lights")), |s| s.names.last_mut().unwrap().1 = "items", UNKNOWN),
             ("more materials than the engine can hold", Some(&FREE), same, |s| {
                 s.put("head", 0x2C, i32::MAX as u32);
                 s.lead("head", 0x28, "image");
@@ -1147,6 +1233,25 @@ pub(crate) mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
+    /// The game stops at the list's first empty place. The engine reads all of it, also numbers that lead anywhere.
+    #[test]
+    fn an_item_behind_the_end_of_the_list_crashes_nothing() {
+        let behind = |s: &mut Stage| {
+            s.resize("items", 12);
+            for (block, n) in [("item 2", 8), ("article 2", 0x18), ("hurt bones", 8), ("dynamics", 0x10)] {
+                s.add(block, n);
+            }
+            for (block, at, to) in [("items", 8, "item 2"), ("item 2", 4, "article 2"), ("article 2", 8, "hurt bones"), ("article 2", 0x14, "dynamics")] {
+                s.lead(block, at, to);
+            }
+            for (block, at) in [("hurt bones", 0), ("dynamics", 8)] {
+                s.put(block, at, 2);
+                s.put(block, at + 4, 0x7000_0000);
+            }
+        };
+        assert_eq!(after(behind), Ok(()));
+    }
+
     #[test]
     fn changed_particle_commands_fail() {
         assert_eq!(after(|s| s.put("particles", 0x10, 1)), Err(PARTICLES));
@@ -1154,9 +1259,12 @@ pub(crate) mod tests {
 
     #[test]
     fn particle_pictures_keep_their_groups() {
-        // no group, none at its place, two pictures, a palette flag, a picture that is not there
-        for (at, v) in [(0, 0), (4, 0), (0x10, 2), (0x24, 0x100), (0x28, 0)] {
-            assert_eq!(after(|s| s.put("particle pictures", at, v)), Err(PARTICLES), "{at:#x}");
+        // no group, none at its place, two pictures, another format, a palette flag, no picture, no palette
+        let mut disc = Stage::new();
+        disc.put("particle pictures", 0x14, 9);
+        disc.put("particle pictures", 0x2C, 0x38);
+        for (at, v) in [(0, 0), (4, 0), (0x10, 2), (0x14, 8), (0x24, 0x100), (0x28, 0), (0x2C, 0)] {
+            assert_eq!(answer(None, &disc, |s| s.put("particle pictures", at, v)), Err(PARTICLES), "{at:#x}");
         }
         assert_eq!(after(|s| s.put("particle pictures", 0x38, 0xF00D)), Ok(()), "a picture");
         let more = |s: &mut Stage| {
@@ -1164,6 +1272,11 @@ pub(crate) mod tests {
             s.put("particle pictures", 8, 0x10);
         };
         assert_eq!(after(more), Ok(()), "one more group");
+        let cut = |s: &mut Stage| {
+            more(s);
+            s.put("particle pictures", 8, 0x28);
+        };
+        assert_eq!(after(cut), Err(UNKNOWN), "one with more pictures than the file");
     }
 
     #[test]
@@ -1252,6 +1365,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(mods.0.join("m/files")).unwrap();
         std::fs::write(mods.0.join("m/files/GrPs1.usd"), Stage::new().dat()).unwrap();
         mods.put("m/.nucleus-bundle", "post:1");
+        mods.put("m/files/.gitkeep", "");
         assert!(mod_is_looks_only(&mods.0, "m", &mut disc));
         mods.put("m/files/GrOp.dat", "no stage");
         assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "one that fails");

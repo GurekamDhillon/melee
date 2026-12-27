@@ -7,7 +7,7 @@
 //!   Climbers and Zelda take their Nana / Sheik file from the same post as one unit. The Cosmetics catalog is no
 //!   longer written (what is in it stays).
 //! * STAGE SKIN / EFFECT / MENU / AUDIO (loose overrides): `mods/nucleus-<post>-<group>/{mod.json, files/<disc path>}`,
-//!   each file identified by its CONTENT against the game's own copy (a stage by the counts in `map_head`, the others
+//!   each file identified by its CONTENT against the game's own copy (a stage by its `outline`, the others
 //!   by HSD public symbols: >= 55% alike, no structural symbol missing), written through a `.staging-*` folder swapped
 //!   in whole; other mods replacing the same file are recorded in `conflicts` and turned off (the newest install wins);
 //!   enabled for the next boot. The same layout and mod.json as the C, which `melee_data::modreg`'s overlay mounts.
@@ -18,7 +18,7 @@
 use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
 use crate::live_mods::{self, is_look};
-use crate::stage_check::counts;
+use crate::stage_check::outline;
 use std::path::Path;
 
 /// The game's own files, read off the game thread (the worker's own disc handle).
@@ -305,11 +305,11 @@ pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
 pub(crate) fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = format!("{pre}{}", e.file_name().to_string_lossy());
-        if depth < 8 && e.path().is_dir() {
-            list_files(&e.path(), &format!("{name}/"), depth + 1, out);
-        } else {
+        match e.path().is_dir() {
+            true if depth < 8 => list_files(&e.path(), &format!("{name}/"), depth + 1, out),
             // a folder further down stands for its files: the game mounts them
-            out.push(name);
+            true => out.push(name + "/"),
+            false => out.push(name),
         }
     }
 }
@@ -566,13 +566,14 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
         return Err(catalog::cat_why_not(f.cat, false).into());
     }
     if f.cat == FC_STAGE {
-        let own = counts(&f.data).ok_or("This file is not a stage the game can load.")?;
+        let (own, materials) = outline(&f.data).ok_or("This file is not a stage the game can load.")?;
+        let is = |disc: &Vec<u8>| outline(disc).is_some_and(|(theirs, n)| theirs == own && (materials == 0 || materials == n));
         let stem = f.stem.split('.').next().unwrap_or("");
         let ext = if has_ext(&f.stem, ".usd") { ".usd" } else { ".dat" };
         // the stage it is named after, or the one of these that it really is
         let (best, size) = std::iter::once(stem)
             .chain(STAGE_PROBE)
-            .find_map(|s| (env.reference)(&format!("{s}.dat")).filter(|disc| counts(disc) == Some(own)).map(|disc| (s, disc.len())))
+            .find_map(|s| (env.reference)(&format!("{s}.dat")).filter(is).map(|disc| (s, disc.len())))
             .ok_or_else(|| format!("This is not a look for {}.", stage_name(stem)))?;
         let target = format!("{best}{ext}");
         fits(&bn, &target, size, f.data.len())?;
@@ -873,6 +874,7 @@ mod tests {
         let [land, field, other] = [0, 1, 2].map(|lights| {
             let mut s = Stage::new();
             s.put("head", 0x1C, lights);
+            s.put("head", 0x2C, 1);
             s
         });
         let mut reference = |p: &str| match p {
@@ -886,12 +888,23 @@ mod tests {
             install_loose(&t.0, &post(id), &[file], &mut env, &mut |_| {}).map(|_| ())
         };
         assert_eq!(install(7, land.dat()), Ok(()));
+        let edited = |edit: fn(&mut Stage)| {
+            let mut s = land.clone();
+            edit(&mut s);
+            s.dat()
+        };
+        assert_eq!(install(7, edited(|s| s.put("head", 0x2C, 0))), Ok(()), "no shadow materials");
         // under another stage's name, and its tool left out the pictures' names
         let mut bare = field.clone();
         bare.names.retain(|n| !is_tex(n.0));
         assert_eq!(install(8, bare.dat()), Ok(()));
-        assert_eq!(install(9, other.dat()), Err("This is not a look for Dream Land.".into()));
-        assert_eq!(install(9, vec![0; 64]), Err("This file is not a stage the game can load.".into()));
+        // the second has joints in other models, as Stadium's shapes
+        for file in [other.dat(), edited(|s| s.cut("models", 0x34)), edited(|s| s.put("head", 0x2C, 2))] {
+            assert_eq!(install(9, file), Err("This is not a look for Dream Land.".into()));
+        }
+        for file in [vec![0; 64], edited(|s| s.names.retain(|n| n.0 != "yakumono_param"))] {
+            assert_eq!(install(9, file), Err("This file is not a stage the game can load.".into()));
+        }
         assert_eq!(t.on(), ["nucleus-7-stage-grop", "nucleus-8-stage-grnba"]);
         assert!(["nucleus-7-stage-grop/files/GrOp.dat", "nucleus-8-stage-grnba/files/GrNBa.dat"].iter().all(|f| t.0.join(f).is_file()));
     }

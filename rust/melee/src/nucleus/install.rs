@@ -738,7 +738,10 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
     }
     let note = turned_off(&off);
     let set = melee_data::modreg::ModSet::load(mods, false);
-    let when = |id: &String| set.find(id.as_bytes()).and_then(|i| live_mods::kind(&set.mods[i])).map(live_mods::when);
+    let when = |id: &String| {
+        let m = &set.mods[set.find(id.as_bytes())?];
+        live_mods::kind(m).map(|k| if live_mods::hidden(m) { live_mods::HIDDEN } else { live_mods::when(k) })
+    };
     let when = match ids.iter().map(when).collect::<Option<Vec<_>>>() {
         Some(w) if w.iter().all(|x| *x == w[0]) => w[0],
         Some(_) => "No restart needed.",

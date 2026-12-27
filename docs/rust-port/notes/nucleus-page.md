@@ -60,7 +60,7 @@ and mods with a file the game keeps from its boot on (`.ssm`, `EfCoData`, `EfMnD
   someone asks and kept until a match uses it; a match is counted when a stage is chosen (`mnStageSel_Scene_OnExit`), at
   `scenario::install`, or when a mode loads another stage. A demo of the title counts nothing.
 - Online, in replays, when recording or spectating, and with a host's own network: only stage files that pass
-  `stage_check`, no effect banks. Menu files not in replays or with `--np-css`. Stadium's other shapes (`GrPs1` to `GrPs4`)
+  `stage_check`, no effect banks. Menu files not in replays, recordings or hosted runs, nor with `--np-css`. Stadium's other shapes (`GrPs1` to `GrPs4`)
   stay the disc's online until a changed one has been proven.
 - `.looks/stages.json`: what each stage has shown, and whether the disc's look is ticked. `.looks/stage-checks.json`: the
   check's answers, for one `STAGE_RULE`. Which looks are ticked is in `enabled.txt`, read again when another program writes it.

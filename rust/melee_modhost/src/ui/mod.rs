@@ -1576,10 +1576,15 @@ fn decode_png(path: &std::path::Path) -> Option<(u32, u32, Vec<u8>)> {
     let mut d = png::Decoder::new(std::io::BufReader::new(f));
     d.set_transformations(png::Transformations::EXPAND);
     let mut r = d.read_info().ok()?;
+    // the header's size, before anything is allocated for it
+    let (w, h) = r.info().size();
+    if w > 1024 || h > 1024 {
+        return None;
+    }
     let mut buf = vec![0; r.output_buffer_size()?];
     let info = r.next_frame(&mut buf).ok()?;
     let (w, h) = (info.width, info.height);
-    if w > 1024 || h > 1024 || info.bit_depth != png::BitDepth::Eight {
+    if info.bit_depth != png::BitDepth::Eight {
         return None;
     }
     let px = match info.color_type {

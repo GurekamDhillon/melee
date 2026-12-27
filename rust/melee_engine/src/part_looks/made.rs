@@ -1,6 +1,6 @@
 //! `MELEE_PART_TEST=1`: every port's articles draw a look made from the disc's own (same bones, every mesh twice, other
-//! colours, longer material animations), and every sword trail has other colours. `MELEE_PART_TEST=2`: no meshes and no
-//! material animations at all. `MELEE_PART_TEST=<folder>`: the installer's own files. The proof that a look cannot reach the simulation: a run's hashes are the same with and
+//! colours, longer material animations, every joint drawn), and every sword trail has other colours. `MELEE_PART_TEST=2`:
+//! no meshes, no material animations and no joint drawn at all. `MELEE_PART_TEST=<folder>`: the installer's own files. The proof that a look cannot reach the simulation: a run's hashes are the same with and
 //! without it. `melee` leaves the call to [`install`] out of real-net builds.
 
 use super::*;
@@ -98,6 +98,9 @@ impl Copier {
         }
         let new = copy(old);
         self.joints.insert(old, new);
+        // drawing a joint, even without a mesh, makes its matrix, and the next logic frame reads whether that was done
+        const DRAWN: u32 = 7 << 18 | 7 << 28; // JOBJ_OPA, XLU, TEXEDGE and the same for what hangs below
+        (*new).flags = if self.bare { (*new).flags & !DRAWN } else { (*new).flags | DRAWN };
         (*new).child = self.joint((*old).child);
         (*new).next = self.joint((*old).next);
         if (*old).flags & (JOBJ_SPLINE | JOBJ_PTCL) == 0 {

@@ -280,9 +280,11 @@ static HOST_RANGES: SysStatic<Vec<(usize, usize)>> = SysStatic::new(Vec::new);
 pub fn register_host_range(p: *const u8, len: usize) {
     HOST_RANGES.with(|r| r.push((p as usize, len)));
 }
-/// Before the memory at `p` is freed. The copies of it that were cached need [`forget_range`] as well.
-pub fn unregister_host_range(p: *const u8) {
-    HOST_RANGES.with(|r| r.retain(|x| x.0 != p as usize));
+/// Undo one [`register_host_range`], and drop the copies made of that memory. On the game thread, before it is freed.
+pub fn unregister_host_range(p: *const u8, len: usize) {
+    let range = (p as usize, len);
+    HOST_RANGES.with(|r| r.iter().position(|&x| x == range).map(|i| r.swap_remove(i)));
+    forget_range(range.0, range.0 + len);
 }
 fn host_range(p: usize) -> Option<(usize, usize)> {
     HOST_RANGES.with(|r| r.iter().copied().find(|&(b, n)| p >= b && p < b + n))

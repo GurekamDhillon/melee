@@ -180,6 +180,15 @@ impl<'a> Archive<'a> {
         }
     }
 
+    /// Where something starts: the places pointers and symbols lead to, and the end.
+    pub fn bounds(&self) -> melee_engine::dat_custom::Bounds {
+        let mut starts: Vec<u32> = self.relocs.iter().filter_map(|&at| self.word(at).ok()).chain(self.roots.iter().map(|r| r.1)).collect();
+        starts.push(self.data.len() as u32);
+        starts.sort_unstable();
+        starts.dedup();
+        melee_engine::dat_custom::Bounds(starts, 0)
+    }
+
     pub fn bytes(&self, at: u32, len: u32) -> Result<&'a [u8], String> {
         (at as usize).checked_add(len as usize).and_then(|e| self.data.get(at as usize..e)).ok_or_else(|| format!("a {len:#x}-byte object at {at:#x} past the data"))
     }

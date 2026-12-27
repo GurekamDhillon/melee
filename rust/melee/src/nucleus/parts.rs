@@ -3,10 +3,12 @@
 //! and material animations, or its sword trail's colours (melee_engine::part_looks loads them).
 
 use super::catalog::FIGHTERS;
-use crate::cosmetics::{walk, Archive, RENDER_FLAGS};
+use crate::cosmetics::{walk, Archive, MAX_OBJS, RENDER_FLAGS};
 use crate::stage_check::same_graph;
 use melee_core::gc::GcLayout;
-use melee_engine::part_looks::Part;
+use melee_engine::dat_custom::Bounds;
+use melee_engine::part_looks::{self, Part};
+use melee_gx::texture::texture_source_size;
 use melee_runtime::dat::DatBuilder;
 use melee_types::{ftData, ftLk_DatAttrs, MarsAttributes};
 use std::collections::{HashMap, HashSet};
@@ -102,8 +104,9 @@ use Kind::*;
 /// The copy of one part's model and material animations into an archive of its own.
 struct Copier<'a> {
     from: &'a Archive<'a>,
-    /// Where something starts, in order.
-    starts: Vec<u32>,
+    starts: Bounds,
+    /// The joints of the part's own tree. Its meshes may name no other.
+    tree: HashSet<u32>,
     to: DatBuilder,
     done: HashMap<(Kind, u32), u32>,
     /// What is being copied, from the root down.
@@ -112,19 +115,22 @@ struct Copier<'a> {
 
 impl<'a> Copier<'a> {
     fn new(from: &'a Archive<'a>) -> Self {
-        let mut starts: Vec<u32> = from.relocs.iter().filter_map(|&r| from.word(r).ok()).chain(from.roots.iter().map(|r| r.1)).collect();
-        starts.push(from.data.len() as u32);
-        starts.sort_unstable();
-        starts.dedup();
-        Copier { from, starts, to: DatBuilder::new(), done: HashMap::new(), open: Vec::new() }
+        Copier { from, starts: from.bounds(), tree: HashSet::new(), to: DatBuilder::new(), done: HashMap::new(), open: Vec::new() }
     }
 
-    /// The bytes from `at` to where the next thing starts.
-    fn block(&self, at: u32) -> u32 {
-        self.starts[self.starts.partition_point(|&s| s <= at)] - at
+    /// From here on `joint` is the part's model.
+    fn set_model(&mut self, joint: u32) -> Result<(), String> {
+        self.tree.clear();
+        let mut todo = vec![joint];
+        while let Some(j) = todo.pop() {
+            if self.tree.insert(j) {
+                todo.extend([self.from.ptr(j + 8)?, self.from.ptr(j + 0xC)?].into_iter().flatten());
+            }
+        }
+        Ok(())
     }
 
-    /// The archive of the part whose joint is `joint` and whose item states are at `states`; `disc`: the disc's joint.
+    /// The archive of the part whose joint is `joint` ([`Self::set_model`] was told) and whose item states are at `states`; `disc`: the disc's joint.
     fn part(&mut self, d: &Archive, disc: u32, joint: u32, states: &[u32]) -> Result<Vec<u8>, String> {
         self.to = DatBuilder::new();
         self.done.clear();
@@ -139,17 +145,26 @@ impl<'a> Copier<'a> {
             }
         }
         let dat = std::mem::take(&mut self.to).finish();
-        // read back: the disc's bones, and a mesh the game can bind to them
+        // read back: the disc's bones, a mesh the game can bind to them, and the game's own reader
         let a = Archive::parse(&dat)?;
         walk(d, &a, &[(disc, new)], None)?;
         crate::skin_guard::check(&dat, "look_joint", None)?;
+        part_looks::load(&dat)?;
         Ok(dat)
     }
 
-    /// How long the thing at `at` is, and the pointers in it.
+    /// How long the thing at `at` is, and the pointers in it. Err: something in it would stop the game.
     fn shape(&self, k: Kind, at: u32) -> Result<(u32, Vec<(u32, Kind)>), String> {
         let f = self.from;
-        let half = |o: u32| Ok::<u32, String>(f.word(at + o)? >> 16);
+        let has = |o: u32, what: &str| f.ptr(at + o)?.map(|_| ()).ok_or(format!("{what} is missing"));
+        // how many of a list's entries, `size` bytes each, begin with a pointer
+        let filled = |size: u32, most: u32| {
+            let mut n = 0;
+            while f.ptr(at + n * size)?.is_some() {
+                n += 1;
+            }
+            if (1..=most).contains(&n) { Ok(n) } else { Err(format!("{n} weights")) }
+        };
         Ok(match k {
             Joint => {
                 if f.ptr(at + 0x3C)?.is_some() {
@@ -158,43 +173,79 @@ impl<'a> Copier<'a> {
                 (0x40, vec![(8, Joint), (0xC, Joint), (0x10, Mesh), (0x38, Bytes(0x30))])
             }
             Mesh => (0x10, vec![(4, Mesh), (8, Material), (0xC, Polygons)]),
-            Material => (0x18, vec![(8, Texture), (0xC, Bytes(0x14)), (0x14, Bytes(0xC))]),
-            Texture => (0x5C, vec![(4, Texture), (0x4C, Image), (0x50, Palette), (0x54, Bytes(0x10)), (0x58, Bytes(0x20))]),
-            Image => (0x18, vec![(0, Block)]),
+            Material => {
+                has(0xC, "a material's colour")?;
+                if f.word(at + 4)? & 0x6000_0000 == 0x2000_0000 {
+                    return Err("an unknown way to blend".into());
+                }
+                (0x18, vec![(8, Texture), (0xC, Bytes(0x14)), (0x14, Bytes(0xC))])
+            }
+            Texture => {
+                if f.bytes(at + 0x3C, 2)?.contains(&0) {
+                    return Err("a texture that repeats 0 times".into());
+                }
+                (0x5C, vec![(4, Texture), (0x4C, Image), (0x50, Palette), (0x54, Bytes(0x10)), (0x58, Bytes(0x20))])
+            }
+            Image => {
+                let (size, format) = (f.word(at + 4)?, f.word(at + 8)?);
+                if let Some(p) = f.ptr(at)? {
+                    if (self.starts.extent(p) as usize) < texture_source_size(format, size >> 16, size & 0xFFFF, 1) {
+                        return Err("a picture that is cut off".into());
+                    }
+                }
+                (0x18, vec![(0, Block)])
+            }
             Palette => (0x10, vec![(0, Block)]),
             Polygons => {
-                let mut p = vec![(4, Polygons), (8, Vertices), (0x10, Bytes((f.word(at + 0xC)? & 0xFFFF) * 32))];
-                match half(0xC)? & 0x3000 {
-                    0 => p.push((0x14, Joint)),
-                    0x2000 => p.push((0x14, Weights)),
+                has(8, "a mesh's vertices")?;
+                let (flags, lists) = (f.word(at + 0xC)? >> 16, f.word(at + 0xC)? & 0xFFFF);
+                let bones = match flags & 0x3000 {
+                    0 if f.ptr(at + 0x14)?.is_none_or(|j| self.tree.contains(&j)) => Joint,
+                    0 => return Err("a mesh on a joint of another model".into()),
+                    0x2000 => Weights,
                     _ => return Err("a mesh with shapes".into()),
-                }
-                (0x18, p)
+                };
+                (0x18, vec![(4, Polygons), (8, Vertices), (0x10, Bytes(lists * 32)), (0x14, bones)])
             }
             Vertices => {
-                let mut n = 0;
-                while f.word(at + n * 0x18)? != 0xFF {
-                    n += 1;
+                let mut arrays = Vec::new();
+                let mut o = 0;
+                while f.word(at + o)? != 0xFF {
+                    if let Some(p) = f.ptr(at + o + 0x14)? {
+                        arrays.push((p, f.word(at + o + 0x10)? & 0xFFFF));
+                    }
+                    o += 0x18;
                 }
-                ((n + 1) * 0x18, (0..n).map(|i| (i * 0x18 + 0x14, Block)).collect())
+                if arrays.iter().any(|&(p, stride)| arrays.iter().any(|&(q, _)| p < q && q < p + stride)) {
+                    return Err("vertices woven into each other".into());
+                }
+                (o + 0x18, (0..o).step_by(0x18).map(|i| (i + 0x14, Block)).collect())
             }
+            // the hardware holds ten matrices
             Weights => {
-                let mut n = 0;
-                while f.ptr(at + n * 4)?.is_some() {
-                    n += 1;
-                }
+                let n = filled(4, 10)?;
                 (n * 4 + 4, (0..n).map(|i| (i * 4, WeightList)).collect())
             }
             WeightList => {
-                let mut n = 0;
-                while f.ptr(at + n * 8)?.is_some() {
-                    n += 1;
+                let n = filled(8, 64)?;
+                for i in 0..n {
+                    if !f.ptr(at + i * 8)?.is_some_and(|j| self.tree.contains(&j)) {
+                        return Err("a mesh on a joint of another model".into());
+                    }
                 }
                 (n * 8 + 8, (0..n).map(|i| (i * 8, Joint)).collect())
             }
             MatAnimJoint => (0xC, vec![(0, MatAnimJoint), (4, MatAnimJoint), (8, MatAnim)]),
             MatAnim => (0x10, vec![(0, MatAnim), (4, Anim), (8, TexAnim), (0xC, RenderAnim)]),
-            TexAnim => (0x18, vec![(0, TexAnim), (8, Anim), (0xC, Images(half(0x14)? as u16)), (0x10, Palettes((f.word(at + 0x14)? & 0xFFFF) as u16))]),
+            TexAnim => {
+                let (images, palettes) = (f.word(at + 0x14)? >> 16, f.word(at + 0x14)? & 0xFFFF);
+                for (o, n) in [(0xC, images), (0x10, palettes)] {
+                    if n > 0 {
+                        has(o, "a list of pictures")?;
+                    }
+                }
+                (0x18, vec![(0, TexAnim), (8, Anim), (0xC, Images(images as u16)), (0x10, Palettes(palettes as u16))])
+            }
             RenderAnim => (8, vec![(0, ColourAnim), (4, ColourAnim)]),
             ColourAnim => (8, vec![(0, ColourAnim), (4, Anim)]),
             // 0xC names a joint to follow: no material has one
@@ -203,31 +254,38 @@ impl<'a> Copier<'a> {
             Images(n) => (n as u32 * 4, (0..n as u32).map(|i| (i * 4, Image)).collect()),
             Palettes(n) => (n as u32 * 4, (0..n as u32).map(|i| (i * 4, Palette)).collect()),
             Bytes(n) => (n, vec![]),
-            Block => (self.block(at), vec![]),
+            Block => (self.starts.extent(at), vec![]),
         })
     }
 
     /// The same thing at `x` here and at `y` in `other`, with all it leads to. Unlike `same_graph` it knows how long each
     /// thing is: what follows it in one file and not in the other is not looked at.
-    fn same_look(&self, other: &Copier, k: Kind, x: u32, y: u32, seen: &mut HashSet<(Kind, u32, u32)>) -> bool {
-        if !seen.insert((k, x, y)) {
-            return true;
+    fn same_look(&self, other: &Copier, k: Kind, x: u32, y: u32) -> bool {
+        let (mut todo, mut seen) = (vec![(k, x, y)], HashSet::new());
+        while let Some((k, x, y)) = todo.pop() {
+            if !seen.insert((k, x, y)) {
+                continue;
+            }
+            let (Ok((n, p)), Ok((m, q))) = (self.shape(k, x), other.shape(k, y)) else { return false };
+            let (Ok(a), Ok(b)) = (self.from.bytes(x, n), other.from.bytes(y, m)) else { return false };
+            // a block may have lost the padding at its end
+            let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
+            if p != q || (n != m && k != Block) || long[short.len()..].iter().any(|&c| c != 0) || seen.len() > MAX_OBJS {
+                return false;
+            }
+            let pointer = |o: u32| self.from.relocs.contains(&(x + o)) || other.from.relocs.contains(&(y + o)) || p.iter().any(|l| l.0 == o);
+            if (0..short.len()).any(|i| a[i] != b[i] && (k == Block || !pointer(i as u32 & !3))) {
+                return false;
+            }
+            for &(o, kind) in &p {
+                match (self.from.ptr(x + o), other.from.ptr(y + o)) {
+                    (Ok(Some(x)), Ok(Some(y))) => todo.push((kind, x, y)),
+                    (x, y) if x == y => {}
+                    _ => return false,
+                }
+            }
         }
-        let (Ok((n, p)), Ok((m, q))) = (self.shape(k, x), other.shape(k, y)) else { return false };
-        let (Ok(a), Ok(b)) = (self.from.bytes(x, n), other.from.bytes(y, m)) else { return false };
-        // a block may have lost the padding at its end
-        let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
-        if p != q || (n != m && k != Block) || long[short.len()..].iter().any(|&c| c != 0) {
-            return false;
-        }
-        let pointer = |o: u32| self.from.relocs.contains(&(x + o)) || other.from.relocs.contains(&(y + o)) || p.iter().any(|l| l.0 == o);
-        if (0..short.len()).any(|i| a[i] != b[i] && (k == Block || !pointer(i as u32 & !3))) {
-            return false;
-        }
-        p.iter().all(|&(o, kind)| match (self.from.ptr(x + o), other.from.ptr(y + o)) {
-            (Ok(Some(x)), Ok(Some(y))) => self.same_look(other, kind, x, y, seen),
-            (x, y) => x == y,
-        })
+        true
     }
 
     /// Err: outside the file, or a list that loops (the game would follow it for ever).
@@ -243,9 +301,14 @@ impl<'a> Copier<'a> {
         }
         let (len, pointers) = self.shape(k, at)?;
         let bytes = self.from.bytes(at, len)?;
-        let new = self.to.alloc(bytes.len(), if matches!(k, Block | Bytes(_)) { 32 } else { 4 });
+        // things that overlap in the file do not in the copy
+        if self.to.data.len() + bytes.len() > MAX_FILE {
+            return Err("too large".into());
+        }
+        let plain = matches!(k, Block | Bytes(_));
+        let new = self.to.alloc(bytes.len(), if plain { 32 } else { 4 });
         self.to.data[new as usize..new as usize + bytes.len()].copy_from_slice(bytes);
-        for o in (0..len).step_by(4).filter(|o| self.from.relocs.contains(&(at + o))) {
+        for o in (0..len).step_by(4).filter(|o| !plain && self.from.relocs.contains(&(at + o))) {
             self.to.put_u32(new + o, 0);
         }
         if matches!(k, Joint | Mesh | Material | Texture | Polygons) {
@@ -304,8 +367,14 @@ fn parse(dat: &[u8]) -> Result<Archive, String> {
     Archive::parse(dat).map(|a| Archive { lax: true, ..a })
 }
 
+/// The largest file read or written, many times what a fighter's is.
+const MAX_FILE: usize = 8 << 20;
+
 /// Fills the report. Ok(true): something that no look covers differs too.
 fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Result<bool, String> {
+    if file.len() > MAX_FILE {
+        return Err("too large".into());
+    }
     let d = parse(disc)?;
     let root = |a: &Archive| a.roots.iter().find(|r| r.0.starts_with("ftData")).map(|r| r.1).ok_or("no fighter data");
     let (rd, rf) = (root(&d)?, root(&parse(file)?)?);
@@ -332,9 +401,10 @@ fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Res
     for o in (0..ftData::GC_SIZE).step_by(4).filter(|&o| o != ITEMS) {
         other |= !equal(rd + o, rf + o)?;
     }
-    let (Some(ld), Some(lf)) = (d.ptr(rd + ITEMS)?, f.ptr(rf + ITEMS)?) else { return Ok(other) };
-    let (of_disc, mut of_file) = (Copier::new(&d), Copier::new(&f));
-    for slot in 0..(of_disc.block(ld) / 4) as u8 {
+    let Some(ld) = d.ptr(rd + ITEMS)? else { return Ok(other) };
+    let Some(lf) = f.ptr(rf + ITEMS)? else { return Ok(true) };
+    let (mut of_disc, mut of_file) = (Copier::new(&d), Copier::new(&f));
+    for slot in 0..(of_disc.starts.extent(ld) / 4) as u8 {
         let at = 4 * slot as u32;
         let part = Part::Item(slot);
         let label = part_name(fighter, part);
@@ -361,7 +431,7 @@ fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Res
         }
         if !equal(ad + 4, af + 4)? {
             // some keep further models in their attributes: a chain's links, a string
-            let models = d.ptr(ad + 4)?.is_some_and(|a| (0..of_disc.block(a)).step_by(4).any(|o| d.relocs.contains(&(a + o))));
+            let models = d.ptr(ad + 4)?.is_some_and(|a| (0..of_disc.starts.extent(a)).step_by(4).any(|o| d.relocs.contains(&(a + o))));
             if models {
                 report.left_out.push(format!("{label}: some of it stays as it is."));
             }
@@ -370,13 +440,18 @@ fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Res
         other |= d.bytes(md + 4, 9)? != f.bytes(mf + 4, 9)?;
         // each state's joint animation, material animation, shape animation and script
         let states = |c: &Copier, a: u32| Ok::<_, String>(match c.from.ptr(a + 0xC)? {
-            Some(list) => (0..c.block(list) / 0x10).map(|i| list + 0x10 * i).collect::<Vec<_>>(),
+            Some(list) => (0..c.starts.extent(list) / 0x10).map(|i| list + 0x10 * i).collect::<Vec<_>>(),
             None => Vec::new(),
         });
         let (sd, sf) = (states(&of_disc, ad)?, states(&of_file, af)?);
         other |= sd.len() != sf.len();
+        let (jd, jf) = (d.ptr(md)?, f.ptr(mf)?);
+        if let (Some(x), Some(y)) = (jd, jf) {
+            of_disc.set_model(x)?;
+            of_file.set_model(y)?;
+        }
         let look = |kind: Kind, x: u32, y: u32| Ok::<bool, String>(match (d.ptr(x)?, f.ptr(y)?) {
-            (Some(x), Some(y)) => !of_disc.same_look(&of_file, kind, x, y, &mut HashSet::new()),
+            (Some(x), Some(y)) => !of_disc.same_look(&of_file, kind, x, y),
             (x, y) => x != y,
         });
         let mut looks = look(Joint, md, mf)?;
@@ -389,7 +464,6 @@ fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Res
         if !looks {
             continue;
         }
-        let (jd, jf) = (d.ptr(md)?, f.ptr(mf)?);
         let bones = match (jd, jf) {
             (Some(x), Some(y)) => walk(&d, &f, &[(x, y)], None).is_ok().then_some((x, y)),
             _ => None,
@@ -432,7 +506,6 @@ fn one_block(name: &str, bytes: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use melee_engine::part_looks;
 
     /// Offsets in [`fighter`]'s file, for two articles.
     #[derive(Default, Clone)]
@@ -446,6 +519,12 @@ mod tests {
         script: [u32; 2],
         joint_anim: [u32; 2],
         end_frame: [u32; 2],
+        material: [u32; 2],
+        texture: [u32; 2],
+        texture_anim: [u32; 2],
+        track: [u32; 2],
+        skinned: [u32; 2],
+        weight: [u32; 2],
     }
 
     /// A Marth with two articles of two joints, one mesh, two states and a material animation each, after `edit`.
@@ -470,11 +549,24 @@ mod tests {
             let anims = lead(&mut b, states + 4, 0xC);
             at.script[i] = lead(&mut b, states + 0xC, 8);
             let anim = lead(&mut b, anims + 8, 0x10);
-            let texture_anim = lead(&mut b, anim + 8, 0x18);
-            at.end_frame[i] = lead(&mut b, texture_anim + 8, 0x10) + 4;
-            let track = lead(&mut b, at.end_frame[i] + 4, 0x14);
-            b.put_u32(track + 4, 5);
-            lead(&mut b, track + 0x10, 5);
+            at.texture_anim[i] = lead(&mut b, anim + 8, 0x18);
+            at.end_frame[i] = lead(&mut b, at.texture_anim[i] + 8, 0x10) + 4;
+            // the picture's number: 0, from the first frame on
+            at.track[i] = lead(&mut b, at.end_frame[i] + 4, 0x14);
+            b.put_u32(at.track[i] + 4, 2);
+            b.put_u8(at.track[i] + 0xC, 1);
+            b.put_u8(at.track[i] + 0xD, 0x60);
+            let keys = lead(&mut b, at.track[i] + 0x10, 2);
+            b.put_u8(keys, 6);
+            for (list, bytes) in [(0xC, 32), (0x10, 4)] {
+                let list = lead(&mut b, at.texture_anim[i] + list, 4);
+                let entry = lead(&mut b, list, 0x18);
+                lead(&mut b, entry, bytes);
+            }
+            b.put_u32(at.texture_anim[i] + 0x14, 0x0001_0001);
+            let colours = lead(&mut b, anim + 0xC, 8);
+            let colour = lead(&mut b, colours, 8);
+            lead(&mut b, colour + 4, 0x10);
             let model = lead(&mut b, article + 0x10, 0x10);
             let joint = lead(&mut b, model, 0x40);
             at.child[i] = lead(&mut b, joint + 8, 0x40);
@@ -482,17 +574,35 @@ mod tests {
                 (0..3).for_each(|k| b.put_f32(j + 0x20 + 4 * k, 1.0));
             }
             at.mesh[i] = lead(&mut b, at.child[i] + 0x10, 0x10);
-            let material = lead(&mut b, at.mesh[i] + 8, 0x18);
-            let texture = lead(&mut b, material + 8, 0x5C);
-            let image = lead(&mut b, texture + 0x4C, 0x18);
+            at.material[i] = lead(&mut b, at.mesh[i] + 8, 0x18);
+            lead(&mut b, at.material[i] + 0xC, 0x14);
+            at.texture[i] = lead(&mut b, at.material[i] + 8, 0x5C);
+            b.put_u16(at.texture[i] + 0x3C, 0x0101);
+            let image = lead(&mut b, at.texture[i] + 0x4C, 0x18);
+            b.put_u32(image + 4, 0x0008_0008);
             at.picture[i] = lead(&mut b, image, 32);
-            let polygons = lead(&mut b, at.mesh[i] + 0xC, 0x18);
-            b.put_u16(polygons + 0xE, 1);
-            let vertices = lead(&mut b, polygons + 8, 0x30);
-            b.put_u32(vertices, 9);
-            b.put_u32(vertices + 0x18, 0xFF);
-            lead(&mut b, vertices + 0x14, 36);
-            lead(&mut b, polygons + 0x10, 32);
+            let palette = lead(&mut b, at.texture[i] + 0x50, 0x10);
+            lead(&mut b, palette, 32);
+            // one mesh on the joint itself, one that both joints pull at
+            let rigid = lead(&mut b, at.mesh[i] + 0xC, 0x18);
+            at.skinned[i] = lead(&mut b, rigid + 4, 0x18);
+            for p in [rigid, at.skinned[i]] {
+                b.put_u16(p + 0xE, 1);
+                let vertices = lead(&mut b, p + 8, 0x30);
+                b.put_u32(vertices, 9);
+                b.put_u32(vertices + 0x18, 0xFF);
+                lead(&mut b, vertices + 0x14, 36);
+                lead(&mut b, p + 0x10, 32);
+            }
+            b.put_u16(at.skinned[i] + 0xC, 0x2000);
+            let lists = lead(&mut b, at.skinned[i] + 0x14, 8);
+            at.weight[i] = lead(&mut b, lists, 24);
+            b.put_u32(joint + 4, 2); // a skeleton's root
+            for (k, j) in [joint, at.child[i]].into_iter().enumerate() {
+                b.put_ptr(at.weight[i] + 8 * k as u32, j);
+                b.put_f32(at.weight[i] + 8 * k as u32 + 4, 0.5);
+                lead(&mut b, j + 0x38, 0x30);
+            }
         }
         edit(&mut b, &at);
         b.finish()
@@ -513,6 +623,16 @@ mod tests {
         let look = part_looks::load(&r.taken[0].dat).unwrap();
         assert!(!look.joint.is_null() && !look.matanims[0].is_null() && look.matanims[1].is_null() && look.trail.is_none());
         assert!(r.taken[0].dat.contains(&7));
+        // the copy has all of it
+        let file = fighter(|b, at| b.put_u8(at.picture[1], 7));
+        let (file, dat) = (Archive::parse(&file).unwrap(), Archive::parse(&r.taken[0].dat).unwrap());
+        let (mut a, mut b) = (Copier::new(&file), Copier::new(&dat));
+        let ptr = |at: u32| file.ptr(at).unwrap().unwrap();
+        let article = ptr(ptr(file.roots[0].1 + ITEMS) + 4);
+        let (joint, anims) = (ptr(ptr(article + 0x10)), ptr(ptr(article + 0xC) + 4));
+        a.set_model(joint).unwrap();
+        b.set_model(dat.roots[0].1).unwrap();
+        assert!(a.same_look(&b, Joint, joint, dat.roots[0].1) && a.same_look(&b, MatAnimJoint, anims, dat.roots[1].1));
 
         let r = after(|b, at| {
             b.put_u8(at.picture[0], 7);
@@ -578,10 +698,45 @@ mod tests {
         for n in (0..whole.len()).step_by(7) {
             assert!(take(18, &fighter(|_, _| {}), &whole[..n]).is_err());
         }
-        // a mesh list that loops, a mesh past the end, vertices without an end
-        let doesnt_work = "Part 0: this part doesn't work yet.";
-        assert_eq!(after(|b, at| b.put_ptr(at.mesh[0] + 4, at.mesh[0])).err().unwrap(), doesnt_work);
-        assert!(after(|b, at| b.put_ptr(at.mesh[0] + 4, 0xFFFF_FF00)).is_err());
+        // what would stop the game, or this
+        type Edit = fn(&mut DatBuilder, &At);
+        let edits: [(&str, Edit); 13] = [
+            ("a mesh list that loops", |b, at| b.put_ptr(at.mesh[0] + 4, at.mesh[0])),
+            ("a material without a colour", |b, at| b.put_u32(at.material[0] + 4, 0x2000_0000)),
+            ("a texture that repeats 0 times", |b, at| b.put_u8(at.texture[0] + 0x3C, 0)),
+            ("a picture that is cut off", |b, at| b.put_ptr(at.picture[0] + 4, at.picture[0] + 4)),
+            ("a picture number too high", |b, at| b.put_u16(at.texture_anim[0] + 0x14, 0)),
+            ("a list of palettes that is not there", |b, at| b.put_ptr(at.texture_anim[0] + 0x10, 0xFFFF_FFF0)),
+            ("a mesh on another part's joint", |b, at| b.put_ptr(at.skinned[0] + 0x14, at.child[1])),
+            ("the same, rigid", |b, at| (b.put_u16(at.skinned[0] + 0xC, 0), b.put_ptr(at.skinned[0] + 0x14, at.child[1])).0),
+            ("a weight on another part's joint", |b, at| b.put_ptr(at.weight[0], at.child[1])),
+            ("no weight", |b, at| b.put_ptr(at.skinned[0] + 0x14, at.common[0])),
+            ("shapes", |b, at| b.put_u16(at.skinned[0] + 0xC, 0x1000)),
+            ("a track longer than the file", |b, at| b.put_u32(at.track[0] + 4, 1 << 30)),
+            ("meshes that overlap", |b, at| {
+                let mut last = at.skinned[0];
+                for k in 0..900 {
+                    let p = b.alloc(0x18, 4);
+                    let d = b.data[last as usize + 8..last as usize + 0x18].to_vec();
+                    b.data[p as usize + 8..p as usize + 0x18].copy_from_slice(&d);
+                    let (v, w) = (b.alloc(0x18, 4), b.alloc(0x8000, 4));
+                    b.put_u32(v, 0xFF);
+                    b.put_ptr(p + 8, v);
+                    b.put_ptr(p + 0x10, w - 4 * k);
+                    b.put_u16(p + 0xC, 0);
+                    b.put_u32(p + 0x14, 0);
+                    b.put_u16(p + 0xE, 0x400);
+                    b.put_ptr(last + 4, p);
+                    last = p;
+                }
+            }),
+        ];
+        for (what, edit) in edits {
+            let e = after(edit).err();
+            assert!(matches!(e.as_deref(), Some("Part 0: this part doesn't work yet." | "The game could not read this fighter file.")), "{what}: {e:?}");
+        }
+        // pointers inside key data are data
+        assert!(after(|b, at| (b.put_u8(at.picture[0], 7), b.put_ptr(at.track[0] + 0x10, at.track[0] + 0xC)).0).is_ok());
         // every word of the file in turn leads somewhere else
         for at in (0..whole.len() as u32 - 0x20).step_by(4) {
             let _ = after(|b, _| {
@@ -607,18 +762,20 @@ mod tests {
             let a = parse(&own).unwrap();
             let Some(items) = a.ptr(a.roots[0].1 + ITEMS).unwrap() else { continue };
             let mut c = Copier::new(&a);
-            for slot in (0..c.block(items) / 4).filter(|&s| !REFUSED.iter().any(|r| (r.0, r.1 as u32) == (row.pl, s))) {
+            for slot in (0..c.starts.extent(items) / 4).filter(|&s| !REFUSED.iter().any(|r| (r.0, r.1 as u32) == (row.pl, s))) {
                 let Some(article) = a.ptr(items + 4 * slot).unwrap() else { continue };
                 let Some(joint) = a.ptr(article + 0x10).unwrap().and_then(|m| a.ptr(m).unwrap()) else { continue };
-                let states = a.ptr(article + 0xC).unwrap().map_or(Vec::new(), |l| (0..c.block(l) / 0x10).map(|i| l + 0x10 * i).collect());
+                let states = a.ptr(article + 0xC).unwrap().map_or(Vec::new(), |l| (0..c.starts.extent(l) / 0x10).map(|i| l + 0x10 * i).collect());
+                c.set_model(joint).unwrap();
                 let dat = c.part(&a, joint, joint, &states).unwrap_or_else(|e| panic!("{} {slot}: {e}", row.pl));
                 let copy = Archive::parse(&dat).unwrap();
                 let at = |name: &str| copy.roots.iter().find(|r| r.0 == name).map(|r| r.1);
-                let copy = Copier::new(&copy);
-                assert!(c.same_look(&copy, Joint, joint, at("look_joint").unwrap(), &mut HashSet::new()), "{} {slot}: the model", row.pl);
+                let mut copy = Copier::new(&copy);
+                copy.set_model(at("look_joint").unwrap()).unwrap();
+                assert!(c.same_look(&copy, Joint, joint, at("look_joint").unwrap()), "{} {slot}: the model", row.pl);
                 for (i, &s) in states.iter().enumerate() {
                     if let Some(m) = a.ptr(s + 4).unwrap() {
-                        assert!(c.same_look(&copy, MatAnimJoint, m, at(&format!("state{i}_matanim")).unwrap(), &mut HashSet::new()), "{} {slot}: state {i}", row.pl);
+                        assert!(c.same_look(&copy, MatAnimJoint, m, at(&format!("state{i}_matanim")).unwrap()), "{} {slot}: state {i}", row.pl);
                     }
                 }
             }

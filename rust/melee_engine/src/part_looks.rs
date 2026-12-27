@@ -40,14 +40,9 @@ unsafe impl Send for PartLook {}
 unsafe impl Sync for PartLook {}
 
 struct LookFile {
-    /// Meshes and pictures are drawn from here.
+    /// Meshes and pictures are drawn from here, while the look is chosen.
     raw: Vec<u8>,
     _decoded: Decoded,
-}
-impl Drop for LookFile {
-    fn drop(&mut self) {
-        gxbridge::unregister_host_range(self.raw.as_ptr());
-    }
 }
 
 /// A look from the small file the installer wrote (`melee::nucleus::parts`). For a worker.
@@ -60,9 +55,33 @@ pub fn load(dat: &[u8]) -> Result<PartLook, String> {
     if joint.is_null() && trail.is_none() {
         return Err("no look in it".into());
     }
-    let matanims = (0..*STATE_LIST.end()).map(|i| d.native_root(&format!("state{i}_matanim")).unwrap_or(null_mut()) as *mut HSD_MatAnimJoint).collect();
-    gxbridge::register_host_range(raw.as_ptr(), raw.len());
+    let matanims = (0..*STATE_LIST.end()).map(|i| d.native_root(&format!("state{i}_matanim")).unwrap_or(null_mut()) as *mut HSD_MatAnimJoint).collect::<Vec<_>>();
+    if !matanims.iter().all(|&m| unsafe { pictures_exist(m) }) {
+        return Err("an animation shows a picture it does not have".into());
+    }
     Ok(PartLook { joint, matanims, trail, file: Some(LookFile { raw, _decoded: d }) })
+}
+
+/// Every picture and palette number of the material animations under `m` has its picture: the game does not check.
+unsafe fn pictures_exist(m: *const HSD_MatAnimJoint) -> bool {
+    let (mut joints, mut steps) = (vec![m], 0..1 << 16);
+    while let Some(m) = joints.pop() {
+        let Some(m) = m.as_ref() else { continue };
+        joints.extend([m.child as *const _, m.next as *const _]);
+        let mut mat = m.matanim;
+        while let Some(a) = mat.as_ref() {
+            let mut tex = a.texanim;
+            while let Some(t) = tex.as_ref() {
+                // a list that loops ends here
+                if steps.next().is_none() || t.aobjdesc.as_ref().is_some_and(|a| !crate::fighter_art::numbers_fit(a, t.n_imagetbl, t.n_tluttbl)) {
+                    return false;
+                }
+                tex = t.next;
+            }
+            mat = a.next;
+        }
+    }
+    true
 }
 
 struct Choice {
@@ -122,13 +141,16 @@ pub fn set(port: usize, fighter: i32, looks: Vec<(Part, Arc<PartLook>)>) -> Resu
 }
 
 fn put(port: usize, fighter: i32, looks: Vec<(Part, Arc<PartLook>)>) {
-    for file in looks.iter().filter_map(|l| l.1.file.as_ref()) {
-        // an earlier look can have been drawn from the same address
-        let at = file.raw.as_ptr() as usize;
-        gxbridge::forget_range(at, at + file.raw.len());
+    let raw = |l: &Arc<PartLook>| l.file.as_ref().map(|f| (f.raw.as_ptr(), f.raw.len()));
+    for (p, n) in looks.iter().filter_map(|l| raw(&l.1)) {
+        gxbridge::register_host_range(p, n);
     }
     CHOICES.with(|c| {
-        c.retain(|x| (x.port, x.fighter) != (port as i32, fighter));
+        for old in c.extract_if(.., |x| (x.port, x.fighter) == (port as i32, fighter)) {
+            if let Some((p, n)) = raw(&old.look) {
+                gxbridge::unregister_host_range(p, n);
+            }
+        }
         c.extend(looks.into_iter().map(|(part, look)| Choice { port: port as i32, fighter, part, look }));
         COPIES.with(|copies| copies.retain(|k| c.iter().any(|x| Arc::ptr_eq(&x.look, &k.look))));
     });

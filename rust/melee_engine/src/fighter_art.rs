@@ -217,6 +217,24 @@ unsafe fn track_value(desc: *const _HSD_FObjDesc, frame: f32) -> Option<f32> {
     t.out
 }
 
+/// Whether every picture and palette number a texture animation gives, at each of its frames, is below these counts.
+pub(crate) unsafe fn numbers_fit(a: &HSD_AObjDesc, images: u16, palettes: u16) -> bool {
+    let mut f = a.fobjdesc as *const _HSD_FObjDesc;
+    while !f.is_null() {
+        let count = match (*f).r#type {
+            TIMG => images,
+            TCLT => palettes,
+            _ => u16::MAX,
+        };
+        let frames = a.end_frame.clamp(0.0, 10_000.0) as i32; // semantics: allow(a host check of a file, clamped)
+        if count != u16::MAX && (0..=frames).filter_map(|t| track_value(f, t as f32)).any(|v| !(0.0..count as f32).contains(&v)) {
+            return false;
+        }
+        f = (*f).next;
+    }
+    true
+}
+
 /// The image and palette a texture shows: its own, or the pick of its texture animation at `frame`.
 pub(crate) unsafe fn tex_at(t: *const _HSD_TObjDesc, anim: *const _HSD_TexAnim, frame: f32) -> (*const HSD_ImageDesc, *const _HSD_TlutDesc) {
     let mut img = (*t).imagedesc as *const HSD_ImageDesc;

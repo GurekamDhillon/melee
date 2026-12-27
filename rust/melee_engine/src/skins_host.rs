@@ -1571,7 +1571,7 @@ pub fn drain_pending() -> Result<usize, &'static str> {
     if pending_skins() == 0 {
         return Ok(0);
     }
-    rebuild_guard(launched_or_loaded(), rollback_live())?;
+    between_matches()?;
     let taken: Vec<SkinMod> = PENDING.with(|q| q.drain(..).collect());
     let n = taken.len();
     if engine_has_costumes() {
@@ -1789,8 +1789,13 @@ fn rollback_live() -> bool {
     melee_hoststate::ROLLBACK_LIVE.load(core::sync::atomic::Ordering::SeqCst) > 0
 }
 
+/// Err: in a match or an online session.
+pub fn between_matches() -> Result<(), &'static str> {
+    rebuild_guard(launched_or_loaded(), rollback_live())
+}
+
 fn rebuild_allowed() -> Result<(), &'static str> {
-    rebuild_guard(launched_or_loaded(), rollback_live())?;
+    between_matches()?;
     if engine_has_costumes() {
         return Err("needs a restart");
     }

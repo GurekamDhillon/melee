@@ -1552,6 +1552,7 @@ pub fn install_art() {
         s::UI_TextI4 = Some(|t, w, h, st, d| unsafe { crate::uigen::UI_TextI4(t as _, w, h, st, d as _) });
     }
     crate::skins_host::install();
+    crate::part_looks::install();
 }
 
 /// The art and skin callees reached by name (seams::ext_real): gmresultplayer_geno_art.inc's `Geno_DefineArtOpen`,

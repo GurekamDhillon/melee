@@ -589,7 +589,7 @@ pub fn portrait_rows(rows: &mut Vec<crate::settings_overlay::Row>) {
     let mut slots: Vec<String> = crate::cosmetics_import::slot_pictures(&dir()).into_iter().map(|p| p.0).collect();
     slots.dedup();
     for slot in slots {
-        rows.push(crate::settings_overlay::Row::toggle_row(&format!("portrait_{slot}"), &format!("Pictures {}", slot_file(&slot).trim_end_matches(".dat")), true, "Portrait / stock icon. Render-only."));
+        rows.push(crate::settings_overlay::Row::toggle_row(&format!("portrait_{slot}"), &format!("Pictures {}", slot_file(&slot).trim_end_matches(".dat")), true, "Your portrait and stock icon."));
     }
 }
 

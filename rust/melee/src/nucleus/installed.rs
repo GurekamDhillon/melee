@@ -344,10 +344,10 @@ pub fn start(args: &[String], game: bool) {
 const IN_USE: &str = ".in-use";
 
 /// Before the mods mount: finish the removals and tidy up after a crash. Not while another game has this folder's mods
-/// mounted ([`IN_USE`]). A game that restarts itself is still closing when the
-/// new one is here, so a removal waits for it a moment.
+/// mounted ([`IN_USE`]). A game that restarts itself is still closing when the new one is here, so a removal waits for it a
+/// moment. The very first start makes the folder: skins get used from it during the run.
 pub fn at_launch(mods: &Path) {
-    if !mods.is_dir() {
+    if std::fs::create_dir_all(mods).is_err() {
         return;
     }
     let Ok(f) = std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(IN_USE)) else { return };
@@ -618,8 +618,8 @@ pub(crate) mod tests {
         assert_eq!(finish_removals(&t.0), 1);
     }
 
-    /// What was removed goes, and what an install left beside it does not come back as it. The folder is held, also one
-    /// that is made during the run.
+    /// What was removed goes, and what an install left beside it does not come back as it. The folder is held, also by
+    /// the first start, which makes it.
     #[test]
     fn a_start_tidies_and_holds_the_folder() {
         let t = Tmp::new("start");
@@ -630,9 +630,8 @@ pub(crate) mod tests {
         mark_removed(&t.0.join("one"), &ids(&["x"])).unwrap();
         go("one");
         assert!(held("one") && !t.0.join("one/x").exists());
-        go("two");
         assert!(!t.0.join("two").exists());
-        drop(lock(&t.0.join("two")));
+        go("two");
         assert!(held("two"));
     }
 

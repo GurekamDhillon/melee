@@ -78,13 +78,13 @@ impl Drop for RollbackRun {
 /// stripped Linux exe without a sidecar) a load would rewrite the thread's flags and std's locks: in the tick (rv25 M5).
 /// Returns true for the thread.
 ///
-/// Render interpolation on (MELEE_INTERP, which `display::setup` exports from --interp / the saved settings before the
+/// Render interpolation on (MELEE_RUN_INTERP, which `display::setup` exports from --interp / the saved settings before the
 /// run is prepared): in the tick, decided here up front; a live switch to it later is refused in a run already on the
 /// thread ([`pose_capture_allowed`]).
 pub fn rollback_gx_mode(headless: bool) -> bool {
     let src = melee_engine::snapmask::source();
     let env = std::env::var("MELEE_GX_SYNC").ok();
-    let interp = interp_setting();
+    let interp = melee_platform::main_loop::interp_from_env();
     let thread = melee_gx::api::rollback_async_decode(env.as_deref(), src != melee_engine::snapmask::MaskSource::None, headless, interp);
     if thread {
         std::env::remove_var("MELEE_GX_SYNC");
@@ -106,11 +106,6 @@ pub fn rollback_gx_mode(headless: bool) -> bool {
         if thread { "on its thread, presented by ticket" } else { "in the tick" }
     ));
     thread
-}
-
-/// Render interpolation as the platform loop will start it (MELEE_INTERP, read as its `env_bool`).
-pub fn interp_setting() -> bool {
-    std::env::var("MELEE_INTERP").is_ok_and(|v| !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"))
 }
 
 /// This process runs rollback (set by [`prepare_rollback_run`], the one entry of every snapshotting play path: netplay,
@@ -162,7 +157,7 @@ pub fn sync_interp_row(o: &mut crate::settings_overlay::Overlay, locked: bool) {
         return;
     }
     o.set_live("interp", !locked);
-    o.set_note("interp", if locked { "Next launch: this rollback run decodes GX on its thread".into() } else { String::new() });
+    o.set_note("interp", if locked { "Next launch: it has to be on from the start.".into() } else { String::new() });
 }
 
 /// `melee interp-switch-check` (gate, no GPU, no disc): the interpolation refusal on the real decision, statics and GX

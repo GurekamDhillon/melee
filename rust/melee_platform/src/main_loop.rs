@@ -61,8 +61,8 @@ pub trait Game {
     }
     /// The HUD overlay's lines to draw from now on (None: off); a game with a Presenter puts them in `Presenter::hud`.
     fn set_hud(&mut self, _lines: Option<Vec<crate::overlay::Line>>) {}
-    /// A request to switch the HUD overlay on / off (the game's settings overlay), taken once.
-    fn take_hud_request(&mut self) -> Option<bool> {
+    /// A request to switch the HUD overlay on / off (the game's settings overlay), taken once; it is `_on` now.
+    fn take_hud_request(&mut self, _on: bool) -> Option<bool> {
         None
     }
     /// Ctrl+F: the FPS / ping readout (Dolphin's top-left "FPS" and netplay ping) on or off for the current context;
@@ -576,8 +576,16 @@ pub fn interp_switch(set: impl FnOnce(bool) -> bool, cur: bool, want: bool) -> (
 }
 
 fn env_bool(k: &str) -> Option<bool> {
-    let v = std::env::var(k).ok()?.to_ascii_lowercase();
-    Some(!matches!(v.as_str(), "" | "0" | "off" | "false" | "no"))
+    std::env::var(k).ok().map(is_on)
+}
+
+fn is_on(v: String) -> bool {
+    !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no")
+}
+
+/// Render interpolation as this run starts with it.
+pub fn interp_from_env() -> bool {
+    melee_gx::run_setting("INTERP").is_some_and(is_on)
 }
 
 impl<G: Game> App<G> {
@@ -807,7 +815,7 @@ impl<G: Game> App<G> {
             let t = Instant::now();
             let cpu0 = self.trace_cpu.as_ref().and_then(|c| c.now_ns());
             self.game.tick(&mut self.pads);
-            if let Some(on) = self.game.take_hud_request() {
+            if let Some(on) = self.game.take_hud_request(self.hud_on) {
                 if on != self.hud_on {
                     self.hud_toggle();
                 }
@@ -1495,9 +1503,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         // MELEE_RENDER_DECOUPLED=0 restores the old once-per-tick redraw.
         // Default: one present per sim tick (no interpolation). MELEE_INTERP=1 (or MELEE_RENDER_DECOUPLED=1)
         // brings back rendering at the display rate.
-        decoupled: env_bool("MELEE_RENDER_DECOUPLED").unwrap_or(env_bool("MELEE_INTERP") == Some(true)),
+        decoupled: env_bool("MELEE_RENDER_DECOUPLED").unwrap_or(interp_from_env()),
         presented_tick: u64::MAX,
-        interp_env: env_bool("MELEE_INTERP") == Some(true),
+        interp_env: interp_from_env(),
         interp: false,
         show_fps: env_bool("MELEE_SHOW_FPS").unwrap_or(false),
         fps_t0: None,
@@ -1526,9 +1534,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         perf_now: false,
         perf_n: 0,
         hidden: window_hidden(),
-        fps_cap: std::env::var("MELEE_FPS_CAP").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
+        fps_cap: melee_gx::run_setting("FPS_CAP").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
         vsync: crate::gfx::vsync_from_env(),
-        vrr_mode: std::env::var("MELEE_VRR").ok().and_then(|v| VrrMode::parse(&v)).unwrap_or(VrrMode::Auto),
+        vrr_mode: melee_gx::run_setting("VRR").and_then(|v| VrrMode::parse(&v)).unwrap_or(VrrMode::Auto),
         vrr: None,
         refresh_hz: 0.0,
         next_present: None,

@@ -5,7 +5,7 @@
 //!
 //! The rows are the art's own order (Ranked, Unranked, Direct, Teams, Party: the label of each row is baked into
 //! Slippi's MnMaAll slot by slot, so a row's slot is its mode id). Slippi's Ranked row is our ladder's
-//! (melee/src/ladder_ranked.rs): its label art is redrawn as Ladder at run time ([`ranked_label`]) and picking it
+//! (melee/src/ladder_ranked.rs): its label reads Ladder (menu_rows.rs, `labels`) and picking it
 //! asks the host for the ladder ([`take_ranked`]), never Slippi's ranked matchmaking ([`take_pick`] refuses
 //! `MODE_RANKED` whatever set it). A build without the ladder keeps Ranked greyed with Slippi's own label (Hero: a
 //! listing without a ladder keeps Ranked greyed and the page starts on Unranked). Teams and Party stay locked. The
@@ -17,10 +17,11 @@
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use melee_types::*;
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree, HSD_SisLib_803A5CC4};
+use super::menu_rows;
 use super::name_keyboard::{Press, Typist};
 
 use super::mnmain::{
-    mn_803EB444, mn_803EB57C, mn_803EB5A0, mn_803EB5C4, mn_803EB66C, mn_803EB6B0, mn_804A04F0, mn_80229624, mn_80229894, sfxBack,
+    mn_803EB444, mn_803EB57C, mn_803EB5A0, mn_803EB5C4, mn_803EB66C, mn_803EB6B0, mn_804A04F0, mn_80229624, mn_80229894, mn_80229938, sfxBack,
     sfxForward, sfxMove,
 };
 
@@ -146,10 +147,6 @@ pub fn take_online_menu_request() -> bool {
     OPEN_ONLINE.swap(false, Ordering::Relaxed) && enabled()
 }
 
-/// The ladder row's label: the art's "Ranked" redrawn by the host as Ladder, in the other rows' format (see
-/// [`ranked_label`]). `(width, height, gx format, pixels)`: true when it wrote the image.
-pub static LABEL_PAINTER: std::sync::OnceLock<fn(u16, u16, u32, &mut [u8]) -> bool> = std::sync::OnceLock::new();
-
 pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
@@ -226,11 +223,11 @@ pub unsafe fn open_from_1p() {
 
 /// The online submenu's think (Hero `mu_slippi_online_menu_think`, trimmed to cursor, back and confirm).
 pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
-    let count = ROWS.len() as i32;
+    let count = menu_rows::count(MENU_KIND_8 as i32, ROWS.len() as i32);
     let buttons = mn_80229624(4);
     mn_804A04F0.buttons = buttons as u64;
     let cur = mn_804A04F0.hovered_selection as i32;
-    if gate_think(buttons) {
+    if gate_think(buttons) || menu_rows::take(_gp, MENU_KIND_8 as i32, buttons) {
         return;
     }
     if buttons & MenuInput_Confirm as u32 != 0 {
@@ -277,8 +274,8 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         let step = if buttons & MenuInput_Up as u32 != 0 { count - 1 } else { 1 };
         let mut s = cur;
         for _ in 0..count {
-            s = (s + step) % count;
-            if row_unlocked(s) {
+            s = (s + step) % count; // semantics: allow(count is 5 or 6)
+            if mn_80229938(MENU_KIND_8, s) != 0 {
                 break;
             }
         }
@@ -569,84 +566,6 @@ unsafe fn code_erase() -> bool {
     true
 }
 
-/// The ladder row's label strip (`label`: the row plate's part 1, its frame set by the menu; mnmain.rs): with the
-/// ladder on, the image the strip shows ("Ranked", Slippi's art) is redrawn in place as Ladder by the host's painter
-/// ([`LABEL_PAINTER`]): the loaded file's copy in memory only, never the file on disk. The texture cache keys on the
-/// bytes, so the redraw shows from the first frame; a second entry finds it redrawn already (the painter is
-/// idempotent). `MELEE_LABEL_LOG=1` logs every texture of the strip.
-pub unsafe fn ranked_label(label: *mut HSD_JObj) {
-    let log = std::env::var("MELEE_LABEL_LOG").is_ok_and(|v| v == "1");
-    if label.is_null() || !(LADDER_ON.load(Ordering::Relaxed) || log) {
-        return;
-    }
-    let mut stack = [core::ptr::null_mut::<HSD_JObj>(); 32];
-    let mut n = 1;
-    stack[0] = label;
-    let mut painted = 0;
-    while n > 0 {
-        n -= 1;
-        let j = stack[n];
-        if !(*j).child.is_null() && n < 32 {
-            stack[n] = (*j).child;
-            n += 1;
-        }
-        if !(*j).next.is_null() && j != label && n < 32 {
-            stack[n] = (*j).next;
-            n += 1;
-        }
-        if (*j).flags & (JOBJ_SPLINE as u32 | JOBJ_PTCL as u32) != 0 {
-            continue;
-        }
-        let mut d = (*j).u.dobj;
-        while !d.is_null() {
-            let m = (*d).mobj;
-            let mut t = if m.is_null() { core::ptr::null_mut() } else { (*m).tobj };
-            while !t.is_null() {
-                let im = (*t).imagedesc;
-                if !im.is_null() && !(*im).image_ptr.is_null() {
-                    let (w, h, f) = ((*im).width, (*im).height, (*im).format as u32);
-                    let len = gx_image_bytes(w, h, f);
-                    if log {
-                        eprintln!("online menu: ladder label: texture {w}x{h} format {f} ({len:?} bytes)");
-                        // MELEE_LABEL_DUMP=<dir>: the strip's texture bytes as loaded (a local look at its format, never kept)
-                        if let (Ok(d), Some(n)) = (std::env::var("MELEE_LABEL_DUMP"), len) {
-                            let px = core::slice::from_raw_parts((*im).image_ptr as *const u8, n);
-                            let _ = std::fs::write(std::path::Path::new(&d).join(format!("label-{w}x{h}-f{f}.bin")), px);
-                        }
-                    }
-                    if let (Some(p), true, Some(len)) = (LABEL_PAINTER.get(), LADDER_ON.load(Ordering::Relaxed), len) {
-                        let px = core::slice::from_raw_parts_mut((*im).image_ptr as *mut u8, len);
-                        if p(w, h, f, px) {
-                            painted += 1;
-                            if let (true, Ok(d)) = (log, std::env::var("MELEE_LABEL_DUMP")) {
-                                let _ = std::fs::write(std::path::Path::new(&d).join(format!("ladder-{w}x{h}-f{f}.bin")), &*px);
-                            }
-                        }
-                    }
-                }
-                t = (*t).next;
-            }
-            d = (*d).next;
-        }
-    }
-    if painted > 0 && log {
-        eprintln!("online menu: ladder label: {painted} texture(s) drawn as Ladder");
-    }
-}
-
-/// The size of a GX texture's level 0 (padded to whole blocks), for the formats a menu label can be in.
-pub fn gx_image_bytes(w: u16, h: u16, fmt: u32) -> Option<usize> {
-    let (bw, bh, bytes) = match fmt {
-        0 | 8 | 14 => (8, 8, 32),    // I4, C4, CMPR
-        1 | 2 | 9 => (8, 4, 32),     // I8, IA4, C8
-        3 | 4 | 5 | 10 => (4, 4, 32), // IA8, RGB565, RGB5A3, C14X2
-        6 => (4, 4, 64),             // RGBA8
-        _ => return None,
-    };
-    let (w, h) = (w as usize, h as usize);
-    Some(w.div_ceil(bw) * h.div_ceil(bh) * bytes)
-}
-
 pub fn mode_name(mode: i32) -> &'static str {
     match mode {
         MODE_RANKED => "Ranked",
@@ -708,8 +627,6 @@ mod tests {
         PICK.store(MODE_RANKED, Ordering::Relaxed);
         assert_eq!(take_pick(), None);
         LADDER_ON.store(false, Ordering::Relaxed);
-        assert_eq!(gx_image_bytes(64, 16, 0), Some(512));
-        assert_eq!(gx_image_bytes(10, 5, 3), Some(3 * 2 * 32));
         assert!(row_unlocked(1) && row_unlocked(2));
         assert!(!row_unlocked(3) && !row_unlocked(4));
         PICK.store(MODE_RANKED, Ordering::Relaxed);

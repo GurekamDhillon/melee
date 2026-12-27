@@ -5,9 +5,9 @@
 
 use super::hsd::{sfxBack, sfxForward, sfxMove};
 use super::looks::{on_from, Act, Held, Key, Of, Page, Room, Row, Tab, LINES, TABS};
+use super::menu_list::{joint, keep, quads, tint_list, HILITE_COLOR};
 use super::menu_parts::{fit_text, gobj_free, gobj_new, joint_no, show, text_on, texts_free, width, wrap_to, Cursor, DIM, WHITE};
 use super::mnevent::ext::{GObj_SetupGXLink, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint, lbAudioAx_80024030};
-use super::mnnucleus::{joint, keep, quads, tint_list, HILITE_COLOR};
 use super::nucleus_page::Net;
 use core::ptr::{addr_of_mut, null_mut};
 use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;

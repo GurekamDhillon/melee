@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The launcher's Settings button on the Rust engine (rust/melee/src/settings_window.rs), hidden, no disc:
 #   1. `melee --settings-window --settings-path <ini> --settings-tab audio` with a key script (two steps of the
-#      master volume, Escape): exit 0, his file's volume changed, every other line of it kept, settings.cfg agrees;
+#      master volume, Escape): exit 0, his file's volume changed, every other line of it kept, audio.cfg agrees; opened
+#      again after his file's volume changed elsewhere: ours holds;
 #   2. standby: `--settings-standby <pid>` waits; the Show event opens it (script: Escape), exit 0;
 #   3. standby: the launcher process ends -> exit 0 without a window.
 # usage: settings_window_test.sh <melee.exe> [shot dir]   (with a shot dir: 720p and 1080p pictures)
@@ -10,7 +11,7 @@ EXE=${1:?melee.exe}
 SHOTS_DIR=${2:-}
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0
+export MELEE_INPUT=n MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_HIDDEN=1
 export MELEE_SETTINGS_CFG="$T/settings.cfg" MELEE_AUDIO_CFG="$T/audio.cfg"
 INI="$T/port-settings.ini"
 fail() { echo "SETTINGS WINDOW FAIL: $*"; tail -20 "$T"/run*.txt 2>/dev/null; exit 1; }
@@ -20,15 +21,18 @@ printf '# test file\nfullscreen 0\nvolume 50\nmusic 80\ndlss_mode quality\n; a c
 cp "$INI" "$T/before.ini"
 
 # 1. open, change, close
-MELEE_WINDOW_TITLE="agent musettings: settings window (open)" MELEE_SETTINGS_SCRIPT="right,right,esc" MELEE_SETTINGS_MAX_TICKS=600 \
-  MELEE_LOG_FILE="$(win "$T/run1.txt")" timeout 60 "$EXE" --settings-window --settings-path "$(win "$INI")" --settings-tab audio 2> "$T/err1.txt"
-rc=$?
-[ $rc -eq 0 ] || { cat "$T/run1.txt" | tail -20; fail "open: exit $rc"; }
+audio_page() { # <run> <keys>
+  MELEE_WINDOW_TITLE="agent musettings: settings window (open)" MELEE_SETTINGS_SCRIPT="$2" MELEE_SETTINGS_MAX_TICKS=600 \
+    MELEE_LOG_FILE="$(win "$T/$1.txt")" timeout 60 "$EXE" --settings-window --settings-path "$(win "$INI")" --settings-tab audio 2> "$T/err1.txt" || fail "$1: exit $?"
+}
+audio_page run1 "right,right,esc"
 grep -q '^volume 60$' "$INI" || fail "volume not 60 in the ini: $(grep volume "$INI")"
 diff <(grep -v '^volume' "$T/before.ini") <(grep -v '^volume' "$INI") > /dev/null || fail "other lines changed"
 grep -q 'volume = 60' "$T/audio.cfg" || fail "audio.cfg: $(cat "$T/audio.cfg" 2>/dev/null)"
-grep -q 'music=80' "$T/settings.cfg" || fail "settings.cfg not synced from the ini: $(cat "$T/settings.cfg" 2>/dev/null)"
-echo "open: exit 0, volume 50 -> 60, other lines kept, settings.cfg / audio.cfg agree"
+sed -i 's/^volume .*/volume 20/' "$INI"
+audio_page run1b "right,esc"
+grep -q '^volume 65$' "$INI" && grep -q 'volume = 65' "$T/audio.cfg" || fail "the saved volume did not hold: $(grep volume "$INI" "$T/audio.cfg")"
+echo "open: exit 0, volume 50 -> 60, other lines kept, audio.cfg agrees and holds"
 
 # 2. standby, shown by the launcher's event
 sleep 60 & P=$!

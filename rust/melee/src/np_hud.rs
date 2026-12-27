@@ -30,7 +30,7 @@ pub fn parse_delay(v: Option<&str>) -> (i32, bool) {
     }
 }
 
-/// The settings overlay's "Online input delay" (`online_delay` in settings.cfg, `MELEE_ONLINE_DELAY` wins): the delay a
+/// The settings' "Online delay" (`online_delay` in settings.cfg, `MELEE_ONLINE_DELAY` wins): the delay a
 /// Slippi-wire match starts with when its command line names none (`--slippi-delay`). Slippi's choice, 1..=8 frames,
 /// default 2. This side's own delay only: the peer's comes with its inputs (`remote_sends_delay_frames`), as between
 /// two Slippi Dolphins with different delay settings.

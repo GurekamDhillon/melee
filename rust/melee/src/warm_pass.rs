@@ -145,6 +145,7 @@ fn child_command(exe: &std::path::Path, iso: &str, i: usize, (a, b, st): (&str, 
         .env("MELEE_TURBO", "1")
         .env("MELEE_VOLUME", "0")
         .env("MELEE_FULLSCREEN", "off")
+        .env("MELEE_MSAA", melee_gx::render::Renderer::env_msaa().to_string())
         .env("MELEE_WINDOW_TITLE", format!("melee warm pass {}/{}", i + 1, MATCHES.len()))
         .env_remove("MELEE_SCENE")
         .stdin(std::process::Stdio::null())
@@ -189,6 +190,8 @@ mod tests {
         // never a swapchain: a Wayland window that presents is shown whatever MELEE_WINDOW_HIDDEN asked
         assert_eq!(env_of(&c, "MELEE_WINDOW_OFFSCREEN"), Some(Some(OsStr::new("1"))));
         assert_eq!(env_of(&c, "MELEE_WARM_CHILD"), Some(Some(OsStr::new("1"))));
+        // the game's own sample count, which a `--msaa` may have set: the pipelines are built for it
+        assert_eq!(env_of(&c, "MELEE_MSAA").flatten(), Some(OsStr::new(&melee_gx::render::Renderer::env_msaa().to_string())));
     }
 
     #[test]

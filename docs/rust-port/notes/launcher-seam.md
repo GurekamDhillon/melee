@@ -67,8 +67,8 @@ Detection: argv starts with a flag only the launcher sends (`--iso`, `--settings
 | launcher sends | Rust engine does |
 |---|---|
 | `--iso` | the disc |
-| `--settings-path` | reads `port-settings.ini`; `fullscreen`/`exclusivefullscreen` -> `MELEE_FULLSCREEN` off/borderless/exclusive, `widescreen`/`truewidescreen` -> `MELEE_WIDESCREEN`, `window WxH` -> `MELEE_WINDOW` (`follow` = ours), `scale` -> `MELEE_RENDER_SCALE` (<=0 auto), `msaa`, `vsync`, `volume` -> `MELEE_VOLUME` |
-| `--volume`, `--fullscreen`, `--widescreen`, `--vsync`, `--window`, `--scale`, `--log-file` | override the file |
+| `--settings-path` | reads `port-settings.ini` into `MELEE_DEFAULT_<KEY>`: `fullscreen`/`exclusivefullscreen` -> `FULLSCREEN` off/borderless/exclusive, `widescreen`/`truewidescreen` -> `WIDESCREEN`, `window WxH` -> `WINDOW` (`follow` = ours), `scale` -> `RENDER_SCALE` (<=0 auto), `msaa`, `vsync`, `volume` |
+| `--volume`, `--fullscreen`, `--widescreen`, `--vsync`, `--window`, `--scale`, `--log-file` | `MELEE_<KEY>`: win over the file |
 | `--card-dir <..>\User\GC\CardA` | `MELEE_CARD_PATH=<..>\User\GC\RustPort` (our `USA\Card A` .gci tree, kept apart from his folder) |
 | `--threaded-renderer`, `--sys-dir`, `--user-dir`, `--lobby-status-file`, vanilla flags, `--fps`, `--backend`, `--dlss*`... | accepted, logged, no effect |
 | `--p2p-K V` | passed to `melee play` unchanged (P2P Direct, mu_net) |
@@ -76,10 +76,10 @@ Detection: argv starts with a flag only the launcher sends (`--iso`, `--settings
 | `MELEE_NO_GC_ADAPTER` | `MELEE_PAD_IGNORE_ADAPTER=1` |
 | anything else | passed to `melee play` unchanged (so test args like `--skip-intro --quit-after-matches 1` work) |
 
-Precedence: an already-set `MELEE_*` variable > the launcher's command line > `port-settings.ini` > settings.cfg >
-default. Log: `melee_port.log` in the working directory (`MELEE_LOG_FILE`). Crash: besides `crashlogs\crash-*.log`,
-`melee_port_crash.txt` (`MELEE_CRASH_COPY`, first line `CRASH: <kind>: <reason>, engine rust (melee)`). Exit 0 on a
-clean quit. Unit tests: `cargo test -p melee --bin melee launcher_compat`.
+Precedence: an already-set `MELEE_*` variable > the launcher's command line > settings.cfg / audio.cfg (what the player
+saved in the game or our settings window) > `port-settings.ini` > default. Log: `melee_port.log` in the working
+directory (`MELEE_LOG_FILE`). Crash: besides `crashlogs\crash-*.log`, `melee_port_crash.txt` (`MELEE_CRASH_COPY`, first
+line `CRASH: <kind>: <reason>, engine rust (melee)`). Exit 0 on a clean quit. Unit tests: `cargo test -p melee --bin melee launcher_compat`.
 
 ## 3. Launcher-side patch (local only: scratch clone, branch `ours/rust-engine`, commit 8263f6e)
 
@@ -185,8 +185,8 @@ profiles; the current list is §4.
 (`rust/melee/src/settings_window.rs`) opens the in-game settings overlay (settings_overlay.rs, same pages and look,
 panel centred) alone in an 800x600 window: no disc, no engine; text is the bundled fonts.
 
-- **Files:** on open his ini's display/audio values (port_ini.rs, the reverse of `map_settings`) are copied into
-  settings.cfg and audio.cfg; each change goes to settings.cfg (as in game) and the shared keys to his ini at once:
+- **Files:** his ini's display/audio values show where ours holds none (as a game he starts takes them); each change
+  goes to settings.cfg (as in game) and the shared keys to his ini at once (port_ini.rs, the reverse of `map_settings`):
   `widescreen` (+ `truewidescreen 0`), `fullscreen` + `exclusivefullscreen`, `vsync`, `scale` (0 = auto), `msaa`,
   `volume`, `music`. Only those lines are rewritten; every other line (controls tables, unknown keys, comments, CRLF)
   is kept byte for byte. The controls tables are not edited (no bindings page).

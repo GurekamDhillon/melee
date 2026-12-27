@@ -967,6 +967,8 @@ fn shot_size(v: &str) -> Option<(u32, u32)> {
 pub struct Shared {
     pub batch: Batch,
     pub atlas: Atlas,
+    /// The disc's font is on the atlas.
+    sis: bool,
     /// The last frame had quads (a frame after it is handed once even when empty, to clear the screen).
     shown: bool,
     /// The renderer is to get the batch's frame: set by a tick that built one, cleared only by the present that hands
@@ -978,12 +980,13 @@ pub struct Shared {
 
 impl Shared {
     pub fn new() -> Shared {
-        Shared { batch: Batch::with_capacity(2048), atlas: Atlas::new(), shown: false, hand: false }
+        Shared { batch: Batch::with_capacity(2048), atlas: Atlas::new(), sis: false, shown: false, hand: false }
     }
 
     /// This tick's frame of the native layers: the set-flow layer, then the settings overlay. Returns whether the
     /// renderer is to get it (it has quads, or it clears the last one); nothing is built while nothing shows.
     pub fn build(&mut self, sf: &mut SetFlowLayer, o: Option<&mut crate::settings_overlay::Overlay>) -> bool {
+        melee_gx::ui_font::install_sis(&mut self.atlas, &mut self.sis); // before anything shows: it takes a while
         let ov = o.as_ref().is_some_and(|o| o.wants_draw());
         if !sf.active() && !ov && !self.shown {
             sf.last_quads = 0;
@@ -1260,6 +1263,17 @@ mod tests {
         assert!(ov.last_quads > 50);
         assert_eq!(both.len(), alone.len() + ov.last_quads);
         assert_eq!(&both[..alone.len()], &alone[..], "the set-flow quads come first");
+    }
+
+    /// With no UI mod the disc's font comes with the first tick, not with the first list in a match.
+    #[test]
+    fn the_discs_font_is_there_before_the_first_list() {
+        use melee_gx::ui_font::{set_sis_source, SisSource, FACE_SANS, FACE_SIS};
+        set_sis_source(SisSource { tiles: vec![0xFF; 0x200], chars: vec![('A', 0, 2, 2)] });
+        let mut sh = Shared::new();
+        assert!(!sh.build(&mut SetFlowLayer::with_demo(None), None));
+        let width = |face: usize| sh.atlas.faces[face].glyphs[melee_gx::ui::glyph_index('A')].adv;
+        assert_ne!(width(FACE_SIS), width(FACE_SANS));
     }
 
     #[test]

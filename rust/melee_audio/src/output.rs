@@ -298,9 +298,14 @@ fn atoi(s: &str) -> i32 {
     (if neg { -v } else { v }).clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// Master volume 0..100: MELEE_VOLUME, else `volume = N` in audio.cfg beside the exe, else 100.
+/// Master volume 0..100: MELEE_VOLUME, else `volume = N` in audio.cfg beside the exe, else MELEE_DEFAULT_VOLUME (our own
+/// start files), else 100.
 pub fn load_volume() -> i32 {
-    let mut vol = 100;
+    let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty()).map(|v| atoi(&v).clamp(0, 100));
+    if let Some(v) = env("MELEE_VOLUME") {
+        return v;
+    }
+    let mut vol = env("MELEE_DEFAULT_VOLUME").unwrap_or(100);
     if let Ok(text) = std::fs::read_to_string(cfg_path()) {
         for line in text.lines() {
             let l = line.trim_start();
@@ -312,11 +317,6 @@ pub fn load_volume() -> i32 {
                     }
                 }
             }
-        }
-    }
-    if let Ok(env) = std::env::var("MELEE_VOLUME") {
-        if !env.is_empty() {
-            vol = atoi(&env).clamp(0, 100);
         }
     }
     vol
@@ -1179,6 +1179,16 @@ mod tests {
         assert_eq!(f32::from_bits(d.gain.load(Ordering::Relaxed)), 0.0);
         melee_core::host_volume::set_milli(1000);
         std::env::remove_var("MELEE_VOLUME");
+        // a start file's volume, until the player saves one (audio.cfg)
+        let cfg = std::env::temp_dir().join(format!("volume_{}.cfg", std::process::id()));
+        std::env::set_var("MELEE_AUDIO_CFG", &cfg);
+        std::env::set_var("MELEE_DEFAULT_VOLUME", "30");
+        assert_eq!(load_volume(), 30);
+        save_volume(80).unwrap();
+        assert_eq!(load_volume(), 80);
+        std::env::remove_var("MELEE_DEFAULT_VOLUME");
+        std::env::remove_var("MELEE_AUDIO_CFG");
+        let _ = std::fs::remove_file(&cfg);
     }
 
     #[test]

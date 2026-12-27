@@ -166,6 +166,7 @@ R2	rust/melee_modes/src/tu/hsd.rs	jobj_child
 R2	rust/melee_modes/src/tu/hsd.rs	jobj_parent
 R2	rust/melee_modes/src/tu/script_game.rs	OSReport
 R2	rust/melee_modes/src/tu/support.rs	end
+R2	rust/melee_modes/src/tu/update_notice.rs	frame
 R2	rust/melee_runtime/src/tu/THPDec.rs	OSReport
 R2	rust/melee_runtime/src/tu/cobj_world.rs	HSD_CObjGetEyePosition
 R2	rust/melee_runtime/src/tu/cobj_world.rs	HSD_CObjGetFov

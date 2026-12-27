@@ -23,7 +23,7 @@ pub const NO_WOBBLE: u32 = 1 << 3;
 pub const LGL: u32 = 1 << 4;
 /// Slippi Neutral Spawn (part of the tournament / stealth / friendlies sets).
 pub const NEUTRAL_SPAWN: u32 = 1 << 5;
-/// "Skip results screen": a VS match goes back to character select.
+/// "Skip results": a VS match goes back to character select.
 pub const SKIP_RESULTS: u32 = 1 << 6;
 /// 20XX TE hand-warmer mode: in a 1-minute timed match fighters are intangible, do not push, and share ledges.
 pub const HANDWARMERS: u32 = 1 << 7;

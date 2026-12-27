@@ -1,14 +1,18 @@
 # Display options (`melee play`)
 
 `melee play --help` prints the same list. Each option resolves as: **command-line flag**, else
-**`MELEE_<KEY>`** in the environment, else **`key=value` in `settings.cfg`** beside the executable
-(`MELEE_SETTINGS_CFG` moves it; the C build's settings file, read through `melee_data::settings`), else
-the default. `--save-display` writes the resolved values back to settings.cfg.
+**`MELEE_<KEY>`** in the environment (the player's, or a launcher's command line), else **`key=value` in
+`settings.cfg`** beside the executable (`MELEE_SETTINGS_CFG` moves it; the C build's settings file, read through
+`melee_data::settings`), else **`MELEE_DEFAULT_<KEY>`** (our own start files: the double-click, settings.txt, the
+launcher's port-settings.ini), else the default. `--save-display` writes the resolved values back to settings.cfg.
+The renderer, the presenter and the loop read the answer as `MELEE_RUN_<KEY>` (`melee_gx::run_setting`), so a
+`MELEE_<KEY>` in the environment is always somebody's option: the start sets it for a flag that decided something, and
+the settings row then shows the flag's value with "A launch option sets this one.".
 
 | flag | env / settings key | values | default |
 |---|---|---|---|
 | `--widescreen`, `--no-widescreen` | `MELEE_ASPECT` / `aspect`, `MELEE_WIDESCREEN` / `widescreen` | 16:9, 4:3, 73:60, stretch | 16:9 (see "Aspect ratio") |
-| `--fullscreen[=borderless\|exclusive]`, `--windowed` | `MELEE_FULLSCREEN` / `fullscreen` | off, borderless, exclusive | off |
+| `--fullscreen[=borderless\|exclusive]`, `--windowed` | `MELEE_FULLSCREEN` / `fullscreen` | off, borderless, exclusive | off (a double-click: borderless) |
 | `--window WxH` | `MELEE_WINDOW` / `window` | e.g. 1920x1080 | 1280x720 (1280x960 when the aspect is not 16:9) |
 | `--render-scale N\|auto` | `MELEE_RENDER_SCALE` / `render_scale` | 1..8, auto | auto (follows the window, at most 4) |
 | `--msaa N` | `MELEE_MSAA` / `msaa` | 1, 2, 4, 8 | 1 (off) |
@@ -114,11 +118,9 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   off keeps a saved 73:60 / stretch, written only when it changes the entry). An older settings.txt's
   `MELEE_WIDESCREEN` line is read once (it was the picture that player had), then dropped from settings.txt and
   ignored by dblclick.rs. A real `MELEE_WIDESCREEN` / `MELEE_ASPECT` still wins, as any environment value does, and
-  the row then says so when the pick disagrees ("MELEE_WIDESCREEN is set: it wins over settings.cfg"; compared with
-  the environment the game started with, `display::launch_env`, not the one `Display::apply` exports).
-- Melee Unlocked: his launcher exports `MELEE_WIDESCREEN` from his port-settings.ini (launcher_compat.rs), so a game
-  he starts follows his widescreen (env wins); his settings window copies it into both of our keys (settings_window.rs
-  `sync_from_port`), and our row writes his `widescreen` back (port_ini.rs).
+  the row then says so when the pick disagrees ("A launch option sets this one.").
+- Melee Unlocked: his port-settings.ini's widescreen is a `MELEE_DEFAULT_WIDESCREEN` (launcher_compat.rs), so a game he
+  starts follows it until a shape is saved in ours; our row writes his `widescreen` back (port_ini.rs).
 - 73:60 is the shape Melee's cameras are authored for (cm/camera.c `1.2173333`; the console's VI paints the 640
   columns into 640 of 720 samples, and Slippi Dolphin's default is "Force 73:60 (Melee)"). A 4:3 frame shown at 4:3
   is 9.6% wider than the console's picture; at 73:60 round things are round.
@@ -131,7 +133,7 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before; at 16:9 the 4:3
   band of the wide picture.
 - With `widescreen_mode=camera` (fixed for the run) the 16:9 on / off part of a change waits for the next launch (the
-  row says "saved: next launch").
+  row says "Saved. Next launch.").
 - `melee_gx::render::PresentAspect`'s own default stays `4:3`: headless runs and tools that never resolve the setting
   keep their pixels (16:9 fits exactly as 4:3 does; only the widescreen switch differs, and that is display.rs's).
 
@@ -224,8 +226,7 @@ The VIDEO page's "Window size", as Dolphin's and Melee Unlocked's window setup (
 960x720, 1280x960, 1440x1080, 1600x1200, 1920x1440 (4:3), 1280x720, 1920x1080, 2560x1440 (16:9); a saved size that
 is not one of them shows as "Custom (WxH)". It writes settings.cfg `window` (the key `--window` / `MELEE_WINDOW`
 already read; flag > env > key > default 1280x960, 1280x720 with widescreen). It is not written to his
-port-settings.ini: his `window` key also holds `follow` (keep a dragged size), and a pinned size there would come back
-as `MELEE_WINDOW` on every launcher start (launcher_compat.rs) and override the row.
+port-settings.ini: his `window` key also holds `follow` (keep a dragged size).
 
 - Live in game: the window is asked for that client size at once (`display::apply_window_size`, winit
   `request_inner_size`, logical pixels as at start-up); the OS may give less than a desktop can hold. The resize

@@ -85,9 +85,9 @@ melee_engine/src/skins_host.rs	POOL	grows only through StringPtr, which only gam
 melee_engine/src/snap_host.rs	REPLAY_CURSOR	a pair of fn pointers, no heap
 melee_platform/src/log.rs	CAPTURE	test-only capture mode: outside it no line takes this lock (CAPTURING flag)
 melee/src/anim_hot.rs	SEEN	the developer's animation hot reload (MELEE_ANIM_HOT): never in a rollback session
+melee/src/audio.rs	NAME	OnceLock set once, when the game opens its output or the settings are first built (system heap); a rewind to empty only refills
 melee/src/crash.rs	ISO_PATH	OnceLock set once at start-up
 melee/src/crash.rs	LOG_PATH	OnceLock set once at start-up
-melee/src/display.rs	FIRST	OnceLock of the starting MELEE_ASPECT / MELEE_WIDESCREEN, read once at start-up (before Display::apply), outside the tick; the sim never reads it
 melee/src/retail_flow.rs	FRAME_DUMP	OnceLock of the MELEE_FRAME_DUMP folder, read from the env at boot (outside the tick); the sim never reads it
 melee/src/crash.rs	PATH	OnceLock set once (crash handler setup)
 melee/src/data_home.rs	READ_ONLY	OnceLock set once at start-up
@@ -125,4 +125,3 @@ melee/src/ladder_client.rs	thread_local SAVE_TICK	the "Save my replays" row's la
 melee/src/voice_host.rs	FILE	the voice test's trace file (MELEE_TEST_VOICE_TRACE), opened once and only written after that
 melee_runtime/src/tu/gekko_fp.rs	thread_local MEMO	sinf's and cosf's memo tables: the sim reads them, but a hit needs the exact bits of the input and gives what computing it gives, so what a load leaves in them changes nothing; fixed arrays, no heap
 melee_runtime/src/tu/mtx.rs	thread_local SRT_MEMO	HSD_MtxSRT's memo table, as gekko_fp.rs MEMO: keyed by the exact bits of every input (the empty key cannot occur: its has_ps word is neither 0 nor 1)
-melee/src/voice_host.rs	FILE	tests' trace only (MELEE_TEST_VOICE_TRACE): the writer is made once and its buffer never grows

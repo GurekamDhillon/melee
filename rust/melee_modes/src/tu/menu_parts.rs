@@ -2,11 +2,14 @@
 //! cursor.
 #![allow(non_snake_case, clippy::missing_safety_doc)]
 
-use super::mnevent::ext::{GObj_Create, GObj_InitUserData, HSD_GObjFree, HSD_GObjProc_RemoveProc, HSD_GObj_SetupProc, HSD_JObjClearFlagsAll, HSD_JObjSetFlagsAll};
+use super::mnevent::ext::{
+    GObj_Create, GObj_InitUserData, GObj_SetupGXLink, HSD_GObjFree, HSD_GObjObject_80390A70, HSD_GObjProc_RemoveProc, HSD_GObj_JObjCallback, HSD_GObj_SetupProc, HSD_JObjAddAnimAll, HSD_JObjAnimAll,
+    HSD_JObjClearFlagsAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll, HSD_JObjSetFlagsAll,
+};
 use super::mnmain::{line_sis, mn_804D6BB4};
 use super::nucleus_page::{fit, middle, rgba_to_gx};
 use core::ptr::null_mut;
-use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc};
+use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc, HSD_GObj_JObjKind};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0};
 use melee_runtime::tu::hsd_3A76::HSD_SisLib_8040CB00;
 use melee_runtime::tu::sislib::{HSD_SisLib_803A5ACC, HSD_SisLib_803A5CC4, HSD_SisLib_803A6368, HSD_SisLib_804D7978};
@@ -31,6 +34,14 @@ pub(super) unsafe fn gobj_new(slot: *mut *mut HSD_GObj, class: u16, p_link: u8) 
     let g = GObj_Create(class, p_link, 0x80);
     *slot = g;
     GObj_InitUserData(g, 0, Some(gobj_gone), slot.cast());
+    g
+}
+
+/// One of the menu's models.
+pub(super) unsafe fn model_new(slot: *mut *mut HSD_GObj, tree: *mut HSD_JObj) -> *mut HSD_GObj {
+    let g = gobj_new(slot, 6, 7);
+    HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
+    GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
     g
 }
 
@@ -85,10 +96,10 @@ pub(super) unsafe fn text_on(canvas: i32, at: [f32; 3], font: f32, color: GXColo
     t
 }
 
-pub(super) unsafe fn put(t: *mut HSD_Text, entry: usize, old: &mut String, new: String) {
+pub(super) unsafe fn put(t: *mut HSD_Text, entry: usize, old: &mut String, new: &str) {
     if *old != new {
-        HSD_SisLib_803A70A0(t, entry as i32, Some(&new));
-        *old = new;
+        HSD_SisLib_803A70A0(t, entry as i32, Some(new));
+        *old = new.into();
     }
 }
 
@@ -98,6 +109,15 @@ pub(super) unsafe fn show(j: *mut HSD_JObj, on: bool) {
     } else {
         HSD_JObjSetFlagsAll(j, JOBJ_HIDDEN as u32);
     }
+}
+
+/// A model of the disc's, at its first frame.
+pub(super) unsafe fn load(desc: *const StaticModelDesc) -> *mut HSD_JObj {
+    let tree = HSD_JObjLoadJoint((*desc).joint);
+    HSD_JObjAddAnimAll(tree, (*desc).animjoint, (*desc).matanim_joint, (*desc).shapeanim_joint);
+    HSD_JObjReqAnimAll(tree, 0.0);
+    HSD_JObjAnimAll(tree);
+    tree
 }
 
 pub(super) unsafe fn joint_no(tree: *mut HSD_JObj, n: i32) -> *mut HSD_JObj {
@@ -186,6 +206,11 @@ fn image_desc(image_ptr: *mut u8, w: usize, h: usize, format: u32) -> HSD_ImageD
     HSD_ImageDesc { image_ptr, width: w as u16, height: h as u16, format: format as _, mipmap: 0, minLOD: 0.0, maxLOD: 0.0 }
 }
 
+/// Pixel `x`, `y` of an I4 picture `w` wide: its byte, and the shift there.
+pub(super) fn i4(w: usize, x: usize, y: usize) -> (usize, u32) {
+    ((y / 8 * (w / 8) + x / 8) * 32 + y % 8 * 4 + x % 8 / 2, if x % 2 == 0 { 4 } else { 0 })
+}
+
 /// The description bar: a name in its grey header and up to two lines below.
 pub(super) struct Bar {
     pub title: *mut HSD_Text,
@@ -211,14 +236,18 @@ impl Bar {
         (*self.status).font_size = Vec2 { x: 0.0521, y: 0.0521 };
         HSD_SisLib_803A6368(self.status, 0x155);
         self.retail_line = (*self.status).sis_buffer;
+        (*self.status).sis_buffer = line_sis(self.retail_line, b"", self.buf.as_mut_ptr());
     }
 
-    pub unsafe fn set(&mut self, title: String, line: String) {
+    /// True: another line than before.
+    pub unsafe fn set(&mut self, title: &str, line: &str) -> bool {
         put(self.title, 0, &mut self.shown.0, title);
-        if line != self.shown.1 {
-            (*self.status).sis_buffer = line_sis(self.retail_line, wrap(&line).as_bytes(), self.buf.as_mut_ptr());
-            self.shown.1 = line;
+        if line == self.shown.1 {
+            return false;
         }
+        (*self.status).sis_buffer = line_sis(self.retail_line, wrap(line).as_bytes(), self.buf.as_mut_ptr());
+        self.shown.1 = line.into();
+        true
     }
 }
 
@@ -244,28 +273,46 @@ pub(super) unsafe fn drop_left<V>(name: &str, view: &mut Option<V>, left: fn(&mu
     }
 }
 
-/// The width of `s` as the kerned disc font draws it (as `HSD_SisLib_803A8134` measures it), in the font's own units
-/// (a full glyph is 32).
-pub(super) fn width(s: &str) -> f32 {
+/// The disc font's glyphs for `s`: each one's tile, and what the kerning takes off the left and right of its 34 columns.
+pub(super) fn glyphs(s: &str) -> Vec<(usize, i32, i32)> {
     let mut src = [0u8; 0x80];
     let n = s.len().min(0x7f);
     src[..n].copy_from_slice(&s.as_bytes()[..n]);
     let mut out = [0u8; 0x80 * 7 + 2];
     let len = unsafe { HSD_SisLib_803A67EC(out.as_mut_ptr(), src.as_ptr()) } as usize;
-    let (mut at, mut w) = (0, 0);
+    let (mut at, mut found) = (0, Vec::new());
     while at < len {
         match out[at] {
             0xa => at += 5,
             0xb => at += 1,
             hi => {
-                let g = (u16::from_be_bytes([hi, out[at + 1]]) as usize).saturating_sub(0x2000) * 2;
-                let k = HSD_SisLib_8040CB00.get(g..g + 2).map_or(0, |k| k[0] as i32 + k[1] as i32);
-                w += 34 - k;
+                let g = (u16::from_be_bytes([hi, out[at + 1]]) as usize).saturating_sub(0x2000);
+                let k = HSD_SisLib_8040CB00.get(g * 2..g * 2 + 2).unwrap_or(&[0; 2]);
+                found.push((g, k[0] as i32, k[1] as i32));
                 at += 2;
             }
         }
     }
-    w as f32
+    found
+}
+
+/// The width of `s` as the kerned disc font draws it (as `HSD_SisLib_803A8134` measures it), in the font's own units
+/// (a full glyph is 32).
+pub(super) fn width(s: &str) -> f32 {
+    glyphs(s).iter().map(|(_, l, r)| 34 - l - r).sum::<i32>() as f32
+}
+
+/// Where each of these names starts on a line of `room` font units, evenly spaced.
+pub(super) fn places(names: &[&str], room: f32) -> Vec<f32> {
+    let wide: f32 = names.iter().map(|n| width(n)).sum();
+    let gap = ((room - wide) / (names.len() - 1) as f32).min(40.0); // semantics: allow(menu drawing)
+    let mut x = 0.0;
+    let place = |n: &&str| {
+        let at = x;
+        x += width(n) + gap;
+        at
+    };
+    names.iter().map(place).collect()
 }
 
 /// A text whose box is too narrow is squeezed to this much of its width at most.

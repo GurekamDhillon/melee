@@ -9,15 +9,21 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 | Variable | Use |
 |---|---|
-| `MELEE_NUCLEUS_PAGE=1` | the row and the page |
+| `MELEE_NUCLEUS_PAGE=1` | our rows on the menus, and the pages behind them |
 | `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address (`tools/rust-port/nucleus/fixture.py` is a made-up site) and a fresh folder, never the real site |
 | `MELEE_NUCLEUS_PERF=1` | pump and frame times in the log, every 600 frames |
 | `MELEE_TEST_TYPE=<tick>:<text>` | types into the open search on that tick, a line end is Enter; not in real-net builds |
 
 ## How it fits together
 
-- `melee_modes/src/tu/mnnucleus.rs`: the list. `mnnucleus_options.rs`: Sort and filter (Y). `mnnucleus_search.rs` and
-  `name_keyboard.rs`: Search (Z), the retail name-entry keyboard. `menu_rows.rs`: the main menu's row.
+- `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
+- `melee_modes/src/tu/menu_list.rs`: the list's table: rows with a title and a tag, the highlight, the scroll arrows.
+- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time. A `Screen` says what
+  its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
+- `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
+- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB), and what a row asks the
+  host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
+  into the plate's own label picture, in the letters of the disc's text font (`labels`).
 - A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
   nor a mod's capture has the keyboard. Keys bound to a pad move nothing meanwhile (`PadSystem::hold_keyboard`). The
   Slippi connect code is entered with the pad only: a player whose keyboard is their pad would lose A there.
@@ -130,7 +136,7 @@ writer through `may_write`. In such a run the page's engine does not start. `pag
 ## The check
 
 ```
-EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [check...]
+EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [check...|visit NAME]
 ```
 
 `GW_ISO_VANILLA` must be set. It starts its own made-up site on 127.0.0.1 and stops it by PID. It prints
@@ -145,6 +151,9 @@ EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash
 
 The other checks are for the lists; the script's head says what each one does and which folders it needs. `looks_check.py` has the
 ones for looks in running games.
+
+`visit NAME` is for one screen at a time and only runs when asked for: it plays `NAME_pad.txt` and looks for that file's
+`# want:` lines in the log.
 
 Use a release build for `frames`, on a PC that is not busy. Screenshots cost about 190 ms each, so take none while timing.
 The frames check compares p99, so it does not catch one long frame.

@@ -39,7 +39,7 @@ impl Device {
     pub fn label(self) -> &'static str {
         match self {
             Device::Keyboard => "Keyboard",
-            Device::GameCube => "GameCube controller",
+            Device::GameCube => "GameCube",
             Device::Pad(Family::XInput) => "Xbox controller",
             Device::Pad(Family::Ds4) => "DualShock 4",
             Device::Pad(Family::Ds5) => "DualSense",

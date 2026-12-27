@@ -209,7 +209,7 @@ impl Drop for Presenter {
 
 /// `MELEE_VSYNC=off|on` (default on).
 pub fn vsync_from_env() -> bool {
-    !matches!(std::env::var("MELEE_VSYNC").as_deref().map(str::to_ascii_lowercase).as_deref(), Ok("off" | "0" | "false" | "no"))
+    !matches!(melee_gx::run_setting("VSYNC").map(|v| v.to_ascii_lowercase()).as_deref(), Some("off" | "0" | "false" | "no"))
 }
 
 /// The present mode for `vsync` among `modes` (off: immediate, else mailbox, else whatever does not wait).
@@ -284,7 +284,7 @@ impl Presenter {
             height: size.height.max(1),
             present_mode: present_mode(vsync_from_env(), &caps.present_modes),
             // MELEE_FRAME_LATENCY=1|2|3 (frames queued ahead of the display; 1 = the waitable low-latency swapchain)
-            desired_maximum_frame_latency: std::env::var("MELEE_FRAME_LATENCY").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(2).clamp(1, 3),
+            desired_maximum_frame_latency: melee_gx::run_setting("FRAME_LATENCY").and_then(|v| v.parse::<u32>().ok()).unwrap_or(2).clamp(1, 3),
             alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto),
             view_formats: vec![],
         };
@@ -311,7 +311,7 @@ impl Presenter {
         }
         let acq_config = Arc::new(std::sync::Mutex::new(config.clone()));
         let acq = acquirer(surface.clone(), renderer.device.clone(), acq_config.clone());
-        Ok(Self { renderer, surface, config, acq, acq_config, held: None, reconfig_pending: false, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, stalls_noted: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(std::env::var("MELEE_INTERP_MODE").ok().and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: std::env::var("MELEE_WIDESCREEN_MODE").map_or(true, |v| v != "camera") && std::env::var("MELEE_WIDESCREEN").is_ok_and(|v| v == "1"), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false, offscreen })
+        Ok(Self { renderer, surface, config, acq, acq_config, held: None, reconfig_pending: false, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, stalls_noted: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(melee_gx::run_setting("INTERP_MODE").and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: melee_gx::run_setting("WIDESCREEN_MODE").map_or(true, |v| v != "camera") && melee_gx::run_setting("WIDESCREEN").is_some_and(|v| v == "1"), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false, offscreen })
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {

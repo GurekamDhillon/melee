@@ -127,18 +127,17 @@ fn run(link: Link, play_opts: Vec<String>) -> ExitCode {
 /// The `play` arguments a link starts the game with: the CLI's own play options; else `play` alone when
 /// GW_ISO_VANILLA names the disc; else the double-click setup (dblclick.rs: iso-path.txt, settings.txt, defaults).
 fn base_play_args(play_opts: Vec<String>) -> Result<Vec<String>, ExitCode> {
-    if !play_opts.is_empty() {
-        let mut a = vec!["play".to_string()];
-        a.extend(play_opts.into_iter().skip_while(|x| x == "play"));
-        return Ok(a);
+    if play_opts.is_empty() && !std::env::var_os("GW_ISO_VANILLA").is_some_and(|v| !v.is_empty()) {
+        return match crate::dblclick::prepare() {
+            crate::dblclick::Outcome::Play(a) => Ok(a),
+            crate::dblclick::Outcome::Stop(c) => Err(ExitCode::from(c)),
+        };
     }
-    if std::env::var_os("GW_ISO_VANILLA").is_some_and(|v| !v.is_empty()) {
-        return Ok(vec!["play".to_string()]);
-    }
-    match crate::dblclick::prepare() {
-        crate::dblclick::Outcome::Play(a) => Ok(a),
-        crate::dblclick::Outcome::Stop(c) => Err(ExitCode::from(c)),
-    }
+    let mut a = vec!["play".to_string()];
+    a.extend(play_opts.into_iter().skip_while(|x| x == "play"));
+    // the player's settings.cfg and card, as `melee play` itself (main.rs asked for the link's arguments)
+    crate::data_home::apply(&a);
+    Ok(a)
 }
 
 /// `play --replay F` plus the link's frames: `--replay-seek mS` (match frame S) and `--replay-end E` (pause there).
@@ -407,7 +406,7 @@ pub fn registered() -> bool {
 }
 
 /// Register (`on`) or unregister melee:// for this executable: `--register-links` / `--unregister-links` and the
-/// settings row "Handle melee:// links". Returns what was done, line by line.
+/// settings row "Open melee links". Returns what was done, line by line.
 pub fn set_registered(on: bool) -> Result<Vec<String>, String> {
     #[cfg(windows)]
     {
@@ -431,7 +430,7 @@ pub fn set_registered(on: bool) -> Result<Vec<String>, String> {
     }
 }
 
-/// The settings row "Handle melee:// links" turned `on` / off: (un)register, and return the row's state afterwards
+/// The settings row "Open melee links" turned `on` / off: (un)register, and return the row's state afterwards
 /// and its note.
 pub fn apply_handler_row(on: bool) -> (bool, String) {
     match set_registered(on) {
@@ -440,7 +439,7 @@ pub fn apply_handler_row(on: bool) -> (bool, String) {
                 log(n);
             }
             log(&format!("settings: melee:// links {}", if on { "registered" } else { "unregistered" }));
-            (on, if on { "melee:// links open in this game".into() } else { "melee:// links are not handled".into() })
+            (on, if on { "Melee links open in this game." } else { "Melee links are not handled." }.into())
         }
         Err(e) => {
             log(&format!("settings: melee:// registration failed: {e}"));

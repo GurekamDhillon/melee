@@ -138,7 +138,7 @@ faults! {
     A08 "A08" "Members only" 3;
     A09 "A09" "No code. Log in to Slippi first" 3;
     A10 "A10" "Code in use" 3;
-    N01 "N01" "Offline" 3;
+    N01 "N01" "No connection" 3;
     N02 "N02" "Ladder is down" 3;
     N03 "N03" "Bad answer from site" 3;
     Q01 "Q01" "In set" 3;
@@ -488,8 +488,6 @@ static HANDLE: OnceLock<Handle> = OnceLock::new();
 /// Start the thread (first call); later calls do nothing. Cheap: no network on the caller's thread.
 pub fn start() {
     HANDLE.get_or_init(|| {
-        // the online menu's ladder row label (drawn from our font when the menu is built)
-        crate::ladder_label::install();
         let (tx, rx) = channel();
         // TEST ONLY (never in a real-net build): MELEE_LADDER_TEST_VIEW pins the view, no thread and no network
         #[cfg(not(feature = "real-net"))]
@@ -2197,7 +2195,7 @@ pub fn save_row_tick(o: &mut crate::settings_overlay::Overlay, v: &View) {
     let Some((_, value, _)) = o.row_state(SAVE_MY_REPLAYS) else { return };
     let local = value == "1";
     let signed_in = matches!(v.acct, Acct::SignedIn { .. });
-    let page = o.open && o.page_name() == "LADDER";
+    let page = o.active() && o.page_name() == "LADDER";
     let (was_in, was_page, seen) = SAVE_TICK.with(|t| t.get());
     if signed_in && (!was_in || (page && !was_page)) {
         send(Cmd::SaveReplaysSync(local));
@@ -2255,16 +2253,19 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
         log("the set is over on the site");
         end_set();
     }
-    let text = status_text(&v, auth::now_unix());
+    let now = auth::now_unix();
     o.set_label(LADDER_ACCOUNT, account_label(&v.acct));
     o.set_help(LADDER_ACCOUNT, &match &v.acct {
         Acct::SignedIn { name, code } => format!("{name} {}", code.as_deref().unwrap_or("")).trim().to_string(),
-        _ => String::new(),
+        Acct::SigningIn => String::new(),
+        _ => "Opens your web browser.".into(),
     });
-    o.set_help(LADDER_STATUS, &text);
+    // the value has the code, its help the reason
+    o.set_note(LADDER_STATUS, status_text(&v, now));
+    o.set_help(LADDER_STATUS, &strip_text(&v, now));
     save_row_tick(o, &v);
     // the strip is on screen: the reason, never the code (owner Dec 6: codes in the F1 Status and the log only)
-    o.ticker = ticker_for(fight, &v, notice, ticker_text(&v, auth::now_unix(), in_set(), on_results));
+    o.ticker = ticker_for(fight, &v, notice, ticker_text(&v, now, in_set(), on_results));
     LAST.with(|l| l.borrow_mut().0 = v);
 }
 
@@ -2344,7 +2345,7 @@ pub fn status_text(v: &View, now: i64) -> String {
     status_with(v, now, true)
 }
 
-/// The strip on the menus: the value and the last fault's reason (`Searching 0:42  Offline`).
+/// The strip on the menus: the value and the last fault's reason (`Searching 0:42  No connection`).
 /// The overlay's ticker (audit #5): the strip's text, without the set score while a set is on (`in_set`) or on its
 /// last results screen (`on_results`): the set-flow screens' own strip shows the score there, and two scores that can
 /// disagree for a moment (the site's against the tally) read as a bug.
@@ -2874,7 +2875,7 @@ mod tests {
         v.error = Some(N01);
         // the F1 Status carries the code, the strip the reason (owner Dec 6)
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0  N01");
-        assert_eq!(strip_text(&v, 0), "Zest ZEST#2 1-0  Offline");
+        assert_eq!(strip_text(&v, 0), "Zest ZEST#2 1-0  No connection");
         // a reason the value already says is not repeated
         v.queue = Queue::Cooldown { until: 720 };
         v.error = Some(Q02);

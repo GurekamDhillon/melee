@@ -182,6 +182,14 @@ impl State {
     pub fn new() -> State {
         State { dirty: true, ..Default::default() }
     }
+    /// A view or a remap pass runs.
+    pub fn busy(&self) -> bool {
+        self.view.is_some() || self.remap.is_some()
+    }
+    /// Nothing reads a controller any more.
+    pub fn stop(&mut self) {
+        (self.listen, self.view, self.remap, self.mask_port) = Default::default();
+    }
     fn bindings(&self) -> PathBuf {
         self.bindings_file.clone().unwrap_or_else(bindings_path)
     }
@@ -224,14 +232,14 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
         v.push(r);
     }
     v.push(Row::header("GC ADAPTER"));
-    v.push(Row::readout(POLL, "Polling rate", "-", "Measured from the adapter's reports. Stock: 125 Hz."));
+    v.push(Row::readout(POLL, "Polling rate", "None", "Measured from the adapter's reports. Stock: 125 Hz."));
     v.push(Row::action(RECAL, "Recalibrate", "Let go of everything: sticks and triggers rest."));
     v.push(Row::header("LAYOUT"));
     let devs: Vec<(String, String)> = DEVICES.iter().map(|d| (d.label().to_string(), d.id().to_string())).collect();
     let mut r = Row::choice_row(DEVICE, "Device", devs, DEVICES.iter().position(|d| *d == device).unwrap_or(0) as i32, "The controller whose buttons these rows set.");
     r.note = connected_note(pads, device);
     v.push(r);
-    let bind_help = "A, then press the button. Left / right picks one.";
+    let bind_help = "A, then press the button. Left or right picks one.";
     match device {
         Device::Keyboard => {
             v.push(Row::action(REMAP, "Remap all", "Press each key in turn."));
@@ -241,14 +249,14 @@ fn build(st: &State, pads: &PadSystem, device: Device) -> Vec<Row> {
                 let mut opts: Vec<(String, String)> = vec![("None".into(), "0".into())];
                 opts.extend(keys.iter().map(|k| (crate::voice_host::key_label(Some(*k)), melee_platform::bindings::keycode_to_vk(*k).unwrap_or(0).to_string())));
                 let value = lay[i].and_then(|k| keys.iter().position(|x| *x == k)).map_or(0, |p| p + 1) as i32;
-                v.push(Row::choice_row(&format!("{BIND}{i}"), KEY_ACTIONS[i], opts, value, "A, then press the key. Left / right picks one."));
+                v.push(Row::choice_row(&format!("{BIND}{i}"), KEY_ACTIONS[i], opts, value, "A, then press the key. Left or right picks one."));
             }
         }
         Device::Pad(f) => {
             let own = st.own_profile(f);
             let p = own.clone().unwrap_or_else(|| Profile::builtin(f));
             // the sticks and triggers: a live view with the deadzone, full push and trigger press on it (controls_view.rs)
-            v.push(Row::action(LIVE, "Sticks and triggers", "Live view. Set deadzone, full push, trigger press."));
+            v.push(Row::action(LIVE, "Sticks, triggers", "Live view. Set deadzone, full push, trigger press."));
             v.push(Row::action(CALIB, "Calibrate stick", "Rest, eight directions, the rim: sets the stick."));
             v.push(Row::action(REMAP, "Remap all", "Press each button in turn."));
             let lay = ctl::pad_layout(&p);
@@ -337,11 +345,8 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
             o.set_notice(if ok { "Recalibrated" } else { "No adapter" });
         }
     }
-    if !o.open {
-        o.controls.listen = None;
-        o.controls.view = None;
-        o.controls.remap = None;
-        o.controls.mask_port = None;
+    if !o.active() {
+        o.controls.stop();
         return wrote;
     }
     // an online fight: no view, remap pass or press-to-bind (they write controllers.ini); before the mask below, so a
@@ -470,7 +475,7 @@ pub fn tick(o: &mut Overlay, pads: &mut PadSystem, live: &[melee_types::PADStatu
         o.set_note(DEVICE, connected_note(pads, Device::GameCube));
     }
     let hz = pads.adapter_poll_hz();
-    o.set_readout(POLL, &hz.map_or("-".to_string(), |h| format!("{} Hz", h.round() as i32)));
+    o.set_readout(POLL, &hz.map_or("None".to_string(), |h| format!("{} Hz", h.round() as i32)));
     o.set_note(POLL, if pads.adapter_present() { "GC adapter".into() } else { "No adapter".into() });
     wrote
 }
@@ -482,7 +487,7 @@ fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Res
         // no binding rows for a GameCube controller
         Device::GameCube => Some(Err("Cancelled")),
         Device::Keyboard => {
-            let k = pads.ui_key_pressed.take()?;
+            let k = pads.ui_key_pressed?; // it stays: held on, it does not repeat into the pads afterwards
             if k == KeyCode::Escape {
                 return Some(Err("Cancelled"));
             }
@@ -493,7 +498,7 @@ fn listen_poll(o: &mut Overlay, pads: &mut PadSystem, armed: bool) -> Option<Res
             let port = crate::controls_view::device_port(pads, Device::Pad(f), o.controls.view_port, o.owner_port());
             o.controls.view_port = port;
             let Some(raw) = port.and_then(|i| pads.last_raw[i].as_ref()) else {
-                return Some(Err("Not connected: pick with left / right"));
+                return Some(Err("Not connected: pick with left or right"));
             };
             if !armed {
                 if raw.buttons.is_empty() {
@@ -642,8 +647,8 @@ pub fn remap_prompt(st: &State, listening: Option<&str>) -> Option<String> {
         Device::Keyboard => KEY_ACTIONS.get(a)?,
         _ => PAD_ACTIONS.get(a)?.0,
     };
-    let stop = if dev == Device::Keyboard { "Esc stops" } else { "Wait to skip" };
-    Some(format!("Remap all {}/{}: press {name}. {stop}.", i + 1, keys.len()))
+    let stop = if dev == Device::Keyboard { "Esc stops" } else if st.remap_skipped { "Wait to stop" } else { "Wait to skip" };
+    Some(format!("Remap all, {} of {}: press {name}. {stop}.", i + 1, keys.len()))
 }
 
 /// The binding rows Remap all asks for, in page order.
@@ -708,4 +713,13 @@ fn save_bindings(st: &State, lines: &[(String, String)]) -> bool {
             false
         }
     }
+}
+
+/// The rows of `device` with nothing plugged in, for tests.
+#[cfg(test)]
+pub fn rows_of(device: Device) -> Vec<Row> {
+    use melee_platform::pad_read::{GamepadSource, InputMode};
+    let mut pads = PadSystem::build(InputMode::Devices, None, GamepadSource::Fixed(Default::default()), None);
+    pads.set_ignore_adapter(true);
+    build(&State::new(), &pads, device)
 }

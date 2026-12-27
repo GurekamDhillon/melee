@@ -16,6 +16,9 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #   norand   the sources of the page and the list never call the game's random numbers
 #   hidden   a hidden run that was given no folder of its own, beside a copy of the exe with a mods and a Cosmetics folder:
 #            both stay as they were, byte for byte (needs COSTUMES, see below)
+#   visit NAME   (not by default) plays NAME_pad.txt on port 1 and NAME_pad2.txt, if there is one, on port 2, with settings
+#            files of its own and no real restart: each "# want: TEXT" line of NAME_pad.txt is in the log, and every page
+#            closes with nothing left. LAB_WASM (default build/mods/lab.wasm) is the LAB's mod, for the LAB row
 # The looks list of the character select. These need COSTUMES=<folder with PlFxNr.dat, PlMsBk.dat,
 # PlCaBu.dat and PlMrNr.dat from your own disc>:
 #   looks    50 rounds of looks_rounds_pad.txt: both players' lists opened, skins installed and put on, a match and back;
@@ -42,7 +45,7 @@ card=${CARD:-$(dirname "$exe")/card}
 [ -d "$card/USA" ] || { echo "page_check: no memory card at CARD (a folder with USA/Card A)"; exit 2; }
 out=${OUT:-$repo/build/nucleus-page}
 mkdir -p "$out"; out=$(cd "$out" && pwd)
-checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand hidden looks looks-frames start convert pair stages rotation effects live looks-online)
+[ $# -gt 0 ] || set -- rounds frames match norand hidden looks looks-frames start convert pair stages rotation effects live looks-online
 rounds=${ROUNDS:-50}
 fast=--headless; [ "${WINDOWED:-0}" = 1 ] && fast=
 exe_banner page_check
@@ -90,7 +93,8 @@ play_looks() { # NAME FRAMES --headless|"" ENV...
 costumes() { local f; for f in PlFxNr PlMsBk PlCaBu PlMrNr; do [ -f "${COSTUMES:-}/$f.dat" ] || { bad "$1: no $f.dat in COSTUMES"; return 1; }; done; }
 stamp() { python -I -c "import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[0x14:0x18] = int(sys.argv[2]).to_bytes(4, 'big'); open(sys.argv[3], 'wb').write(d)" "$@"; } # a copy of its own
 
-for c in "${checks[@]}"; do
+while [ $# -gt 0 ]; do
+  c=$1; shift
   case "$c" in rounds|frames|match|hidden|looks|looks-frames|start|convert|pair) rm -rf "${out:?}/$c" ;; esac
   case "$c" in
   rounds)
@@ -141,14 +145,25 @@ for c in "${checks[@]}"; do
     [ "$(tree)" = "$before" ] && ok "the player's folders are as they were" || bad "the player's folders changed: $(diff <(echo "$before") <(tree) | grep '^[<>]' | cut -d' ' -f2,3 | sort -u | head -5 | tr '\n' ' ')"
     ;;
   norand)
-    src="$repo/rust/melee_modes/src/tu"
-    n=$(ls "$src"/mnnucleus*.rs "$src/nucleus_page.rs" "$src/menu_parts.rs" "$src"/*looks.rs | wc -l)
-    grep -n "HSD_Rand" "$src"/mnnucleus*.rs "$src/nucleus_page.rs" "$src/menu_parts.rs" "$src"/*looks.rs
+    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/*looks.rs "$src"/{nucleus_page,menu_parts,menu_list,menu_rows,mnrows,mnsettings}.rs)
+    grep -n "HSD_Rand" "${files[@]}"
     case $? in
-    1) ok "no HSD_Rand in $n files" ;;
+    1) ok "no HSD_Rand in ${#files[@]} files" ;;
     0) bad "the page calls HSD_Rand" ;;
     *) bad "norand: the page's files could not be read" ;;
     esac
+    ;;
+  visit)
+    [ -f "$here/${1:-}_pad.txt" ] || { bad "visit: no ${1:-}_pad.txt"; break; }
+    v=$1; shift; d="$out/visit-$v"; rm -rf "$d"; mkdir -p "$d/mods"; l="$d/run.log"
+    tr -d '\r' <"$here/${v}_pad.txt" >"$d/pad.txt"
+    cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/mods/lab.wasm" || echo "visit: without that file the 1-P menu has no LAB row"
+    n=$(awk '/^[0-9]/ {n += $1} END {print n + 1200}' "$d/pad.txt")
+    play "visit-$v" 120 0 "$n" "$fast" MELEE_TURBO=1 MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$(ls "$here/${v}_pad2.txt" 2>/dev/null)" \
+      MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d/mods" MELEE_SETTINGS_CFG="$d/settings.cfg" MELEE_AUDIO_CFG="$d/audio.cfg"
+    while read -r want; do grep -aqF -- "$want" "$l" && ok "$v: $want" || bad "$v: not in the log: $want"; done < <(sed -n 's/^# want: //p' "$d/pad.txt")
+    n=$(grep -a ": closed, gobjs" "$l" | grep -vc "gobjs 0, texts 0")
+    [ "$n" = 0 ] && ok "$v: every page closed with nothing left" || bad "$v: $n pages left something"
     ;;
   looks)
     costumes looks || continue

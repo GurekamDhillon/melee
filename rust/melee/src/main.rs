@@ -57,6 +57,7 @@ mod live_mods;
 mod part_choice;
 mod stage_looks;
 mod settings_overlay;
+mod settings_page_host;
 mod setflow;
 mod settings_window;
 mod setup_window;
@@ -70,7 +71,6 @@ mod ladder_client;
 mod ladder_proc;
 mod ladder_pick;
 mod ladder_stage;
-mod ladder_label;
 mod ladder_live;
 mod ladder_relay;
 mod links;
@@ -793,6 +793,7 @@ fn main_inner() -> ExitCode {
         _ => {}
     }
     nucleus_page_host::init();
+    settings_page_host::init();
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
     // the disc's menus unless they ask (their goldens and determinism pairs are of those)
     slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));

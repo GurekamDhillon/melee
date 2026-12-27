@@ -10,9 +10,10 @@ new work folder run `python <workspace>/_build/quickbuild/warm.py` once, then pl
 
 | from the change to the finished game, PC in use | before | now |
 |---|---|---|
-| a fighter, an item, a mode, the engine | 32 s to 2 min | 11 to 16 s |
+| inside a function of a fighter, an item, a mode, the engine or the exe itself | 32 s to 2 min | 5 to 8 s |
+| the first such change to a package in a work folder | the same | 8 to 40 s |
 | an inline function that every package sees | 7 min 40 s | 57 s |
-| nothing but a new commit | 1 to 2 min | 9 s |
+| nothing but a new commit | 1 to 2 min | 4 to 8 s |
 | first build in a new work folder | 5 to 12 min | 7 s for `warm.py`, then 8 to 20 s |
 
 Two rules keep the last two lines short:

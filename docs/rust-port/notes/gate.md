@@ -5,8 +5,9 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
 
 - It builds the game and its tests once, then runs all checks side by side (`gate.py`; the table at its top is the list,
   one reason per check).
-- On the owner's PC (4 build jobs, 12 to 13 GB free, Dec 26 2026): **161 s** after a small change in `melee_modes`, 200 s
-  after a larger rebuild.
+- On the owner's PC (4 build jobs, Dec 27 2026): **71 s** after a small change. 237 s when every package is compiled again (a
+  change in `melee_core`) while other builds run. `_build/gate` keeps the last five compiles of each package, so going from
+  branch to branch compiles only what is new.
 - How many run at a time follows the free memory; two compiles run together only when both fit. `GATE_GAMES=2`: at most two
   game checks at a time, of one or two games each. Every check has its own directory and UDP ports.
 - While you work: `--only 'build,lint-*,golden-*,synctest'`, the source rules, the recorded matches and a rollback run on

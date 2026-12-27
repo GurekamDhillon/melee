@@ -61,7 +61,7 @@ A installs; on a mod that waits or loads it cancels; on an installed one it turn
 - Nothing starts or changes while online; a running install goes back in line.
 - A post that failed, or went in only in part, is downloaded again on the next try.
 - A post with several versions of the same file gets a folder for each: `nucleus-<post>-stage-grnba`, `-stage-grnba-2`, ... Each has the
-  author's word for it in its name (from the file's or its folder's name, else a number). Stage looks are all on and take turns; of two
+  author's word for it in its name (from the file's or its folder's name, without what all of them say, else a number). Stage looks are all on and take turns; of two
   versions that replace the same mounted or single file only the first goes on. The page's row is for all of them together.
 
 ## Without a restart

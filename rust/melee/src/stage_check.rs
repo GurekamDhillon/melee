@@ -1379,7 +1379,7 @@ pub(crate) mod tests {
         use crate::nucleus::install::{install_loose, Env, LooseIn, Post};
         let mods = Tmp::new("stage-mod-json");
         let mut disc = |n: &str| (n == "GrOp.dat").then(|| Stage::new().dat());
-        let post = Post { id: 2, title: "Look", author: "", page: "", updated: "", installed_at: String::new() };
+        let post = Post { id: 2, title: "Look", author: "", page: "", updated: "", installed_at: String::new(), whole: true };
         let file = LooseIn { file_id: 1, cat: crate::nucleus::catalog::FC_STAGE, filename: String::new(), stem: "GrOp.dat".into(), data: Stage::new().dat() };
         install_loose(&mods.0, &post, &[file], &mut Env { reference: &mut disc, gate: &|_| Ok(()) }, &mut |_| ()).unwrap();
         let mut look = || mod_is_looks_only(&mods.0, "nucleus-2-stage-grop", &mut disc);

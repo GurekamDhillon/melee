@@ -633,7 +633,8 @@ impl Page {
             (Page::Skins(was), Page::Skins(now)) => was.get(i).and_then(|w| now.iter().position(|l| w.is(l) && l.costume() == w.costume()).or_else(|| now.iter().position(|l| w.is(l)))),
             (Page::One(was, _), Page::One(now, _)) if i < was.looks.len() => now.looks.iter().position(|l| l.id == was.looks[i].id),
             (Page::One(was, more), Page::One(now, left)) => more.get(i - was.looks.len()).and_then(|w| {
-                let here = now.looks.iter().position(|l| l.post == w.post);
+                let at = |on: bool| now.looks.iter().position(|l| l.post == w.post && (l.on || !on));
+                let here = at(true).or(at(false));
                 here.or_else(|| left.iter().position(|l| w.is(l)).map(|at| at + now.looks.len()))
             }),
             _ => None,

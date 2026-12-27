@@ -95,6 +95,9 @@ pub fn have(mods: &Path, set: &ModSet) -> Vec<Have> {
         let title = String::from_utf8_lossy(&m.name).into_owned();
         if kind == Some(Kind::Bank) {
             let files = live_mods::files(m);
+            // one of several versions in a post is known by its word, as a fighter file's looks are
+            let version = j.as_ref().and_then(|j| j.get("nucleus")?.get("version")?.str()).filter(|v| !v.is_empty());
+            let title = version.map_or(title, str::to_string);
             all.extend((0..FIGHTERS.len()).filter(|&f| files.iter().any(|(n, _)| is_bank(f, n))).map(|f| one(f, Part::Bank, id.clone(), title.clone())));
             continue;
         }

@@ -1188,6 +1188,16 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     true
 }
 
+/// Which entry of a post's zip is the file `name`: by its path; else by its name, the k-th version when the site lists it for the
+/// k-th time (`before`: the files listed before it).
+fn in_zip(entries: &[&str], before: &[&str], name: &str) -> Option<usize> {
+    let same = |n: &&str| catalog::basename(n) == catalog::basename(name);
+    let nth = before.iter().filter(|n| same(n)).count();
+    let by_path = entries.iter().position(|e| *e == name).filter(|_| nth == 0 || name.contains('/'));
+    let all: Vec<usize> = (0..entries.len()).filter(|&i| same(&entries[i])).collect();
+    by_path.or(all.get(nth).copied()).or(all.first().copied())
+}
+
 fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>) -> Result<install::Done, String> {
     let why = catalog::why_not(m);
     if !why.is_empty() {
@@ -1200,7 +1210,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         _ if sh.lock().loaded_mods.boot.iter().any(|b| b.eq_ignore_ascii_case(id)) => Err("The game is using it. Turn it off and restart first.".into()),
         _ => Ok(()),
     };
-    let post = install::Post { id: m.id, title: &m.title, author: &m.author, page: &m.page, updated: &m.updated, installed_at: catalog::iso(catalog::now()) };
+    let mut post = install::Post { whole: true, id: m.id, title: &m.title, author: &m.author, page: &m.page, updated: &m.updated, installed_at: catalog::iso(catalog::now()) };
     let mut log = |s: String| sh.log(s);
     let paused = || Err("Paused.".into());
     let mut zip: Option<crate::cosmetics_import::Zip> = None;
@@ -1268,10 +1278,9 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
                 continue;
             }
             let z = zip.as_ref().unwrap();
-            // by its path; else by its name, the k-th version of it
-            let same = |n: &str| catalog::basename(n) == catalog::basename(&f.filename);
-            let nth = usable[..k].iter().filter(|o| same(&o.filename)).count();
-            match z.entries.iter().find(|e| e.name == f.filename).or_else(|| z.entries.iter().filter(|e| same(&e.name)).nth(nth)) {
+            let names: Vec<&str> = z.entries.iter().map(|e| e.name.as_str()).collect();
+            let before: Vec<&str> = usable[..k].iter().map(|o| o.filename.as_str()).collect();
+            match in_zip(&names, &before, &f.filename).map(|at| &z.entries[at]) {
                 Some(e) => match z.read(e) {
                     Ok(b) => data = Some(b),
                     Err(e) if first_err.is_empty() => first_err = format!("Could not unpack the post's zip: {e}."),
@@ -1290,6 +1299,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
     }
     item_pct(sh, 90);
     let missing = total as usize - got.len();
+    post.whole = missing == 0;
     if got.is_empty() {
         return Err(if first_err.is_empty() { "Nothing in this post could be downloaded.".into() } else { first_err });
     }
@@ -1410,6 +1420,14 @@ mod tests {
         r.split(|&b| b == 0).map(|f| String::from_utf8(f.to_vec()).unwrap()).collect()
     }
 
+    #[test]
+    fn the_right_file_of_a_zip() {
+        let zip = ["GrNBa.dat", "v2/GrNBa.dat", "readme.txt"];
+        assert_eq!(in_zip(&zip, &[], "v2/GrNBa.dat"), Some(1));
+        assert_eq!(in_zip(&zip, &["GrNBa.dat"], "GrNBa.dat"), Some(1), "listed twice without folders");
+        assert_eq!(in_zip(&zip, &["a/GrNBa.dat", "b/GrNBa.dat"], "c/GrNBa.dat"), Some(0));
+        assert_eq!(in_zip(&zip, &[], "GrOp.dat"), None);
+    }
     #[test]
     fn rows_carry_every_match() {
         let mut e = Engine::for_test(&(1..=200).map(|i| test_mod(i, "costume", "Red Fox", FOX)).collect::<Vec<_>>());

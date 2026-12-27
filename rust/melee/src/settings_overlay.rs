@@ -806,7 +806,7 @@ impl Overlay {
             opens: Opens::default(),
             menu: false,
             pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: crate::controls_page::PAGE, rows: controls }, Page { name: "CHAT", rows: chat }],
-            page: 3, // AUDIO: its first row is the small list's
+            page: 0,
             row: 0,
             owner: None,
             prev: [0; 4],
@@ -1178,7 +1178,7 @@ impl Overlay {
     fn toggle_open(&mut self, owner: Option<usize>) {
         self.open = !self.open;
         if self.open {
-            self.walk(0);
+            (self.page, self.row) = self.list()[0];
         }
         self.owner = if self.open { owner } else { None };
         self.held = 0;
@@ -1198,8 +1198,7 @@ impl Overlay {
         LIST.iter().flat_map(|key| all().filter(move |&(p, r)| self.pages[p].rows[r].key.starts_with(key))).collect()
     }
 
-    /// `d` rows down, round the ends: on a page of the launcher's window, else on the small list, and to its top from a
-    /// row that is not there.
+    /// `d` rows down, round the ends: on a page of the launcher's window, else on the small list.
     fn walk(&mut self, d: i32) {
         if self.window_mode {
             self.row = (self.row as i32 + d).rem_euclid(self.rows().len().max(1) as i32) as usize;
@@ -2034,7 +2033,7 @@ mod tests {
         }
     }
 
-    /// Up and down go round it. It opens at the top the first time.
+    /// Up and down go round it.
     #[test]
     fn the_list_never_turns_pages() {
         let mut o = Overlay::new(40);
@@ -2394,11 +2393,11 @@ mod tests {
         assert!(!o.open);
         assert_eq!(o.take_changes(), vec![Change { key: "action:menu".into(), value: "1".into(), live: true }]);
         press(&mut o, 0);
-        // F1 (keyboard), down to "Quit game", A
+        // F1 (keyboard): at the top again, not on that row; up to "Quit game", A
         o.input(&idle, &mut idle.clone(), true, true, &[]);
         o.input(&idle, &mut idle.clone(), true, false, &[]);
-        assert!(o.open && o.page == 0 && o.row == 0);
-        press(&mut o, PAD_BUTTON_DOWN);
+        assert!(o.open && o.rows()[o.row].key == "volume");
+        press(&mut o, PAD_BUTTON_UP);
         press(&mut o, 0);
         press(&mut o, PAD_BUTTON_A);
         assert_eq!(o.take_changes(), vec![Change { key: "action:quit".into(), value: "1".into(), live: true }]);

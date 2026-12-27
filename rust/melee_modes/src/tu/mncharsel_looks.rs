@@ -466,7 +466,7 @@ impl Open {
             }
             Act::Turn(of, id, on) => {
                 if let Some(h) = host {
-                    (h.turn)(self.plays_in(), of, &id, on);
+                    (h.turn)(d, of, &id, on);
                 }
             }
             Act::Close => {
@@ -486,19 +486,10 @@ impl Open {
         self.reader.open(page, at);
     }
 
-    /// The port the door's fighter plays in. Online the player's looks are the first port's.
-    unsafe fn plays_in(&self) -> usize {
-        match (one_door(), self.door) {
-            _ if slippi_css::active() => 0,
-            (true, 0) => mnCharSel_804D6CF0 as usize,
-            (true, _) => mnCharSel_804D6CF1 as usize,
-            (false, d) => d,
-        }
-    }
-
     unsafe fn new_parts(&self) -> Option<Arc<Vec<Wearer>>> {
         let host = nucleus_page::host().filter(|_| self.tab == Tab::Effects)?;
-        (host.parts)(fighter_no(self.ck), self.plays_in()).filter(|new| !Arc::ptr_eq(new, &self.parts))
+        // the door is the player's place in the match, whichever pad it has
+        (host.parts)(fighter_no(self.ck), self.door).filter(|new| !Arc::ptr_eq(new, &self.parts))
     }
 
     unsafe fn page(&mut self) -> Page {

@@ -1,7 +1,7 @@
 //! Which looks the parts of the fighters wear: what each port chose for each fighter, kept in `<mods>/.looks/parts.json`,
 //! and what the next match gets of it (`melee_engine::part_looks`). The files are read by stage_looks.rs's worker.
 use crate::cosmetics_import::Json;
-use crate::live_mods::{self, Kind};
+use crate::live_mods::{self, Disc, Kind};
 use crate::nucleus::{catalog::{q, FIGHTERS}, install::{has, list_files, meta}, installed::pending, parts};
 use melee_data::modreg::ModSet;
 use melee_engine::part_looks::{self, PartLook};
@@ -141,17 +141,22 @@ pub fn write(mods: &Path, text: &str) -> std::io::Result<()> {
     crate::nucleus::queue::write_atomic(&file(mods), text.as_bytes())
 }
 
-/// Read one look, by its id. A worker's.
-pub fn read(mods: &Path, id: &str) -> Result<PartLook, String> {
+/// Read one look, by its id, and compare its bones with the disc's. A worker's.
+pub fn read(mods: &Path, (fighter, part, id): &(usize, Part, String), disc: Disc) -> Result<PartLook, String> {
     let (m, name) = id.split_once('/').ok_or("no file")?;
     let dat = melee_core::inlimits::read_capped(&mods.join(m).join("looks").join(name), 16 << 20).map_err(|e| e.to_string())?;
+    let own = disc(&format!("Pl{}.dat", FIGHTERS[*fighter].pl)).ok_or("the disc has no such fighter")?;
+    parts::fits(*fighter, *part, &own, &dat)?;
     part_looks::load(&dat)
 }
 
 impl Parts {
-    /// The mods folder was read.
-    pub fn found(&mut self, have: Vec<Have>, picks: BTreeMap<Place, String>) {
+    /// The mods folder was read. `waits`: what is still to be turned on or off in it.
+    pub fn found<'a>(&mut self, have: Vec<Have>, picks: BTreeMap<Place, String>, waits: impl Iterator<Item = (&'a str, bool)>) {
         self.have = have;
+        for (id, on) in waits {
+            self.have.iter_mut().filter(|h| h.id == id).for_each(|h| h.on = on);
+        }
         if !self.save {
             self.picks = picks;
         }
@@ -162,7 +167,7 @@ impl Parts {
     }
 
     /// What the worker has to do: the picks to write, and the looks to read.
-    pub fn work(&mut self) -> (Option<String>, Vec<String>) {
+    pub fn work(&mut self) -> (Option<String>, Vec<(usize, Part, String)>) {
         self.due = false;
         let line = |((port, fighter, part), id): (&Place, &String)| {
             let part = if let Part::Item(slot) = part { slot.to_string() } else { "trail".into() };
@@ -170,11 +175,15 @@ impl Parts {
         };
         let text = std::mem::take(&mut self.save).then(|| format!("{{\n{}\n}}\n", self.picks.iter().map(line).collect::<Vec<_>>().join(",\n")));
         self.looks.retain(|id, _| self.picks.values().any(|p| p == id));
-        // only what the folder has, whatever the file says
-        let mut ids: Vec<String> = self.picks.values().filter(|id| !self.looks.contains_key(*id) && self.have.iter().any(|h| h.id == **id)).cloned().collect();
-        ids.sort();
-        ids.dedup();
-        (text, ids)
+        let mut new: Vec<_> = self.worn().filter(|(_, id)| !self.looks.contains_key(*id)).map(|((_, f, part), id)| (*f, *part, id.clone())).collect();
+        new.sort();
+        new.dedup();
+        (text, new)
+    }
+
+    /// The picks that the folder has a look of that part for, whatever the file says.
+    fn worn(&self) -> impl Iterator<Item = (&Place, &String)> {
+        self.picks.iter().filter(|((_, f, part), id)| self.have.iter().any(|h| (h.fighter, h.part, &h.id) == (*f, *part, *id)))
     }
 
     pub fn done(&mut self, looks: Vec<(String, PartLook)>) {
@@ -221,17 +230,17 @@ impl Parts {
         self.rows.clear();
         let on = on && !id.is_empty();
         if part == Part::Bank {
-            let mut turn = Vec::new();
+            let mut off = Vec::new();
             for h in self.have.iter_mut().filter(|h| (h.fighter, h.part) == (fighter, part)) {
-                let want = on && h.id == id;
-                if h.on != want {
-                    turn.push((h.id.clone(), want));
+                if h.on && !on {
+                    off.push((h.id.clone(), false));
                 }
-                h.on = want;
+                h.on = on && h.id == id;
             }
-            turn.sort_by_key(|t| t.1); // the new one last: it may turn others off itself
-            return turn;
+            // one that is turned on turns the others off itself
+            return if on { vec![(id.into(), true)] } else { off };
         }
+        self.put = None; // the disc's until it is read
         if on {
             self.picks.insert((port, fighter, part), id.into());
         } else {
@@ -244,7 +253,7 @@ impl Parts {
     /// The looks of a match, by port and fighter.
     fn wanted(&self, who: Who) -> BTreeMap<(usize, usize), Vec<(part_looks::Part, Arc<PartLook>)>> {
         let mut all = BTreeMap::<_, Vec<_>>::new();
-        for ((port, fighter, part), id) in &self.picks {
+        for ((port, fighter, part), id) in self.worn() {
             let port = match who {
                 Who::All => *port,
                 Who::Own(mine) if *port == 0 => mine,
@@ -259,7 +268,7 @@ impl Parts {
 
     /// The game thread's, between matches: the next match gets these. In a match it is refused, and tried again.
     pub fn put(&mut self, who: Who) {
-        if self.put == Some(who) {
+        if self.put == Some(who) || melee_engine::skins_host::between_matches().is_err() {
             return;
         }
         let mut new = self.wanted(who);
@@ -298,7 +307,7 @@ mod tests {
     /// The parts of a folder, with every look read.
     fn parts_in(t: &Tmp) -> Parts {
         let mut p = Parts::default();
-        p.found(have(&t.0, &ModSet::load(&t.0, false)), load(&t.0));
+        p.found(have(&t.0, &ModSet::load(&t.0, false)), load(&t.0), std::iter::empty());
         read_all(&mut p, t);
         p
     }
@@ -307,7 +316,7 @@ mod tests {
         if let Some(text) = text {
             write(&t.0, &text).unwrap();
         }
-        p.done(ids.into_iter().map(|id| (id, look())).collect());
+        p.done(ids.into_iter().map(|l| (l.2, look())).collect());
     }
     /// The look of each part that has one, by the part's name.
     fn worn(p: &mut Parts, fighter: usize, port: usize) -> Vec<(String, String)> {
@@ -381,6 +390,15 @@ mod tests {
         assert_eq!(worn(&mut parts_in(&t), FOX, 0), [("Blaster".to_string(), "Desert Eagle".to_string())]);
     }
 
+    #[test]
+    fn a_look_is_only_for_its_own_part() {
+        let t = two_posts("parts-file");
+        t.put(".looks/parts.json", r#"{"1 Fx 1":"nucleus-1-looks/Fx-0-70.dat","1 Fx 250":"nucleus-1-looks/Fx-0-70.dat","2 Fx 0":"nucleus-1-looks/../../x","9 Fx 0":"a","1 Zz 0":"a","1 Fx":"a","3 Fx 0":"nucleus-1-looks/Fx-0-70.dat"}"#);
+        let mut p = parts_in(&t);
+        assert_eq!(p.wanted(Who::All).into_iter().map(|(at, l)| (at, l.iter().map(|l| l.0).collect::<Vec<_>>())).collect::<Vec<_>>(), [((2, FOX), vec![part_looks::Part::Item(0)])]);
+        assert!(worn(&mut p, FOX, 0).is_empty());
+    }
+
     /// The other player's port must not show what someone chose for it offline.
     #[test]
     fn an_online_match_has_only_your_looks() {
@@ -418,9 +436,15 @@ mod tests {
         let on = |p: &mut Parts, f| p.rows(f, 3).last().unwrap().looks.iter().map(|l| l.on).collect::<Vec<_>>();
         assert_eq!((on(&mut p, FOX), on(&mut p, 22), on(&mut p, MARTH)), (vec![false, true, false], vec![false, true, false], vec![true, false]));
         let id = |n| format!("nucleus-{n}-fx");
-        assert_eq!(p.choose(0, 22, Part::Bank, &id(2), true), [(id(1), false), (id(2), true)]);
+        assert_eq!(p.choose(0, 22, Part::Bank, &id(2), true), [(id(2), true)]);
         assert_eq!((on(&mut p, 22), p.due), (vec![false, false, true], false));
+        // the folder is read before that is written
+        p.found(have(&t.0, &ModSet::load(&t.0, false)), BTreeMap::new(), [(id(1), false), (id(2), true)].iter().map(|w| (w.0.as_str(), w.1)));
+        assert_eq!(on(&mut p, 22), [false, false, true]);
         assert_eq!(p.choose(0, 22, Part::Bank, "", true), [(id(2), false)]);
         assert!(on(&mut p, 22)[0]);
+        // and written, it is the only one that is on
+        crate::nucleus::installed::set_on(&t.0, &[id(2)], true).unwrap();
+        assert_eq!(on(&mut parts_in(&t), FOX), [false, false, true]);
     }
 }

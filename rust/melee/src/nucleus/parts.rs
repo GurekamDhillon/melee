@@ -536,6 +536,18 @@ pub fn take(fighter: usize, disc: &[u8], file: &[u8]) -> Result<Report, String> 
     }
 }
 
+/// An installed look still has the disc's bones: its file can have been changed since.
+pub fn fits(fighter: usize, part: looks::Part, disc: &[u8], look: &[u8]) -> Result<(), String> {
+    let looks::Part::Item(slot) = part else { return Ok(()) };
+    let (d, l) = (parse(disc)?, Archive::parse(look)?);
+    let root = |a: &Archive, name: &str| a.roots.iter().find(|r| r.0.starts_with(name)).map(|r| r.1).ok_or(format!("no {name}"));
+    let to = |at: u32| d.ptr(at)?.ok_or(format!("{} has no such part", FIGHTERS[fighter].label));
+    let article = to(to(root(&d, "ftData")? + ITEMS)? + 4 * slot as u32)?;
+    walk(&d, &l, &[(to(to(article + 0x10)?)?, root(&l, "look_joint")?)], None)?;
+    crate::skin_guard::check(look, "look_joint", None)?;
+    Ok(())
+}
+
 /// Words the relocation table does not list are no pointers, as in the engine: the disc's own files have some.
 fn parse(dat: &[u8]) -> Result<Archive, String> {
     Archive::parse(dat).map(|a| Archive { lax: true, ..a })
@@ -804,6 +816,8 @@ pub(crate) mod tests {
         let look = part_looks::load(&r.taken[0].dat).unwrap();
         assert!(!look.joint.is_null() && !look.matanims[0].is_null() && look.matanims[1].is_null() && look.trail.is_none());
         assert!(r.taken[0].dat.contains(&7));
+        let still = |slot, disc: Vec<u8>| fits(18, looks::Part::Item(slot), &disc, &r.taken[0].dat).is_ok();
+        assert!(still(1, fighter(|_, _| {})) && !still(1, fighter(|b, at| b.put_f32(at.child[1] + 0x2C, 5.0))) && !still(9, fighter(|_, _| {})));
         // the copy has all of it
         let file = fighter(|b, at| b.put_u8(at.picture[1], 7));
         let (file, dat) = (Archive::parse(&file).unwrap(), Archive::parse(&r.taken[0].dat).unwrap());

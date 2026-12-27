@@ -538,10 +538,13 @@ impl Page {
             Of::Part(fighter, Part::Bank) => p.banks & 1 << fighter != 0,
             Of::Part(fighter, _) => p.parts & 1 << fighter != 0,
         };
-        let state = |id| match states.get(&id) {
+        let here = |s: &&Status| matches!(s.state, nucleus_page::State::On | nucleus_page::State::Offline | nucleus_page::State::OnNext | nucleus_page::State::OffNext);
+        let state = |id| match (w.of, states.get(&id).filter(here)) {
+            // one that waits for a launch is not among the looks
+            (Of::Part(_, Part::Bank), Some(s)) => State::Broken(format!("{}.", s.tag())),
             // which parts a post changes shows only when it is here
-            Some(s) if matches!(w.of, Of::Part(..)) && matches!(s.state, nucleus_page::State::On | nucleus_page::State::Offline) => State::Broken("It leaves this part as it is.".into()),
-            s => site_state(s),
+            (Of::Part(..), Some(_)) => State::Broken("It leaves this part as it is.".into()),
+            _ => site_state(states.get(&id)),
         };
         let more = posts.iter().filter(|p| has(p) && !w.looks.iter().any(|l| l.post == p.id));
         let more = more.map(|p| Look::site(p, state(p.id))).collect();
@@ -920,6 +923,8 @@ mod tests {
         let post = Row { parts: 1 << FOX, banks: 0, ..post(9, &[], &[]) };
         let more = Page::one(&wearer(LASER, &[("", true)]), &[post.clone()], &doing(9, S::On));
         assert!(more.row(1, &ROOM).dim && matches!(a(&more, 1, &ROOM), Act::Refuse(why) if !why.is_empty()));
+        let file = Page::one(&wearer(BANK, &[("", true)]), &[Row { banks: 1 << FOX, ..post.clone() }], &doing(9, S::OnNext));
+        assert_eq!(a(&file, 1, &ROOM), Act::Refuse("Next launch.".into()));
         assert_eq!((Page::one(&wearer(LASER, &[("", true)]), &[post.clone()], &HashMap::new()).len(), Page::one(&wearer(BANK, &[("", true)]), &[post], &HashMap::new()).len()), (2, 1));
     }
 

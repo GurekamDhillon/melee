@@ -10,6 +10,8 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
   branch to branch compiles only what is new.
 - How many run at a time follows the free memory; two compiles run together only when both fit. `GATE_GAMES=2`: at most two
   game checks at a time, of one or two games each. Every check has its own directory and UDP ports.
+- Where several checkouts share a PC and its games take turns: `GATE_TURN` is a command that prints a line once ours may run, and
+  ends their turn when its input closes. Only the game checks wait for it, and that wait is not counted.
 - While you work: `--only 'build,lint-*,golden-*,synctest'`, the source rules, the recorded matches and a rollback run on
   the new exe. All of it before a merge.
 - `--only 'np-*,slippi-*'`, `--skip build`, `--list`. A failed check's log and outputs stay in `build/gate/<step>/`.

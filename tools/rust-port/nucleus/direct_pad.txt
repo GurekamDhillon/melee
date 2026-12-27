@@ -29,13 +29,11 @@ until 1 1000 3 40
 type 1.2.3.4:51500
 3 1000 0 0
 120 0000 0 0
-# Spectate: X clears the address, which is still there; a code, Start: no server is set
+# Spectate: a code, Start: no server is set
 3 0004 0 0
 30 0000 0 0
 3 0100 0 0
 120 0000 0 0
-3 0400 0 0
-30 0000 0 0
 type AB23
 3 1000 0 0
 120 0000 0 0

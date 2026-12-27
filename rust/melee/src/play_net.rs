@@ -2067,7 +2067,7 @@ impl NetDriver {
         let port = udp.local_port();
         let v6 = udp.has_v6();
         let deg: Box<dyn Transport> = Box::new(Degraded::new(Box::new(udp), &netem, 0x1234_5678 ^ local_port as u32));
-        let (rdv, base): (Option<melee_net::app::rdv::RdvRef>, Box<dyn Transport>) = match &server {
+        let (rdv, base): (Option<melee_net::app::rdv::RdvRef>, Box<dyn Transport>) = match server.as_ref().filter(|_| code.is_some()) {
             Some(sv) => {
                 let r = Rdv::new(sv, deg)?;
                 if arg(args, "--np-bind").map_or(false, |b| b.contains(':')) {

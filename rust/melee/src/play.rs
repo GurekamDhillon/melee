@@ -1999,6 +1999,7 @@ pub fn play(args: &[String]) -> ExitCode {
                     }
                     rp.spec_server = Some(s)
                 }
+                Err(e) if !live_out => eprintln!("play: {e}"), // the match goes on, unwatched
                 Err(e) => {
                     eprintln!("play: {e}");
                     return ExitCode::FAILURE;

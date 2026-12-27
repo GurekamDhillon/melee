@@ -5,9 +5,9 @@ Hero's melee-unlocked was read for reference only (unlocked-survey.md section 5)
 
 ## Spectating (`rust/melee/src/spectate.rs`)
 - Host: `melee play --netplay host ... --np-spectate PORT [--np-spectate-bind ADDR]` (default bind 127.0.0.1; the
-  menus' Host a match: port 51501, all interfaces) and/or
+  menus' Host a match: port 51501, all interfaces, IPv4 only: a typed IPv6 address can't watch) and/or
   `--np-spectate-relay HOST:PORT [--np-spectate-code CODE]` (through `melee_relay`; the host logs `SPECTATE CODE X`).
-- Spectator: `melee spectate HOST:PORT` or `melee spectate relay:HOST:PORT/CODE` (= `melee play --spectate ...`), plus
+- Spectator: `melee spectate HOST[:51501]` or `melee spectate relay:HOST[:51600]/CODE` (= `melee play --spectate ...`), plus
   `--spec-delay N` (ticks held back, default 6), `--spec-catch-up N` (ticks per render tick while behind, default 16),
   `--spec-timeout S`, any window options, and the replay controls below.
 - What is streamed: the host's replay as it is confirmed (the `.mrpl` header, then one 68-byte record per engine tick:

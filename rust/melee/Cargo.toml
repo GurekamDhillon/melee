@@ -51,11 +51,12 @@ melee_voice = { path = "../melee_voice" }
 melee_data = { path = "../melee_data" }
 # melee:// links: the parser / validator, the single-instance forwarding and the opt-in registration (links.rs)
 melee_links = { path = "../melee_links" }
-melee_commit = { path = "../melee_commit" }
 # hardening-check: the geno JSON reader in the JSON fuzz pass
 melee_script = { path = "../melee_script" }
 # m-ex fighters: the PPC interpreter + GC->native field rewrite for gdmod ftFunction code.
 mex_import = { path = "../mex_import" }
+# this checkout's folder and commit
+melee_commit = { path = "../melee_commit" }
 winit = "0.30"
 font8x8 = "0.3.1"
 # cosmetics imports: ZIP members (deflate) and portrait / stock icon PNGs

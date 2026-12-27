@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 
-pub const MODS_MAX: usize = 256;
+pub const MODS_MAX: usize = 1024;
 pub const ID_MAX: usize = 64;
 pub const TEXT_MAX: usize = 128;
 pub const LIST_MAX: usize = 8;

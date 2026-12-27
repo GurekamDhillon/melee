@@ -1763,14 +1763,14 @@ mod tests {
     }
 
     #[test]
-    fn the_257th_mod_is_refused() {
+    fn a_full_folder_takes_no_mod() {
         let t = Tmp::new("many");
         let (mut e, seen) = installer(&t, pack());
-        (0..256).for_each(|n| std::fs::create_dir_all(t.0.join(format!("mods/m{n}"))).unwrap());
+        (0..melee_data::modreg::MODS_MAX).for_each(|n| std::fs::create_dir_all(t.0.join(format!("mods/m{n}"))).unwrap());
         e.act(Act::Press(1));
         queue_step(&e.sh, &mut None);
         let (s, why) = state(&mut e, 1).unwrap();
-        assert!(s == State::Failed && why.contains("256 mods. Remove") && !seen.lock().unwrap().iter().any(|u| u.contains("download")));
+        assert!(s == State::Failed && why.contains(" mods. Remove one first.") && !seen.lock().unwrap().iter().any(|u| u.contains("download")));
         // one that is being removed is still there until the next launch
         installed::mark_removed(&e.sh.mods, &["m1".into()]).unwrap();
         assert!(install::room(&e.sh.mods).unwrap_err().contains("Restart"));

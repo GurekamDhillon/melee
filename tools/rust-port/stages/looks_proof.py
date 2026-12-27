@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""A stage's look that passes the check plays the same match as the disc's file, frame by frame.
+"""A stage's look, worn as in an online match, plays the same match as the disc's file, frame by frame.
 
     GW_ISO_VANILLA=... python looks_proof.py --exe melee.exe --files DIR --out DIR [--jobs N] [--only TEXT]
 
 DIR holds looks named <stage>_<anything>.bin (GrNBa_123.bin). For each stage and each way of playing it, one match of
 two bots is recorded on the disc's file (the exe needs the pad-bot feature) and played back with every look as the
-stage's only one. The state hash (NHV1, the random seed in it) of every frame must be the recorded one. Looks the check
-refuses are listed: the disc's file would answer for them, so nothing is proven. Prints a table; exit 0: all the same.
+stage's only one: a replay loads the disc's file with the look joined to it. The state hash (NHV1, the random seed in
+it) of every frame must be the recorded one. Looks the check refuses are listed: the disc's file would answer for them,
+so nothing is proven. Prints a table; exit 0: all the same.
 The disc's path is never printed. The runs are headless and use no network.
 """
 import argparse, concurrent.futures, os, pathlib, re, shutil, subprocess, sys
@@ -55,7 +56,7 @@ def look(a, folder, hashes, stage, file):
     code, got, log = play(a, run, ["--replay", str(folder / "match.mrpl"), "--mods", str(mods)], {})
     if why := re.search(r"stage looks: .* is left out: (.*)", log):
         return f"refused: {why[1]}"
-    if f": {mod}" not in log:
+    if f": {mod}" not in log or any(line in log for line in ["the disc's file loads", "the disc's stage loads", "stays as it is"]):
         return "NOT LOADED"
     bad = next((i for i, (x, y) in enumerate(zip(hashes, got)) if x != y), None)
     if bad is not None:

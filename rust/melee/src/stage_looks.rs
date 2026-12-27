@@ -119,7 +119,7 @@ struct Ask {
     /// The stage's row in [`RETAIL`].
     row: usize,
     no: u32,
-    /// Only files that change nothing but looks.
+    /// The disc's stage, drawn as the look (`stage_check::join`), not the look's own file.
     strict: bool,
     /// Hinted for the Random pool: it takes no other plan's place.
     low: bool,

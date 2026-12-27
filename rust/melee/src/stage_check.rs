@@ -1503,8 +1503,9 @@ pub(crate) mod tests {
     fn unknown_content_fails() {
         for list in ["mesh", "polygons", "picture"] {
             assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead(list, 4, list)), Err(UNKNOWN), "{list} in a circle");
+            assert_eq!(online(Some(&FREE), &Stage::new(), |s| s.lead(list, 4, list)), Err(UNKNOWN), "{list} in a circle, joined");
         }
-        assert_eq!(after(|s| s.lead("m1", 0xC, "m1")), Err(UNKNOWN), "joints in a circle");
+        assert_eq!(online(None, &Stage::new(), |s| s.lead("m1", 0xC, "m1")), Err(UNKNOWN), "joints in a circle");
         for (at, to) in [(0x3C, "keys"), (0, "class")] {
             assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead("m2", at, to)), Err(UNKNOWN), "a joint with a {to}");
         }

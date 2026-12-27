@@ -10,7 +10,7 @@
 use crate::cosmetics::{self, Skin};
 use crate::cosmetics_import::{slot_pictures, Json, MAX_MEMBER};
 use crate::nucleus::{catalog, install, installed, queue};
-use crate::skin_exchange::{blocked, ApprovedEntry};
+use crate::skin_exchange::{blocked_in, ApprovedEntry, BLOCKED};
 use crate::skin_store::{install_key, mod_id, partner_of, write_mod, Provenance};
 use melee_core::inlimits::{read_capped, read_json_file};
 use melee_data::sysfiles::sha256;
@@ -99,6 +99,7 @@ pub struct Old<'a> {
     /// Whether a slot's own pictures are on.
     pub portrait: &'a dyn Fn(&str) -> bool,
     pub approved: &'a [ApprovedEntry],
+    pub blocked: &'a [(&'static str, &'static str)],
 }
 
 /// One old costume file.
@@ -130,7 +131,7 @@ impl Old<'_> {
         let sha = sha256(&b);
         let kind = match done.items.iter().find(|i| i.sha == hex32(&sha)) {
             Some(i) => i.made.clone().and_then(|_| kind_of(&b)),
-            None if blocked(&SkinSource::local(sha, None)).is_some() => Err("It can crash the game.".into()),
+            None if blocked_in(self.blocked, &SkinSource::local(sha, None)).is_some() => Err("It can crash the game.".into()),
             None if b.len() > COSTUME_FILE_MAX => Err("It is too big.".into()),
             None => kind_of(&b).and_then(|k| melee_engine::archive::check_loadable(&b, &[]).map(|()| k)),
         };
@@ -271,6 +272,7 @@ pub fn start_at_launch(mods: PathBuf, iso: Option<String>) {
                     chosen: &cosmetics::chosen(&cosmetics::list(&root)),
                     portrait: &crate::cosmetics_import::portrait_on,
                     approved: &crate::skin_seed::saved_list(&mods).skins,
+                    blocked: BLOCKED,
                 };
                 let mut disc = iso.as_deref().and_then(|p| melee_engine::gcm::Gcm::open(p).ok());
                 old.convert(
@@ -371,6 +373,7 @@ mod tests {
     struct Setup {
         dir: PathBuf,
         approved: Vec<ApprovedEntry>,
+        blocked: Vec<(&'static str, &'static str)>,
         disc: bool,
         /// How often `go` says yes.
         go: std::cell::Cell<i32>,
@@ -380,7 +383,7 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("old_skins_{tag}_{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("mods")).unwrap();
-            let t = Setup { dir, approved: Vec::new(), disc: true, go: i32::MAX.into() };
+            let t = Setup { dir, approved: Vec::new(), blocked: Vec::new(), disc: true, go: i32::MAX.into() };
             skins.iter().for_each(|&(slot, name, tex)| t.put(&format!("skins/{slot}/{name}.dat"), &dat(slot, tex)));
             t
         }
@@ -398,7 +401,7 @@ mod tests {
         fn run(&self, chosen: &[(&str, &str)], made: &mut dyn FnMut(SkinMod)) -> Record {
             let (root, mods) = (self.root(), self.mods());
             let chosen = chosen.iter().map(|c| (c.0.to_string(), c.1.to_string())).collect();
-            let old = Old { root: &root, mods: &mods, chosen: &chosen, portrait: &|s| s != "plfxla", approved: &self.approved };
+            let old = Old { root: &root, mods: &mods, chosen: &chosen, portrait: &|s| s != "plfxla", approved: &self.approved, blocked: &self.blocked };
             // the disc's own costumes are tex 200
             let mut go = || self.go.replace(self.go.get() - 1) > 0;
             old.convert(&mut go, &mut |f| self.disc.then(|| dat(&f[..6].to_ascii_lowercase(), 200)), made).unwrap()
@@ -413,9 +416,10 @@ mod tests {
         fn pairs(&self) -> BTreeSet<([u8; 32], Option<[u8; 32]>)> {
             installed_sources(&self.mods()).iter().map(|s| (s.sha256, s.partner.map(|p| p.sha256))).collect()
         }
-        /// Every file under Cosmetics/ and the hash of its bytes.
-        fn snapshot(&self) -> Vec<netid::FileId> {
-            netid::hash_mod("", &self.root(), &mut netid::Cache::in_memory(), netid::Mode::Force).unwrap().files
+        /// Every file under Cosmetics/ with the hash of its bytes, and the time of every skin.
+        fn snapshot(&self) -> (Vec<netid::FileId>, Vec<std::time::SystemTime>) {
+            let times = cosmetics::list(&self.root()).iter().map(|s| s.path.metadata().unwrap().modified().unwrap()).collect();
+            (netid::hash_mod("", &self.root(), &mut netid::Cache::in_memory(), netid::Mode::Force).unwrap().files, times)
         }
     }
     impl Drop for Setup {
@@ -425,6 +429,12 @@ mod tests {
     }
     fn sha(slot: &str, tex: u8) -> [u8; 32] {
         sha256(&dat(slot, tex))
+    }
+
+    /// The select's questions do not wait: another test may be adding an item just then.
+    #[track_caller]
+    fn soon(f: impl Fn() -> bool) {
+        assert!((0..1000).any(|_| f() || { std::thread::sleep(Duration::from_millis(10)); false }));
     }
 
     #[test]
@@ -518,19 +528,21 @@ mod tests {
 
     #[test]
     fn a_bad_file_says_why() {
-        let t = Setup::new("bad", &[("plfxnr", "Good", 1)]);
+        let mut t = Setup::new("bad", &[("plfxnr", "Good", 1), ("plfxnr", "Crash", 2)]);
         t.put("skins/plfxnr/Text.dat", b"not a costume");
         let b = dat("plfxnr", 3);
         t.put("skins/plfxnr/Cut.dat", &b[..b.len() - 8]);
+        t.blocked = vec![(Box::leak(hex32(&sha("plfxnr", 2)).into_boxed_str()), "why")];
         let r = t.convert(&[]);
         let ok = |name: &str| r.items.iter().find(|i| i.file.contains(name)).unwrap().made.clone();
         assert!(ok("Good").is_ok());
-        for name in ["Text", "Cut"] {
+        for name in ["Crash", "Text", "Cut"] {
             assert!(ok(name).is_err_and(|why| !why.is_empty()), "{name}");
         }
+        t.blocked.clear();
         assert_eq!(t.convert(&[]), r, "the same bytes are not tried again");
         t.put("skins/plfxnr/Text.dat", &b);
-        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (4, 2));
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (5, 2));
     }
 
     #[test]
@@ -627,20 +639,16 @@ mod tests {
         }
         reg.finalize(&|_| 5, &|_| None);
         skins_host::install_for_test(Some(reg));
-        let all = (picks(ROY), picks(ZELDA));
+        let is = |ck, want: &[(u8, u8)]| soon(|| picks(ck) == want);
+        is(ROY, &[(1, 6), (2, 8)]);
+        is(ZELDA, &[(0, 5)]);
         drop_pick(ROY, 6);
-        let now = picks(ROY);
+        is(ROY, &[(2, 8)]);
         // saved on its own thread
-        let until = std::time::Instant::now() + Duration::from_secs(10);
-        while Record::load(&t.mods()).unwrap().items.iter().filter(|i| i.pick).count() != 2 && std::time::Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        soon(|| Record::load(&t.mods()).unwrap().items.iter().filter(|i| i.pick).count() == 2);
         MEM.with(|m| m.1 = Record::load(&t.mods()).unwrap());
-        let reloaded = picks(ROY);
+        is(ROY, &[(2, 8)]);
+        soon(|| broken(ROY).iter().any(|b| b.0 == "Bad" && !b.1.is_empty()));
         skins_host::install_for_test(None);
-        assert_eq!(all, (vec![(1, 6), (2, 8)], vec![(0, 5)]));
-        assert_eq!((now, reloaded), (vec![(2, 8)], vec![(2, 8)]));
-        let bad = broken(ROY);
-        assert!(bad.len() == 1 && bad[0].0 == "Bad" && !bad[0].1.is_empty(), "{bad:?}");
     }
 }

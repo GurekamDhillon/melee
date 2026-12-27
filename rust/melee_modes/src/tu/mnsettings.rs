@@ -6,6 +6,7 @@ use super::gm_1A36::{gm_GetButtonsTriggered, PAD_BUTTON_A};
 use super::menu_rows::nucleus_enabled;
 use super::mnmain::{mn_803EB6B0, mn_804A04F0, mn_804D6BC8};
 use super::mnrows::{self, Head, Key, Line, Screen, Then};
+use super::slippi_online::{GATE, GATE_OFF};
 use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering::Relaxed};
 use std::string::String;
 use std::sync::{Arc, OnceLock};
@@ -89,9 +90,11 @@ unsafe fn press(key: Key, line: &Line) -> Then {
 /// The frames F1 still waits for a menu that takes input.
 static REQUEST: AtomicU8 = AtomicU8::new(0);
 
-/// A menu made of plates is on screen, or this page. `cur_menu` outlives the menus: ask for their scene first.
+/// A menu made of plates is on screen, or this page; not the ladder's sign-in over the Online menu. `cur_menu` outlives
+/// the menus: ask for their scene first.
 pub fn takes_f1() -> bool {
-    nucleus_enabled() && (up() || unsafe { mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some() })
+    let plates = || unsafe { mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some() } && GATE.with(|g| g.phase == GATE_OFF);
+    nucleus_enabled() && (up() || plates())
 }
 
 /// F1, or the pad combo: open from there, or go back.

@@ -164,6 +164,8 @@ pub struct Overlay {
     /// A page of the game's menu shows its rows ([`Overlay::show`]). It is `open` as well while a view or a press-to-bind
     /// started there runs, with the pad that started it as its owner.
     menu: bool,
+    /// The row used last on such a page: a notice stands there.
+    used: String,
     /// The device row was built while the device prefetch was running (filled at the first open).
     devices_pending: bool,
     pub pages: Vec<Page>,
@@ -805,6 +807,7 @@ impl Overlay {
             open: false,
             opens: Opens::default(),
             menu: false,
+            used: String::new(),
             pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: crate::controls_page::PAGE, rows: controls }, Page { name: "CHAT", rows: chat }],
             page: 0,
             row: 0,
@@ -947,17 +950,19 @@ impl Overlay {
         if self.controls.view.is_some() && page == crate::controls_page::PAGE {
             return Vec::new();
         }
-        let said = crate::controls_page::remap_prompt(&self.controls, self.listening()).or_else(|| self.notice.as_ref().map(|n| n.0.clone()));
+        let remap = crate::controls_page::remap_prompt(&self.controls, self.listening());
+        let notice = |r: &Row| self.notice.as_ref().filter(|_| r.key == self.used).map(|n| &*n.0);
         let rows = self.pages.iter().filter(|p| p.name == page).flat_map(|p| &p.rows);
-        rows.filter(|r| !matches!(r.kind, Kind::Header)).map(|r| self.line(r, said.as_deref())).collect()
+        rows.filter(|r| !matches!(r.kind, Kind::Header)).map(|r| self.line(r, remap.as_deref().or(notice(r)))).collect()
     }
 
-    /// `said`: the notice of the moment, in place of every row's help.
+    /// `said`: what stands in place of its help.
     fn line(&self, r: &Row, said: Option<&str>) -> Line {
         let text = |s: &str, max| if s.is_empty() { String::new() } else { fit(s, max) };
         let (value, now) = match r.key.as_str() {
-            k if self.listening() == Some(k) => (self.prompt().into(), String::new()),
+            k if self.listening() == Some(k) => (self.prompt().into(), format!("{} now. Wait to cancel.", self.prompt())),
             VOICE_METER => signal().1,
+            LADDER_STATUS => (r.note.clone(), String::new()),
             _ => (r.shown(), r.note.clone()),
         };
         // 90: the owner's sentence about replays, the one text longer than two lines
@@ -1100,6 +1105,7 @@ impl Overlay {
 
     /// Step a row as the pad's left / right would (`d` -1 / +1), recording the change.
     pub fn step_row(&mut self, key: &str, d: i32) -> bool {
+        self.used = key.into();
         let found = self.select_row(key);
         if found {
             self.change(d);
@@ -1111,6 +1117,7 @@ impl Overlay {
     /// until that ends.
     pub fn press_row(&mut self, key: &str, port: usize) {
         use crate::controls_page::{BIND, CALIB, LIVE, REMAP};
+        self.used = key.into();
         if self.select_row(key) {
             if key.starts_with(BIND) || [LIVE, CALIB, REMAP].contains(&key) {
                 (self.open, self.owner) = (true, Some(port));
@@ -1200,6 +1207,7 @@ impl Overlay {
 
     /// `d` rows down, round the ends: on a page of the launcher's window, else on the small list.
     fn walk(&mut self, d: i32) {
+        self.notice = None; // it was about the row the cursor leaves
         if self.window_mode {
             self.row = (self.row as i32 + d).rem_euclid(self.rows().len().max(1) as i32) as usize;
             return self.skip_headers(d);
@@ -1510,10 +1518,11 @@ impl Overlay {
                 let ink = crate::controls_view::Ink { text: 0xFFFFFFFF, muted: 0xCABC9FFF, accent: 0xFFC828FF, div: 0x202438FF, font: cmd::TEXT_SIS };
                 crate::controls_view::draw(&self.controls, b, a, &p, ink, 145.0, 108.0, 350.0, 272.0);
                 let said = self.notice.as_ref().map_or_else(|| crate::controls_view::hint(&self.controls), |n| n.0.clone());
-                let said = said.replacen(". ", ".\n", 1); // on two lines, as the page has its own (menu_parts.rs `wrap`)
+                // on two lines, as the page has its own (menu_parts.rs `wrap`), and inside its bar at 73:60 too
+                let said = said.replacen(". ", ".\n", 1);
                 for (i, l) in said.lines().enumerate() {
                     let y = 410.0 - 10.65 * said.lines().count() as f32 + 21.3 * i as f32;
-                    b.text(&p, a, 144.0, y, ROLE_VALUE | cmd::TEXT_SIS | 19 << 16, 0xAAAAAAFF, cmd::ALIGN_LEFT, 0.0, l);
+                    b.text(&p, a, 157.0, y, ROLE_VALUE | cmd::TEXT_SIS | 19 << 16, 0xAAAAAAFF, cmd::ALIGN_LEFT, 0.0, l);
                 }
             }
             if !self.voice_notice.is_empty() {
@@ -2059,6 +2068,16 @@ mod tests {
         assert_eq!(o.rows()[o.row].key, "music", "down, then up with no rest between: as far back");
     }
 
+    /// The ladder's status is a value, so A on it is refused. The bar has the whole of it, in words.
+    #[test]
+    fn the_ladders_status_is_a_value() {
+        let mut o = Overlay::new(40);
+        o.set_note(LADDER_STATUS, "Zest ZEST#2 1-0  N01".into());
+        o.set_help(LADDER_STATUS, "Zest ZEST#2 1-0  No connection");
+        let l = o.lines("LADDER").remove(1);
+        assert_eq!((&*l.value, &*l.help), ("Zest ZEST 2 1...", "Zest ZEST 2 1-0 No connection"));
+    }
+
     /// The ladder's strip and voice chat's notice, while the list is closed.
     #[test]
     fn the_strip_and_the_notice_stay() {
@@ -2275,7 +2294,7 @@ mod tests {
         use crate::controls_page::{self as cp, CALIB, LISTEN_TICKS, LIVE, REMAP};
         use melee_platform::aurora::{NativeButton as N, RawGamepad};
         use melee_platform::pad_read::{GamepadSource, InputMode};
-        use melee_platform::profiles::Family;
+        use melee_platform::{controls::Device, profiles::Family};
         let dir = std::env::temp_dir().join(format!("page_bind_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut pads = melee_platform::PadSystem::build(InputMode::Devices, None, GamepadSource::Fixed(Default::default()), None);
@@ -2301,8 +2320,11 @@ mod tests {
         };
         let bind = &*format!("{}0", cp::BIND);
         let wait = LISTEN_TICKS as usize;
-        // the row, the button held soon after, the tick the page goes, and the ticks it all takes
+        // the row, the button held soon after, the tick the page goes, and the ticks it all takes. The first with a device
+        // that is not there: no port to check, and the pad that opened the view ends it
+        o.controls.device = Some(Device::GameCube);
         for (row, button, leave, ticks) in [
+            (LIVE, Some(N::East), 0, 6),
             (bind, Some(N::West), 0, 6),
             (bind, None, 0, wait + 2),
             (LIVE, Some(N::East), 0, 6),
@@ -2326,10 +2348,14 @@ mod tests {
                 assert_eq!(o.lines(cp::PAGE).is_empty(), o.controls.view.is_some());
             }
             assert!(!o.open && o.owner.is_none() && o.listening().is_none() && !o.controls.busy() && o.controls.mask_port.is_none(), "{row}");
+            if let Some((said, _)) = o.notice.clone() {
+                assert!(o.lines(cp::PAGE).iter().all(|l| (l.help == said) == (l.key == row)), "{row}: {said}");
+            }
             tick(&mut o, None, 0, None);
             let [live, game] = tick(&mut o, Some(N::North), 30000, None);
             assert!(live.0 != 0 && game == live, "{row}: held back {game:?}");
             tick(&mut o, None, 0, None);
+            (o.controls.device, o.controls.dirty) = (Some(Device::Pad(Family::XInput)), true);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

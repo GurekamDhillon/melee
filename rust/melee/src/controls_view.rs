@@ -265,7 +265,9 @@ pub fn tick(o: &mut crate::settings_overlay::Overlay, pads: &mut PadSystem, live
                 // B held on the checked port (the one that opened it), not any port's
                 let held = snap.port.is_some_and(|i| live[i].err == PAD_ERR_NONE && live[i].button & PAD_BUTTON_B != 0);
                 v.hold_b = if held { v.hold_b + 1 } else { 0 };
-                if kb & PAD_BUTTON_B != 0 || v.hold_b >= 60 {
+                // nothing to check: the pad that opened it leaves at once
+                let nothing = snap.port.is_none() && (leave || nav & PAD_BUTTON_B != 0);
+                if nothing || kb & PAD_BUTTON_B != 0 || v.hold_b >= 60 {
                     o.controls.view = None;
                 }
                 return;
@@ -410,7 +412,7 @@ pub fn next_threshold(cur: i32, d: i32) -> i32 {
 /// The view's line under the panel's rule (in place of a row's help).
 pub fn hint(st: &State) -> String {
     match st.view.as_ref() {
-        Some(View::Live(_)) if st.device == Some(Device::GameCube) => "Hold B or press Esc to go back".into(),
+        Some(View::Live(_)) if st.device == Some(Device::GameCube) => "Hold B to go back. Or press Esc.".into(),
         Some(View::Live(_)) => "Up, down: pick. Left, right: change. B: back.".into(),
         Some(View::Calib(c)) => match c.step {
             Step::Rest => "A: start. B: back.".into(),

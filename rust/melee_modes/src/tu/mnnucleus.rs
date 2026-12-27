@@ -4,28 +4,24 @@
 //! entry delay and then builds the page, a model that enters, idles and leaves when `cur_menu` changes. The menu's own
 //! panel (title tab, outline, description bar) stays in the scene; while the page is up it plays Event Match's windows
 //! with our title and without Event Match's table (see [`panel_before`] and [`panel_after`]).
-//! On screen: Event Match's list model for its scroll arrows, one tree of our own joints (`Plates`) for the table, the
-//! row highlight and the card, and SIS texts in the disc's font. The table and the highlight are our own quads drawn
-//! with the disc's materials.
+//! On screen: the table (menu_list.rs), the card, which hangs in the table's tree, and SIS texts in the disc's font.
 //! Y opens the Sort and filter page (mnnucleus_options.rs), Z the search keyboard (mnnucleus_search.rs). The list's
 //! objects go, its [`Page`] stays in `AWAY` and the host stays open until [`reopen`].
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
-use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, load, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, WHITE, Z};
+use super::menu_list::{List, ListRow};
+use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
 use super::menu_rows::NUCLEUS_SEL;
-use super::mnevent::ext::{
-    lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_SetupGXLink, HSD_GObjFree,
-    HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint,
-};
-use super::mnmain::{mn_804A04F0, mn_804D6BB8, mn_804D6BC8, MenMainPanel_Top};
+use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, HSD_GObjFree, HSD_JObjLoadJoint};
+use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainPanel_Top};
+use super::mnnamenew::ext::HSD_JObjAddChild;
 use super::mnrows::{self, MENU_KIND_ROWS};
-use super::nucleus_card::{card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
-use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, LINES, PIC_H, PIC_W, TABS};
-use core::ptr::{addr_of, addr_of_mut, null, null_mut};
+use super::nucleus_card::{card_image, card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
+use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, PIC_H, PIC_W, TABS};
+use core::ptr::{addr_of, addr_of_mut, null_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
-use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_types::*;
 use std::vec::Vec;
@@ -44,20 +40,7 @@ static mut IDLE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_fra
 
 // ---- layout, in menu units (y up; SIS texts take -y). All of it is on Event Match's z 17 plane.
 /// The table: Event Match's height, narrower.
-const TABLE: [f32; 4] = [-12.45, -5.89, 4.0, 6.12];
-/// The width of its frame, and of the texture's.
-const EDGE: f32 = 0.43;
-const ROW_Y: f32 = 5.35;
-const ROW_STEP: f32 = 1.32;
-const ROW_FONT: f32 = 0.035;
-const ROW_X: f32 = TABLE[0] + 0.8;
-/// Its right end: a title's box, and where the tags stand.
-const ROW_END: f32 = TABLE[2] - EDGE - 0.35;
-const ROW_MAX: usize = 24;
-/// "Installed", "Next launch"...
-const TAG_FONT: f32 = 0.026;
-const TAG_GAP: f32 = 0.6;
-const ARROWS_X: f32 = 4.55;
+pub(super) const TABLE: [f32; 4] = [-12.45, -5.89, 4.0, 6.12];
 const CARD_X: f32 = 8.75;
 const CARD_Y: f32 = 0.1;
 /// In front of the panel's glass, or the card's far edge dips behind it.
@@ -94,13 +77,12 @@ const PAD_TRIGGER_Z: u64 = 0x10;
 /// has really destroyed the object (a GObj freed from its own proc goes a little later).
 static mut GOBJS: [*mut HSD_GObj; 3] = [null_mut(); 3];
 const THINK: usize = 0;
+/// The table's two (see `List::build`).
 const MODEL: usize = 1;
 const PLATES: usize = 2;
 
 #[derive(Default)]
 struct Texts {
-    rows: *mut HSD_Text,
-    tags: *mut HSD_Text,
     tabs: *mut HSD_Text,
     count: *mut HSD_Text,
     filters: *mut HSD_Text,
@@ -110,9 +92,6 @@ struct Texts {
 /// What the texts read now, so only a change is written.
 #[derive(Default)]
 struct Shown {
-    rows: [String; LINES],
-    dim: [bool; LINES],
-    tags: [String; LINES],
     tab: Option<Tab>,
     count: String,
     filters: [String; 3],
@@ -123,7 +102,8 @@ struct View {
     host: Option<&'static Host>,
     /// The entry delay left.
     delay: u8,
-    built: bool,
+    /// None: the page is not built yet.
+    list: Option<List>,
     texts: Texts,
     bar: Bar,
     shown: Shown,
@@ -151,8 +131,6 @@ static mut LAST: Option<PageQuery> = None;
 static mut AWAY: Option<Page> = None;
 
 // ---- open, leave
-
-static mut CON_EV: StaticModelDesc = StaticModelDesc { joint: null_mut(), animjoint: null_mut(), matanim_joint: null_mut(), shapeanim_joint: null_mut() };
 
 /// The main menu's NUCLEUS row was picked. The caller frees its own think object, as for any page.
 pub unsafe fn open() -> bool {
@@ -188,25 +166,11 @@ unsafe fn start(page: Page, delay: u8) {
     mn_804A04F0.cur_menu = MENU_KIND_NUCLEUS as _;
     mn_804A04F0.hovered_selection = 0;
     mn_804A04F0.entering_menu = 1;
-    lbArchive_LoadSections(
-        mn_804D6BB8,
-        addr_of_mut!(CON_EV.joint).cast(),
-        &[
-            c"MenMainConEv_Top_joint".as_ptr().cast(),
-            addr_of_mut!(CON_EV.animjoint).cast_const().cast(),
-            c"MenMainConEv_Top_animjoint".as_ptr().cast(),
-            addr_of_mut!(CON_EV.matanim_joint).cast_const().cast(),
-            c"MenMainConEv_Top_matanim_joint".as_ptr().cast(),
-            addr_of_mut!(CON_EV.shapeanim_joint).cast_const().cast(),
-            c"MenMainConEv_Top_shapeanim_joint".as_ptr().cast(),
-            null(),
-        ],
-    );
     let mut v = View {
         page,
         host: host(),
         delay,
-        built: false,
+        list: None,
         texts: Texts::default(),
         bar: Bar::new(),
         shown: Shown::default(),
@@ -240,7 +204,8 @@ unsafe fn leave(away: bool) {
         (h.close)();
     }
     let t = core::mem::take(&mut v.texts);
-    v.left = Some(Left { texts: texts_free(&[t.rows, t.tags, t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]), frames: 0 });
+    let rest = texts_free(&[t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]);
+    v.left = Some(Left { texts: v.list.as_mut().map_or(0, |l| l.free()) + rest, frames: 0 });
 }
 
 /// The page or one of its own pages has the menu, and Z.
@@ -296,7 +261,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         mn_804D6BC8.cooldown -= 1;
         mn_804D6BC8.x2 = 0;
         mn_804D6BC8.x4 = 0;
-        if v.built {
+        if v.list.is_some() {
             v.draw();
         }
         return;
@@ -316,7 +281,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         v.delay -= 1;
         return;
     }
-    if !v.built {
+    if v.list.is_none() {
         v.build();
     }
     if pad != 0 {
@@ -410,19 +375,11 @@ impl View {
     }
 
     unsafe fn build(&mut self) {
-        self.built = true;
-        self.build_plates();
-        build_arrows();
+        self.list = Some(List::build(addr_of_mut!(GOBJS[MODEL]), TABLE));
+        proc_new(GOBJS[MODEL], model_enter);
+        HSD_JObjAddChild((*GOBJS[PLATES]).hsd_obj.cast(), HSD_JObjLoadJoint(card()));
+        self.neutral = card_image(part(PICTURE));
         let t = &mut self.texts;
-        t.rows = text(ROW_X, -ROW_Y - 16.0 * ROW_FONT, ROW_FONT, WHITE);
-        (*t.rows).default_fitting = 1;
-        (*t.rows).box_size_x = (ROW_END - ROW_X) / ROW_FONT;
-        t.tags = text(ROW_END, -ROW_Y - 16.0 * TAG_FONT, TAG_FONT, CREAM);
-        (*t.tags).default_alignment = 2;
-        for i in 0..LINES {
-            HSD_SisLib_803A6B98(t.rows, 0.0, i as f32 * ROW_STEP / ROW_FONT, Some(""));
-            HSD_SisLib_803A6B98(t.tags, 0.0, i as f32 * ROW_STEP / TAG_FONT, Some(""));
-        }
         let y = -TABS_Y - 16.0 * TABS_FONT;
         t.tabs = text(TABS_X, y, TABS_FONT, DIM);
         for (x, (_, name)) in tab_places().into_iter().zip(TABS) {
@@ -448,12 +405,6 @@ impl View {
         if core::mem::take(&mut self.dirty) {
             self.draw_texts();
         }
-        // the highlight, and an arrow for each way the list goes on
-        show(part(HILITE), self.page.selected().is_some());
-        super::hsd::HSD_JObjSetTranslateY(part(HILITE), ROW_Y - self.page.cursor() as f32 * ROW_STEP);
-        let (above, below) = self.page.more();
-        show(child(GOBJS[MODEL], 3), above);
-        show(child(GOBJS[MODEL], 2), below);
         self.turn *= 0.8;
         super::hsd::HSD_JObjSetRotationY(part(CARD), CARD_TILT + self.turn);
         super::hsd::HSD_JObjSetTranslateX(part(CARD), CARD_X + self.turn.sin() * CARD_ASIDE); // semantics: allow(menu drawing)
@@ -462,20 +413,13 @@ impl View {
     }
 
     unsafe fn draw_texts(&mut self) {
-        let (t, s) = (&self.texts, &mut self.shown);
-        for i in 0..LINES {
-            let r = self.page.line(i);
-            let status = r.and_then(|r| self.page.status_of(r));
-            let tag = status.map_or(String::new(), |s| s.tag());
-            put(t.rows, i, &mut s.rows[i], &r.map_or(String::new(), |r| row_title(&r.title, &tag)));
-            put(t.tags, i, &mut s.tags[i], &tag);
+        let row = |i| self.page.line(i).map(|r| {
+            let status = self.page.status_of(r);
             // dimmed: it can't be installed
-            let dim = status.is_none() && r.is_some_and(|r| !r.why.is_empty());
-            if dim != s.dim[i] {
-                s.dim[i] = dim;
-                HSD_SisLib_803A74F0(t.rows, i as i32, if dim { &DIM } else { &WHITE });
-            }
-        }
+            ListRow { title: r.title.clone(), tag: status.map_or(String::new(), |s| s.tag()), dim: status.is_none() && !r.why.is_empty() }
+        });
+        self.list.as_mut().unwrap().draw(&row, &self.page.at, self.page.count());
+        let (t, s) = (&self.texts, &mut self.shown);
         if s.tab != Some(self.page.query.tab) {
             s.tab = Some(self.page.query.tab);
             for (i, (tab, _)) in TABS.iter().enumerate() {
@@ -492,15 +436,6 @@ impl View {
     }
 }
 
-/// A row's title, cut to end clear of its tag.
-fn row_title(title: &str, tag: &str) -> String {
-    if tag.is_empty() {
-        return fit(title, ROW_MAX);
-    }
-    let room = (ROW_END - ROW_X - TAG_GAP - width(tag) * TAG_FONT) / ROW_FONT;
-    (1..=ROW_MAX).rev().map(|n| fit(title, n)).find(|t| width(t) <= room).unwrap_or_default()
-}
-
 /// The description line, but blank while an answer may still be on its way: saved mods take a few frames.
 fn waiting_line(page: &Page, waited: u32) -> String {
     if page.loading() && waited < WAIT_FRAMES { String::new() } else { page.status() }
@@ -511,19 +446,6 @@ unsafe fn child(g: *mut HSD_GObj, n: i32) -> *mut HSD_JObj {
     joint_no((*g).hsd_obj.cast(), n)
 }
 // ---- the models
-
-/// Event Match's list model, only for its scroll arrows: its character icon, score and row marks are hidden.
-unsafe fn build_arrows() {
-    let g = gobj_new(addr_of_mut!(GOBJS[MODEL]), 6, 7);
-    let tree = load(addr_of!(CON_EV));
-    HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
-    GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
-    for n in [4, 6, 10, 12] {
-        show(joint_no(tree, n), false);
-    }
-    super::hsd::HSD_JObjSetTranslateX(joint_no(tree, 1), ARROWS_X);
-    proc_new(g, model_enter);
-}
 
 /// Whether the menu has moved on; the model then starts its exit.
 unsafe fn model_leaves(g: *mut HSD_GObj) -> bool {
@@ -554,86 +476,17 @@ unsafe extern "C" fn model_leave(g: *mut HSD_GObj) {
     }
 }
 
-/// Our own joints, by their number in the tree.
-const HILITE: i32 = 2;
+/// The card's joints, by their number in the table's tree.
 const CARD: i32 = 3;
 const PICTURE: i32 = 4;
 unsafe fn part(n: i32) -> *mut HSD_JObj {
     child(GOBJS[PLATES], n)
 }
 
-/// The tree's descriptors: made once and kept, with the disc's two materials set again on each visit.
-struct Plates {
-    root: *mut HSD_Joint,
-    /// The joints that wear the disc's materials, and their meshes.
-    table: (*mut HSD_Joint, *mut HSD_DObjDesc),
-    hilite: (*mut HSD_Joint, *mut HSD_DObjDesc),
-}
-static mut PLATES_DESC: Option<Plates> = None;
-
-fn keep<T>(v: T) -> *mut T {
-    Box::leak(Box::new(v))
-}
-
-fn joint(flags: u32, x: f32, y: f32, z: f32) -> HSD_Joint {
-    let mut j = HSD_Joint::zeroed();
-    j.flags = flags;
-    j.scale = Vec3 { x: 1.0, y: 1.0, z: 1.0 };
-    j.position = Vec3 { x, y, z };
-    j
-}
-
-/// A mesh of quads. `attrs`: what each vertex holds after its position, as GX attribute, count and type.
-fn quads(attr: (u32, u32, u32), list: Vec<u8>) -> *mut HSD_DObjDesc {
-    let vtx = |attr: u32, cnt: u32, ty: u32| {
-        let mut v = HSD_VtxDescList::zeroed();
-        (v.attr, v.attr_type, v.comp_cnt, v.comp_type) = (attr as _, 1, cnt as _, ty as _);
-        v
-    };
-    let verts = keep([vtx(9, 1, 4), vtx(attr.0, attr.1, attr.2), vtx(0xff, 0, 0)]);
-    let mut list = list;
-    list.resize(list.len().next_multiple_of(32), 0);
-    let mut p = HSD_PObjDesc::zeroed();
-    p.verts = verts.cast();
-    p.n_display = (list.len() / 32) as u16;
-    p.display = Box::leak(list.into_boxed_slice()).as_mut_ptr();
-    let mut d = HSD_DObjDesc::zeroed();
-    d.pobjdesc = keep(p);
-    keep(d)
-}
-
-/// The table: a left edge, the fill and a right edge out of the disc's table texture (its u 0..0.22 is the left edge,
-/// 0.77..1 the right one, the fill lies just inside it; v runs up the nine rows).
-fn table_list(at: [f32; 4]) -> Vec<u8> {
-    let [x0, y0, x1, y1] = at;
-    let mut dl = vec![0x80, 0, 12];
-    for (xa, xb, ua, ub) in [(x0, x0 + EDGE, 0.0, 0.22), (x0 + EDGE, x1 - EDGE, 0.765, 0.77), (x1 - EDGE, x1, 0.77, 1.0)] {
-        for (x, y, u, v) in [(xa, y0, ua, 1.0), (xb, y0, ub, 1.0), (xb, y1, ub, 0.0), (xa, y1, ua, 0.0f32)] {
-            for f in [x, y, 0.0, u, v] {
-                dl.extend_from_slice(&f32::to_be_bytes(f));
-            }
-        }
-    }
-    dl
-}
-
-/// The row highlight, in Event Match's colour.
-fn hilite_list(x0: f32, x1: f32) -> Vec<u8> {
-    let mut dl = vec![0x80, 0, 4];
-    for (x, y) in [(x0, -0.52), (x1, -0.52), (x1, 0.62), (x0, 0.62f32)] {
-        for f in [x, y, 0.0] {
-            dl.extend_from_slice(&f32::to_be_bytes(f));
-        }
-        dl.extend_from_slice(&[255, 178, 0, 117]);
-    }
-    dl
-}
-
-unsafe fn plates_desc() -> &'static mut Plates {
-    PLATES_DESC.get_or_insert_with(|| {
-        const XLU: u32 = JOBJ_XLU as u32 | 8;
-        let table = quads((13, 1, 4), table_list(TABLE));
-        let hilite = quads((11, 1, 5), hilite_list(TABLE[0] + EDGE - 0.1, TABLE[2] - EDGE + 0.1));
+/// The card with the picture on it, made once and kept.
+unsafe fn card() -> *mut HSD_Joint {
+    static mut MADE: Option<*mut HSD_Joint> = None;
+    *MADE.get_or_insert_with(|| {
         // the rim in the menu's light blue; the blank picture is dark
         let card = card_joint([0xcf3f, 0xcf3f]).unwrap_or(null_mut());
         let picture = card_joint_shape([0x8845, 0x8845], Shape::Portrait).unwrap_or(null_mut());
@@ -645,35 +498,8 @@ unsafe fn plates_desc() -> &'static mut Plates {
             (*card).flags |= JOBJ_ROOT_OPA as u32;
             (*card).child = picture;
         }
-        let mut h = joint(XLU, 0.0, ROW_Y, Z + 0.1);
-        h.next = card;
-        let mut t = joint(XLU, 0.0, 0.0, Z);
-        let h = keep(h);
-        t.next = h;
-        let t = keep(t);
-        let mut root = joint((JOBJ_ROOT_OPA | JOBJ_ROOT_XLU) as u32, 0.0, 0.0, 0.0);
-        root.child = t;
-        Plates { root: keep(root), table: (t, table), hilite: (h, hilite) }
+        card
     })
-}
-
-impl View {
-    unsafe fn build_plates(&mut self) {
-        let p = plates_desc();
-        // the disc's table and highlight materials (panel joint 88, list joint 11)
-        for (ours, from, mut n) in [(p.table, MenMainPanel_Top.joint, 88), (p.hilite, CON_EV.joint, 11)] {
-            let joint = desc_at(from, null_mut(), &mut n).map_or(null_mut(), |d| d.0);
-            let theirs = if joint.is_null() { null_mut() } else { (*joint).u.dobjdesc };
-            let mat = if theirs.is_null() { null_mut() } else { (*theirs).mobjdesc };
-            // without one (a modded menu) the part is not drawn; the last visit's material is gone with its scene
-            (*ours.1).mobjdesc = mat;
-            (*ours.0).u.dobjdesc = if mat.is_null() { null_mut() } else { ours.1 };
-        }
-        let g = gobj_new(addr_of_mut!(GOBJS[PLATES]), 6, 7);
-        HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, HSD_JObjLoadJoint(p.root).cast());
-        GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
-        self.neutral = super::nucleus_card::card_image(part(PICTURE));
-    }
 }
 
 // ---- the menu's panel, from mnmain's fn_80229BF4
@@ -876,17 +702,6 @@ mod tests {
         assert!(end + 0.5 < COUNT_X - width("99999") * TABS_FONT, "{end}");
     }
 
-    #[test]
-    fn titles_end_clear_of_their_tags() {
-        for tag in ["Next launch", "Turning off", "Not loaded", "100"] {
-            for title in [&"W".repeat(40), &"i".repeat(40), "Sunset Battlefield 3"] {
-                let t = row_title(title, tag);
-                assert!(t.len() > 6 && ROW_X + width(&t) * ROW_FONT + TAG_GAP <= ROW_END - width(tag) * TAG_FONT + 0.01, "{t} {tag}");
-            }
-        }
-        assert_eq!(row_title("Sunset Battlefield 3", ""), "Sunset Battlefield 3");
-    }
-
     /// Every sentence is whole: two lines, hardly squeezed.
     #[test]
     fn sentences_fit_the_bar() {
@@ -948,14 +763,5 @@ mod tests {
         assert!(title_texels(|_| Some(vec![0xff; TITLE_BYTES])).is_none());
         assert!(title_texels(|_| Some(vec![0; TITLE_BYTES])).is_none());
         assert!(title_texels(|_| None).is_none());
-    }
-
-    #[test]
-    fn meshes_fill_their_boxes() {
-        let floats = |dl: &[u8], at: usize| f32::from_be_bytes(dl[at..at + 4].try_into().unwrap());
-        let t = table_list(TABLE);
-        assert_eq!((t[0], t[2] as usize, t.len()), (0x80, 12, 3 + 12 * 20));
-        assert_eq!((floats(&t, 3), floats(&t, 3 + 9 * 20)), (TABLE[0], TABLE[2]));
-        assert_eq!(hilite_list(0.0, 1.0).len(), 3 + 4 * 16);
     }
 }

@@ -16,6 +16,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 ## How it fits together
 
 - `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
+- `melee_modes/src/tu/menu_list.rs`: the list's table: rows with a title and a tag, the highlight, the scroll arrows.
 - `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time. A `Screen` says what
   its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
 - `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.

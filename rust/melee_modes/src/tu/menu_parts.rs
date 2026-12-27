@@ -3,12 +3,12 @@
 #![allow(non_snake_case, clippy::missing_safety_doc)]
 
 use super::mnevent::ext::{
-    GObj_Create, GObj_InitUserData, HSD_GObjFree, HSD_GObjProc_RemoveProc, HSD_GObj_SetupProc, HSD_JObjAddAnimAll, HSD_JObjAnimAll, HSD_JObjClearFlagsAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll,
-    HSD_JObjSetFlagsAll,
+    GObj_Create, GObj_InitUserData, GObj_SetupGXLink, HSD_GObjFree, HSD_GObjObject_80390A70, HSD_GObjProc_RemoveProc, HSD_GObj_JObjCallback, HSD_GObj_SetupProc, HSD_JObjAddAnimAll, HSD_JObjAnimAll,
+    HSD_JObjClearFlagsAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll, HSD_JObjSetFlagsAll,
 };
 use super::mnmain::{line_sis, mn_804D6BB4};
 use core::ptr::null_mut;
-use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc};
+use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc, HSD_GObj_JObjKind};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0};
 use melee_runtime::tu::hsd_3A76::HSD_SisLib_8040CB00;
 use melee_runtime::tu::sislib::{HSD_SisLib_803A5ACC, HSD_SisLib_803A5CC4, HSD_SisLib_803A6368, HSD_SisLib_804D7978};
@@ -33,6 +33,14 @@ pub(super) unsafe fn gobj_new(slot: *mut *mut HSD_GObj, class: u16, p_link: u8) 
     let g = GObj_Create(class, p_link, 0x80);
     *slot = g;
     GObj_InitUserData(g, 0, Some(gobj_gone), slot.cast());
+    g
+}
+
+/// One of the menu's models.
+pub(super) unsafe fn model_new(slot: *mut *mut HSD_GObj, tree: *mut HSD_JObj) -> *mut HSD_GObj {
+    let g = gobj_new(slot, 6, 7);
+    HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
+    GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
     g
 }
 

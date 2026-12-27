@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # pipe_seed.sh: fill the pipeline warm list (melee_gx render.rs `warmlist`, gpucache/pipelines-<layout>-<size>.bin) with
-# every fighter an Envoy run can spawn (envoy_sim CPU_POOL), every VS stage and the Envoy effects, so a fresh install or a new build
+# every fighter an Envoy run can spawn (envoy_sim CPU_POOL), every VS stage, the Nucleus menu page and the Envoy effects, so a fresh install or a new build
 # compiles them all at start-up (off the frame path, before the camp) instead of on the frame a wave brings a new
 # fighter in (39-43 ms "GPU pipelines" frames before; notes/zero-hitch.md "Pipeline warm list").
 #   EXE=<melee.exe> [MODS=<envoy mods dir>] [CARD_MASTER=<test card>] [MELEE_GPUCACHE=<dir>] pipe_seed.sh [out dir]
+# STAGES=0 leaves the matches out. The Nucleus page and the Envoy run need CARD_MASTER (the files of a card with a save).
 # Hidden windows, MELEE_VOLUME=0, turbo, a hard timeout per run. The list is local GPU state, never committed.
 set -u
 : "${EXE:?}" "${GW_ISO_VANILLA:?}"
@@ -21,6 +22,7 @@ stages=("FINAL DESTINATION" "BATTLEFIELD" "YOSHI'S STORY" "FOUNTAIN OF DREAMS" "
 # envoy_sim CPU_POOL (the foes a wave can bring) and the two starters, as --match names, two per match
 pairs=("falcon dk" "fox gw" "kirby bowser" "link luigi" "mario marth" "mewtwo ness" "peach pikachu" "jigglypuff samus"
        "yoshi falco" "younglink drmario" "roy pichu" "zelda sheik")
+[ "${STAGES:-1}" = 0 ] && stages=()
 i=0
 while [ $i -lt ${#stages[@]} ]; do
   p=${pairs[$((i % ${#pairs[@]}))]}; st=${stages[$i]}; i=$((i + 1))
@@ -30,6 +32,18 @@ while [ $i -lt ${#stages[@]} ]; do
     timeout "${RUN_TIMEOUT:-300}" "$EXE" play --iso "$GW_ISO_VANILLA" --widescreen --windowed --window 1280x720 \
     --match "$1/cpu9,$2/cpu9,$st" --max-frames "${FRAMES:-1500}" >"$out/$i-$1-$2.log" 2>&1
 done
+if [ -n "${CARD_MASTER:-}" ]; then
+  # the Nucleus menu page, its Sort and filter page and its keyboard, with the made-up mods (no site, no network)
+  o="$out/nucleus"; rm -rf "$o"; mkdir -p "$o/nuc" "$o/card/USA/Card A"; cp "$CARD_MASTER/"* "$o/card/USA/Card A/"
+  echo "-- nucleus page"
+  env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_TITLE="pipe_seed: nucleus page" \
+    MELEE_NUCLEUS_PAGE=1 MELEE_NUCLEUS_PAGE_FAKE=1 MELEE_NUCLEUS_API=http://127.0.0.1:9 MELEE_NUCLEUS_DIR="$o/nuc" \
+    MELEE_CARD_PATH="$o/card" MELEE_PAD_SCRIPT="$here/nucleus/find_pad.txt" MELEE_PAD_CHANNELS=01 \
+    timeout "${RUN_TIMEOUT:-300}" "$EXE" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio --widescreen --windowed --window 1280x720 \
+    --max-frames 1900 >"$o/run.log" 2>&1
+  n=$(grep -acE "^nucleus (options|search): closed" "$o/run.log")
+  [ "$n" -ge 2 ] || echo "pipe_seed: the Nucleus page's walk did not reach both of its pages (see $o/run.log)"
+fi
 if [ -n "${MODS:-}" ] && [ -n "${CARD_MASTER:-}" ]; then
   # one Envoy run through the effects (drives, every item, tags, waves, stage shift, combo breaks). The shader effect
   # quads (melee_gx::vfx, envoy-vfx.md) are not in the warm list: their pipelines (one shader, three pipelines) are

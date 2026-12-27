@@ -6,7 +6,8 @@
 //! Most skins replace the background's joints too. For the stages in `ROWS` it is known which joints the match reads, so
 //! there the others are free.
 
-use crate::cosmetics::{class_like, classical_scale_free, Archive, Walk, JOBJ_CLASSICAL_SCALE, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
+use crate::cosmetics::{class_like, classical_scale_free, Archive, Walk, JOBJ_CLASSICAL_SCALE, JOBJ_PTCL, JOBJ_SPLINE, RENDER_FLAGS};
+use crate::nucleus::parts::MAX_MADE;
 use crate::skin_share::{Cache, Entry};
 use melee_data::modreg;
 use melee_engine::dat_custom::{ptcl_places, Bounds};
@@ -19,7 +20,7 @@ use std::path::Path;
 
 /// The rule's version. Raise it when the check, or `archive::check_loadable`, changes what passes: every file is then
 /// checked again.
-pub const STAGE_RULE: u32 = 4;
+pub const STAGE_RULE: u32 = 5;
 
 /// Why a file is refused, as the player reads it.
 type Why = &'static str;
@@ -40,6 +41,12 @@ fn need(same: bool, why: Why) -> Check {
 const MAX_FILE: usize = 64 << 20;
 /// The most list items read in one file, several times what the largest stage needs. A list can run in a circle.
 const MAX_STEPS: usize = 1 << 22;
+/// The most joints of a model: its cost grows with the square of a chain of them (20,000 ate 40 GB). Real ones need 209.
+pub(crate) const MAX_JOINTS: usize = 1 << 10;
+/// The most joints from the root down to one. Real ones need 16.
+const MAX_DEPTH: usize = 64;
+/// The most lights in a list. Real ones have 6.
+const MAX_LIGHTS: usize = 64;
 /// The animation sets of a model that are read. The stages' code asks for none past them: the disc's have up to 22.
 const MAX_SETS: usize = 64;
 const JOBJ_INSTANCE: u32 = 1 << 12;
@@ -98,6 +105,8 @@ struct File<'a> {
     /// The places that wait for another file's symbol. The game sets them to NULL.
     waiting: HashSet<u32>,
     steps: Cell<usize>,
+    /// Something was more than the game is given: a list in a circle, or one of the numbers above.
+    endless: Cell<bool>,
 }
 
 impl<'a> File<'a> {
@@ -111,7 +120,7 @@ impl<'a> File<'a> {
                 at = arc.word(at).map_err(|_| UNKNOWN)?;
             }
         }
-        Ok(File { arc, starts: arc.bounds(), waiting, steps: Cell::new(0) })
+        Ok(File { arc, starts: arc.bounds(), waiting, steps: Cell::new(0), endless: Cell::new(false) })
     }
 
     fn word(&self, at: u32) -> Result<u32, Why> {
@@ -132,11 +141,16 @@ impl<'a> File<'a> {
         n
     }
 
+    fn most(&self, n: usize, limit: usize) -> Check {
+        self.endless.set(self.endless.get() || n > limit);
+        need(n <= limit, UNKNOWN)
+    }
+
     /// The items of a list. Each has the place of the next one at `next`.
     fn list(&self, first: Option<u32>, next: u32) -> Result<Vec<u32>, Why> {
         let (mut items, mut at) = (Vec::new(), first);
         while let Some(item) = at {
-            need(self.steps.replace(self.steps.get() + 1) < MAX_STEPS, UNKNOWN)?;
+            self.most(self.steps.replace(self.steps.get() + 1), MAX_STEPS)?;
             items.push(item);
             at = self.ptr(item + next)?;
         }
@@ -165,27 +179,36 @@ struct Model<'a> {
     joints: Vec<Joint>,
     /// Per set: does it play over and over?
     loops: Vec<u8>,
+    /// How many joints, meshes, polygons and pictures the game makes of it.
+    made: usize,
 }
 
 impl<'a> Model<'a> {
     /// The records are found as `HSD_JObjAddAnimAll` does: child by child beside the joints. Nothing on the disc has
     /// constraints, instances or HSD class names here. They could run other code or crash, so a file that has one is refused.
     fn new(f: &'a File<'a>, root: Option<u32>, sets: Vec<[Option<u32>; 3]>, loops: Vec<u8>) -> Result<Model<'a>, Why> {
-        let (mut joints, mut drawn) = (Vec::new(), HashSet::new());
+        let (mut joints, mut depths, mut drawn, mut made) = (Vec::new(), Vec::<usize>::new(), HashSet::new(), 0);
         let mut todo: Vec<_> = root.map(|r| (r, None, sets)).into_iter().collect();
         while let Some((at, above, sets)) = todo.pop() {
             let flags = f.word(at + 4)?;
+            // what the game makes of it: a list counts each time that something names it
+            made += 1;
+            f.most(joints.len() + 1, MAX_JOINTS)?;
+            depths.push(above.map_or(1, |i: usize| depths[i] + 1));
+            f.most(depths[joints.len()], MAX_DEPTH)?;
             let named = f.arc.class_name(at).map_err(|_| UNKNOWN)?.is_some_and(class_like);
-            need(joints.len() < MAX_OBJS && !named && flags & JOBJ_INSTANCE == 0 && f.ptr(at + 0x3C)?.is_none(), UNKNOWN)?;
+            need(!named && flags & JOBJ_INSTANCE == 0 && f.ptr(at + 0x3C)?.is_none(), UNKNOWN)?;
             if flags & (JOBJ_PTCL | JOBJ_SPLINE) == 0 {
                 Walk::draw_objs(f.arc, f.ptr(at + 0x10)?, &mut drawn).map_err(|_| UNKNOWN)?;
                 // refuses a list that runs in a circle: the game would never finish loading it
-                for mesh in f.list(f.ptr(at + 0x10)?, 4)? {
-                    f.list(f.ptr(mesh + 0xC)?, 4)?;
+                let meshes = f.list(f.ptr(at + 0x10)?, 4)?;
+                for mesh in meshes {
+                    made += 1 + f.list(f.ptr(mesh + 0xC)?, 4)?.len();
                     if let Some(material) = f.ptr(mesh + 8)? {
-                        f.list(f.ptr(material + 8)?, 4)?;
+                        made += f.list(f.ptr(material + 8)?, 4)?.len();
                     }
                 }
+                f.most(made, MAX_MADE as usize)?;
             }
             let step = |k: u32| -> Result<Vec<[Option<u32>; 3]>, Why> {
                 let mut to = vec![[None; 3]; sets.len()];
@@ -203,19 +226,24 @@ impl<'a> Model<'a> {
             }
             joints.push(Joint { at, above, sets });
         }
-        let model = Model { f, joints, loops };
-        // the same for the keys
+        let model = Model { f, joints, loops, made };
+        // the same for the keys, and for the joints whose spline an animation follows: a tree of their own
         for s in 0..model.loops.len() {
+            let mut things = 0;
             for anim in model.hangs(0..model.joints.len(), s, 7)?.into_values() {
-                f.list(f.ptr(anim + 8)?, 0)?;
+                things += 1 + f.list(f.ptr(anim + 8)?, 0)?.len();
+                if let Some(joint) = f.ptr(anim + 0xC)? {
+                    things += Model::new(f, Some(joint), Vec::new(), Vec::new())?.made;
+                }
+                f.most(things, MAX_MADE as usize)?;
             }
         }
         Ok(model)
     }
 
-    /// An entry of `map_head` with `least` animation sets or more. The game takes a set by its number and does not check
-    /// it against the table, so a shorter table is refused.
-    fn entry(f: &'a File<'a>, at: u32, least: usize) -> Result<Model<'a>, Why> {
+    /// The animation sets of a model with three tables of them, `least` or more. The game takes a set by its number and does
+    /// not check it against the table, so a shorter table is refused.
+    fn sets(f: &File, at: u32, least: usize) -> Result<Vec<[Option<u32>; 3]>, Why> {
         let mut sets = vec![[None; 3]; MAX_SETS];
         for (t, k) in [4, 8, 0xC].into_iter().enumerate() {
             let Some(table) = f.ptr(at + k)? else { continue };
@@ -228,11 +256,27 @@ impl<'a> Model<'a> {
             }
         }
         sets.truncate(sets.iter().rposition(|s| *s != [None; 3]).map_or(0, |s| s + 1).max(least));
+        Ok(sets)
+    }
+
+    /// An entry of `map_head`.
+    fn entry(f: &'a File<'a>, at: u32, least: usize) -> Result<Model<'a>, Why> {
+        let sets = Model::sets(f, at, least)?;
         let mut loops = vec![0; sets.len()];
         if let Some(at) = f.ptr(at + 0x28)? {
             loops.copy_from_slice(f.arc.data.get(at as usize..at as usize + sets.len()).ok_or(UNKNOWN)?);
         }
         Model::new(f, f.ptr(at)?, sets, loops)
+    }
+
+    /// An item's, with its states: {the joints' animation, the meshes', parameters, script} each, at 0xC of the article. The
+    /// model is at 0x10.
+    fn item(f: &'a File<'a>, article: u32, states: u32) -> Result<Model<'a>, Why> {
+        let (at, model) = f.ptr(article + 0xC)?.zip(f.ptr(article + 0x10)?).ok_or(UNKNOWN)?;
+        let sets = (0..states).map(|k| Ok([f.ptr(at + 0x10 * k)?, f.ptr(at + 0x10 * k + 4)?, None]));
+        let sets = sets.collect::<Result<Vec<_>, Why>>()?;
+        let loops = vec![0; sets.len()];
+        Model::new(f, f.ptr(model)?, sets, loops)
     }
 
     /// Where set `s` hangs an animation on these joints, in the order `JObjForeachAnim` looks at them, and the animation.
@@ -491,15 +535,11 @@ impl<'a> Pair<'a> {
             let ((u, v), (d, e)) = (self.both(s + 0xC, t + 0xC)?, self.both(s + 0x10, t + 0x10)?);
             need(self.equal(p, q, 4, &[]) && self.equal(s, t, 0x18, &[0xC, 0x10]) && self.equal(d, e, 0x10, &[0]), DATA)?;
             need(b.len(v, false) >= a.len(u, false), DATA)?;
-            // a state: {the joints' animation, the meshes', parameters, script}
-            let (mut m, mut n) = (Vec::new(), Vec::new());
-            for k in (0..a.len(u, false) / 0x10).map(|k| 0x10 * k) {
+            let states = a.len(u, false) / 0x10;
+            for k in (0..states).map(|k| 0x10 * k) {
                 need(self.equal(u + k, v + k, 0xC, &[0, 4]) && self.follow(u + k + 0xC, v + k + 0xC, 4, &[], true), DATA)?;
-                m.push([a.ptr(u + k)?, a.ptr(u + k + 4)?, None]);
-                n.push([b.ptr(v + k)?, b.ptr(v + k + 4)?, None]);
             }
-            let loops = vec![0; m.len()];
-            let (m, n) = (Model::new(a, a.ptr(d)?, m, loops.clone())?, Model::new(b, b.ptr(e)?, n, loops)?);
+            let (m, n) = (Model::item(a, s, states)?, Model::item(b, t, states)?);
             self.whole(&m, &n).map_err(|_| DATA)?;
         }
         Ok(())
@@ -627,6 +667,7 @@ impl<'a> Pair<'a> {
 fn lights(f: &File, list: u32, known: &HashSet<Option<u32>>) -> Check {
     let mut all = Vec::new();
     while let Some(entry) = f.ptr(list + 4 * all.len() as u32)? {
+        f.most(all.len() + 1, MAX_LIGHTS)?;
         all.push((f.ptr(entry)?.ok_or(UNKNOWN)?, f.ptr(entry + 4)?));
     }
     let kind = |light: u32| f.word(light + 8).map(|flags| flags >> 16 & 3);
@@ -635,6 +676,7 @@ fn lights(f: &File, list: u32, known: &HashSet<Option<u32>>) -> Check {
     let animated = all.iter().all(|l| l.1.is_some() == anims.is_some()) || anims.is_none() && kind(first)? == 0;
     need(animated && (all.len() as u32) < f.len(list, false) / 4, UNKNOWN)?;
     for (light, anims) in all {
+        f.list(Some(light), 4)?; // not in a circle
         // nothing on the disc has a class name (0) or a next light (4) here. Kinds 2 and 3 have their distances at 0x18
         need(f.ptr(light)?.or(f.ptr(light + 4)?).is_none() && (kind(light)? < 2 || f.ptr(light + 0x18)?.is_some()), UNKNOWN)?;
         // where it is and where it shines to, without a class name or constraints
@@ -653,10 +695,41 @@ fn lights(f: &File, list: u32, known: &HashSet<Option<u32>>) -> Check {
     Ok(())
 }
 
+/// A stage's file, as the game takes it.
+pub(crate) fn parse(file: &[u8]) -> Option<Archive<'_>> {
+    Some(Archive { lax: true, ..Archive::parse(file).ok()? })
+}
+
+/// Whether the game would not finish loading the stage's models and lights, or stand still over them ([`File::endless`]).
+pub(crate) fn endless(arc: &Archive) -> bool {
+    let Ok(f) = File::new(arc) else { return false };
+    let root = |name: &str| arc.roots.iter().find(|r| r.0 == name).map(|r| r.1);
+    // what else is wrong with them is another question
+    let shine = |list: Option<u32>| drop(list.map(|l| lights(&f, l, &HashSet::new())));
+    shine(root("map_plit"));
+    let sets = root("quake_model_set").and_then(|at| Some((at, Model::sets(&f, at, 0).ok()?)));
+    let quake = sets.map(|(at, sets)| (f.ptr(at).ok().flatten(), vec![0; sets.len()], sets));
+    for (root, loops, sets) in quake.into_iter().chain(root(STAR).map(|at| (Some(at), Vec::new(), Vec::new()))) {
+        let _ = Model::new(&f, root, sets, loops);
+    }
+    for item in (0..).map_while(|i| f.ptr(root("itemdata")? + 4 * i).ok()?) {
+        if let Some((article, states)) = f.ptr(item + 4).ok().flatten().and_then(|a| Some((a, f.ptr(a + 0xC).ok()??))) {
+            let _ = Model::item(&f, article, f.len(states, false) / 0x10);
+        }
+    }
+    if let Some((at, n)) = root("map_head").and_then(|h| Some((arc.ptr(h + 8).ok()??, arc.word(h + 0xC).ok()?))) {
+        for at in (0..n).map(|k| at + 0x34 * k).take_while(|_| !f.endless.get()) {
+            let _ = Model::entry(&f, at, 0);
+            shine(arc.ptr(at + 0x18).ok().flatten());
+        }
+    }
+    f.endless.get()
+}
+
 /// What tells the stages apart (`map_head`): how many points, models, splines, lights and shadows, and which models have
 /// a joint. Then how many shadow materials, which a look can leave out. None: the game cannot load the file as a stage.
 pub(crate) fn outline(file: &[u8]) -> Option<(Vec<u32>, u32)> {
-    let arc = Archive { lax: true, ..Archive::parse(file).ok()? };
+    let arc = parse(file)?;
     let root = |name: &str| arc.roots.iter().find(|r| r.0 == name).map(|r| r.1);
     let head = root("coll_data").and(root("grGroundParam")).and(root("yakumono_param")).and(root("map_head"))?;
     let mut seen = (0..5).map(|k| arc.word(head + 8 * k + 4).ok()).collect::<Option<Vec<_>>>()?;
@@ -664,7 +737,8 @@ pub(crate) fn outline(file: &[u8]) -> Option<(Vec<u32>, u32)> {
     for k in 0..seen[1] {
         seen.push(arc.ptr(models + 0x34 * k).ok()?.is_some() as u32);
     }
-    Some((seen, arc.word(head + 0x2C).ok()?))
+    let materials = arc.word(head + 0x2C).ok()?;
+    (!endless(&arc)).then_some((seen, materials))
 }
 
 /// The same bytes, and every pointer leads to a block that is the same, wherever the blocks sit in their files.
@@ -869,7 +943,7 @@ pub(crate) mod tests {
             b[at..at + 4].copy_from_slice(&v.to_be_bytes());
         }
         /// The place leads to another block now, or nowhere.
-        fn lead(&mut self, block: &'static str, at: usize, to: &'static str) {
+        pub(crate) fn lead(&mut self, block: &'static str, at: usize, to: &'static str) {
             self.cut(block, at);
             self.ptrs.push((block, at, to));
         }
@@ -1295,6 +1369,56 @@ pub(crate) mod tests {
         assert_eq!(compare(None, &disc.dat(), &file.dat()), Err(DATA));
     }
 
+    /// Offline and at an install only this is refused: lists that run in a circle, and more than the game could finish in
+    /// time or on its stack.
+    #[test]
+    fn what_never_ends_is_refused_offline_too() {
+        let runs_on = |change: &dyn Fn(&mut Stage)| {
+            let mut s = Stage::new();
+            change(&mut s);
+            endless(&parse(&s.dat()).unwrap())
+        };
+        for (at, next) in [("mesh", 4), ("polygons", 4), ("picture", 4), ("glow", 0), ("m1", 0xC), ("lamp", 4)] {
+            assert!(runs_on(&|s| s.lead(at, next, at)), "{at}");
+        }
+        assert!(!runs_on(&|_| ()) && !runs_on(&|s| s.lead("m2", 0, "class")));
+        // `n` more behind the last one
+        let chain = |s: &mut Stage, last: &'static str, size: usize, next: usize, n: usize| -> Vec<&'static str> {
+            let names: Vec<&'static str> = (0..n).map(|i| &*Box::leak(format!("{last} {i}").into_boxed_str())).collect();
+            for (i, name) in names.iter().enumerate() {
+                s.add(name, size);
+                s.ptrs.push((if i == 0 { last } else { names[i - 1] }, next, name));
+            }
+            names
+        };
+        // model 1 has three joints, and one mesh with a picture and polygons on the first
+        for (last, size, next, most) in [("m2", 0x40, 0xC, MAX_JOINTS - 3), ("m2", 0x40, 8, MAX_DEPTH - 2), ("mesh", 0x10, 4, MAX_MADE as usize - 6), ("picture", 0x5C, 4, MAX_MADE as usize - 6)] {
+            assert!(!runs_on(&|s| drop(chain(s, last, size, next, most))) && runs_on(&|s| drop(chain(s, last, size, next, most + 1))), "{last}");
+            assert_eq!(answer(Some(&FREE), &Stage::new(), |s| drop(chain(s, last, size, next, most + 1))), Err(UNKNOWN), "{last}");
+        }
+        // a joint whose spline an animation follows, an item's joint, the earthquake's and a star
+        for (own, at, name) in [("move", 0xC, ""), ("lasts", 0xC, ""), ("item model", 0, ""), ("shake", 0, "quake_model_set"), ("shake", 8, STAR)] {
+            for circle in [false, true] {
+                assert_eq!(runs_on(&|s| {
+                    s.add("shake", 0x40);
+                    s.add("own", 0x40);
+                    s.lead(own, at, "own");
+                    if !name.is_empty() {
+                        s.names.push((name, "shake"));
+                    }
+                    if circle {
+                        s.lead("own", 8, "own");
+                    }
+                }), circle, "{own} {name}");
+            }
+        }
+        // a list that many joints name counts for each of them
+        assert!(runs_on(&|s| {
+            chain(s, "mesh", 0x10, 4, 400);
+            chain(s, "m2", 0x40, 8, 10).into_iter().for_each(|joint| s.lead(joint, 0x10, "mesh"));
+        }));
+    }
+
     #[test]
     fn unknown_content_fails() {
         assert_eq!(after(|s| s.names.push(("extra", "script"))), Err(UNKNOWN));
@@ -1429,6 +1553,7 @@ pub(crate) mod tests {
         let mut refused = Vec::new();
         for name in &names {
             let data = disc.read(name).unwrap();
+            assert!(!parse(&data).is_some_and(|a| endless(&a)), "{name}");
             if let Err(why) = looks_only(name, &data, &data) {
                 refused.push(format!("{name}: {why}"));
             }
@@ -1439,7 +1564,8 @@ pub(crate) mod tests {
         for skin in std::fs::read_dir(std::env::var("MELEE_SKIN_CORPUS").unwrap()).unwrap().flatten().map(|e| e.path()) {
             let name = skin.file_name().unwrap().to_string_lossy();
             let v = verdict(&mods.0, &format!("{}.dat", name.split('_').next().unwrap()), &skin, &mut |n| disc.read(n).ok());
-            println!("{name} {}", v.why.unwrap_or("looks only"));
+            let endless = parse(&std::fs::read(&skin).unwrap()).is_some_and(|a| endless(&a));
+            println!("{name} {}{}", v.why.unwrap_or("looks only"), if endless { ", refused offline" } else { "" });
             // "GrPs_12953_7417.bin": the stage, the post and its file on Nucleus
             skins.push((name.split_once('_').unwrap().1.trim_end_matches(".bin").to_string(), v.why.is_none()));
         }

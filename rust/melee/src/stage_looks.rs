@@ -431,6 +431,9 @@ impl Game {
         let id = turns.entry(ask.row).or_default().show(ask.no, &bag, &on, &|l| looks[l].1, &mut roll).to_string();
         let read = looks.get(&id).into_iter().flat_map(|l| &l.0).map(|(name, path)| {
             let file = live_mods::read(&id, name, path, 64 << 20)?;
+            if !ask.strict && stage_check::parse(&file.bytes).is_some_and(|a| stage_check::endless(&a)) {
+                return Err(format!("the game would not finish loading {name}"));
+            }
             if ask.strict && check(&self.mods, name, path, disc).sha256 != file.sha256 {
                 return Err(format!("{name} is not the file that was checked"));
             }
@@ -883,6 +886,16 @@ mod tests {
         assert!(pick(&g, &mut HashMap::new(), 7, false).1.is_empty());
         t.put("enabled.txt", "by-hand");
         assert_eq!(pick(&g, &mut HashMap::new(), 8, false).0, "");
+        // a damaged one: the game would never finish loading it
+        t.put("enabled.txt", &a);
+        let whole = crate::stage_check::tests::Stage::new().dat();
+        for (change, want) in [(None, a.as_str()), (Some(0xC), "")] {
+            let mut s = crate::stage_check::tests::Stage::new();
+            change.iter().for_each(|&next| s.lead("m1", next, "m1"));
+            std::fs::write(t.0.join(&a).join("files/GrNBa.dat"), s.dat()).unwrap();
+            let ask = Ask { row: ROW, no: 9, strict: false, low: false };
+            assert_eq!(g.pick(ask, &mut HashMap::new(), &mut |_| Some(whole.clone())).0, want);
+        }
         // Stadium reads its other shapes into a buffer of fixed size, in the match
         t.put("enabled.txt", "nucleus-3-stage-grps");
         t.put("nucleus-3-stage-grps/mod.json", r#"{"kind":"stage","nucleus":{"id":3}}"#);

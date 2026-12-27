@@ -257,7 +257,7 @@ pub(super) unsafe fn exit() {
 }
 
 /// Every frame of the select, before anything else reads the pads.
-pub(super) unsafe fn frame() {
+pub(super) unsafe fn css_frame() {
     AGE = AGE.saturating_add(1);
     if mnCharSel_804D6CF6 != 0 {
         return close_all("the select ends");
@@ -273,7 +273,7 @@ pub(super) unsafe fn frame() {
         PREV[p] = button;
         HOLD[p] &= button != 0;
         if let Some(l) = LISTS[p].as_mut() {
-            if let Some(why) = l.frame(p, button, trigger) {
+            if let Some(why) = l.step(p, button, trigger) {
                 close(p, why);
             }
         }
@@ -374,7 +374,7 @@ unsafe fn pictures() {
 
 impl Open {
     /// Why the list is to close, if it is.
-    unsafe fn frame(&mut self, port: usize, button: u32, trigger: u32) -> Option<&'static str> {
+    unsafe fn step(&mut self, port: usize, button: u32, trigger: u32) -> Option<&'static str> {
         if (*pad(port)).err != 0 {
             return Some("no pad");
         }

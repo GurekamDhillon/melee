@@ -5824,7 +5824,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
     }
     // the looks lists: after the soft reset above, before every pad reader below and the cursor procs (the scene's on_frame
     // runs before the GObj procs); an open list owns its pad
-    lists::frame();
+    lists::css_frame();
     // the Slippi online select's quick chat (Hero: mu_slippi_chat_frame after the scene's frame), here before the
     // request byte is acted on, so it reads the same request the hand-over below does
     if super::slippi_css::active() {

@@ -4,7 +4,7 @@
 //! event / desync / lobby delivery, and the end state of each scenario. Regenerate the data with
 //! `bash rust/melee_net/oracle/build.sh`.
 
-mod common;
+use crate::common;
 
 #[test]
 fn transcript_matches_c() {

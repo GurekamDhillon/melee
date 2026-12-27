@@ -13,11 +13,10 @@ where things are.
 
 | dir | what |
 |---|---|
-| `rust/` | the Cargo workspace: engine, game logic, wasm mods (`rust/mods/`). Crate map in STATUS.md |
+| `rust/` | the Cargo workspace: engine, game logic, the m-ex mod importer (`mex_import/`), wasm mods (`mods/`). Crate map in STATUS.md |
 | `docs/rust-port/` | status, one note per topic (`notes/`), goldens (hash CSVs only) |
 | `docs/specs/` | the MIT specs: mod ABI, hooks, NHV1 state hash, Geno |
 | `tools/rust-port/` | the gate, goldens, lints, generators and audits |
-| `tools/mex-import/` | the m-ex mod importer, a member of the `rust/` workspace |
 | `config/GALE01/` | symbol and split tables of the retail DOL; the referee and the importer read them |
 | `pc/` | what is still used from the old port: the LAB mods and their tools (`pc/geno/`), the Envoy art (`pc/scripts/examples/envoy_*`), the README's logos |
 

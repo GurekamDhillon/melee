@@ -389,7 +389,7 @@ pub fn diff(args: &[String]) -> ExitCode {
     }
     let total_all = out.len();
     if has("--print-hits") {
-        // The baseline lines this frame hit (the `--frames` wrapper and gate.sh decide which lines are STALE).
+        // The baseline lines this frame hit (the `--frames` wrapper decides which lines are STALE).
         let hit: std::collections::BTreeSet<String> = out.iter().filter(|d| !d.hashed).map(norm).filter(|k| baseline.contains(k)).collect();
         for k in hit {
             println!("HIT {k}");
@@ -445,9 +445,6 @@ fn diff_frames(args: &[String], scn: &str, list: &str) -> ExitCode {
                 for l in text.lines() {
                     if let Some(k) = l.strip_prefix("HIT ") {
                         hits.insert(k.to_string());
-                        if args.iter().any(|a| a == "--print-hits") {
-                            println!("{l}"); // gate.sh unions these over all scenarios
-                        }
                     } else {
                         println!("{l}");
                     }
@@ -472,8 +469,7 @@ fn diff_frames(args: &[String], scn: &str, list: &str) -> ExitCode {
         }
     }
     let mut stale = 0;
-    // STALE is only meaningful over the whole frame set of every scenario; `--stale` is for a single-scenario check
-    // (gate.sh unions the HIT lines instead).
+    // STALE is only meaningful over the whole frame set of every scenario; `--stale` is for a single-scenario check.
     if check.is_some() && ran > 0 && args.iter().any(|a| a == "--stale") {
         let subs: Option<Vec<String>> = get("--subsystems").map(|v| v.split(',').map(str::to_string).collect());
         for (name, keys) in load_baselines(check.as_deref()) {

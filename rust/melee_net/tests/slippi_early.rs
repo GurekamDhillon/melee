@@ -3,6 +3,8 @@
 //! shared group counter: none dropped as a duplicate), and that a peer that did not announce them gets none.
 use melee_net::slippi::{Client, Note, Selections, Status, PAD_WIRE};
 use melee_net::transport::{Addr, Transport, UdpTransport};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 fn pair(early_a: bool, early_b: bool) -> (Client, Client) {
@@ -37,9 +39,15 @@ fn early_pads_cross_between_our_builds() {
     // no build message between our builds: neither looks like Melee Unlocked to the other
     assert!(ca.remote_build().is_none() && cb.remote_build().is_none());
     let tx = ca.early_tx().expect("a thread send path on a UDP link");
-    // the sampler thread sends 200 early pads while this thread sends 200 pads, all unsequenced on the same link
+    // the sampler thread sends 200 early pads while this thread sends 200 pads, all unsequenced on the same link (a client
+    // keeps 64 of them between two calls, which is little on a busy machine: it waits for this thread)
+    let taken = Arc::new(AtomicUsize::new(0));
+    let t = taken.clone();
     let h = std::thread::spawn(move || {
         for i in 0..200 {
+            while i as usize >= t.load(Relaxed) + 60 {
+                std::thread::yield_now();
+            }
             assert!(tx.send(1000 + i, &[i as u8, 0, 1, 2, 3, 4, 5, 6]));
             std::thread::sleep(Duration::from_micros(300));
         }
@@ -52,17 +60,18 @@ fn early_pads_cross_between_our_builds() {
         ca.poll();
         cb.poll();
         early.extend(cb.take_early_pads());
+        taken.store(early.len(), Relaxed);
         while let Some(n) = cb.next_note() {
             pads += matches!(n, Note::Pad { .. }) as i32;
         }
         std::thread::sleep(Duration::from_micros(300));
     }
-    h.join().unwrap();
     let t0 = Instant::now();
     while (early.len() < 200 || pads < 200) && t0.elapsed() < Duration::from_secs(5) {
         ca.poll();
         cb.poll();
         early.extend(cb.take_early_pads());
+        taken.store(early.len(), Relaxed);
         while let Some(n) = cb.next_note() {
             pads += matches!(n, Note::Pad { .. }) as i32;
         }
@@ -72,6 +81,7 @@ fn early_pads_cross_between_our_builds() {
     assert_eq!(early.len(), 200, "every early pad in");
     assert!(early.iter().enumerate().all(|(i, &(port, t, p))| port == 1 && t == 1000 + i as i32 && p[0] == i as u8 && p[7] == 6));
     assert_eq!(cb.early_dropped, 0);
+    h.join().unwrap();
 }
 
 #[test]

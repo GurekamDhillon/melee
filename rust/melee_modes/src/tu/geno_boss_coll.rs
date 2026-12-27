@@ -410,18 +410,18 @@ unsafe fn harness_tick() {
     let c = S.coll_clock;
     // x: a triangle wave between the edges (the body turns at an edge without mirroring: the deck stays one way)
     let span = 2.0 * fmax(EDGE - h.half, 1.0);
-    let period = (2.0 * span / WALK) as i32;
+    let period = (2.0 * span / WALK) as i32; // semantics: allow(test harness)
     let t = c.rem_euclid(period.max(1)) as f32 * WALK;
     let x = if t < span { -span / 2.0 + t } else { span / 2.0 - (t - span) };
     S.coll_x = x;
-    let f = &v[(c as usize) % v.len()];
+    let f = &v[(c as usize) % v.len()]; // semantics: allow(test harness)
     let mut pts = [[0.0f32; 2]; MAX_COLL_PTS];
     let n = f.len().min(MAX_COLL_PTS);
     for i in 0..n {
         pts[i] = [x + f[i][0] * h.scale, h.dy + f[i][1] * h.scale];
     }
     set_points(&pts[..n]);
-    if c % log_every() == 0 && std::env::var_os("MELEE_BOSS_PLATFORM_LOG").is_some() {
+    if c % log_every() == 0 && std::env::var_os("MELEE_BOSS_PLATFORM_LOG").is_some() { // semantics: allow(log)
         let p = &S.coll_pts[..n];
         let mut riders = String::new();
         each_rider(|slot, on, px, py| riders += &format!(" p{slot}:{}({px:.1},{py:.1})", if on { "ON" } else { "off" }));

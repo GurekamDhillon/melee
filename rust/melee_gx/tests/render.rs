@@ -359,7 +359,7 @@ fn fx_disarmed_is_the_plain_frame() {
     write_png(&format!("{out}/fx_hot.png"), w, h, &hot.chunks(4).flat_map(|p| [p[0], p[1], p[2], 255]).collect::<Vec<u8>>());
 }
 
-/// The cost of each pass (ms per frame, GPU waited): `cargo test -p melee_gx --release --test render fx_cost -- --ignored --nocapture`.
+/// The cost of each pass (ms per frame, GPU waited): `cargo test -p melee_gx --release --test all render::fx_cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn fx_cost() {
@@ -416,7 +416,7 @@ fn fx_cost() {
 
 /// The sticker effects on the real sticker face (rust/mods/envoy_ui/art/face_white.png), at three moments: plain,
 /// foil (Epic) and holo (Unique). Writes fx_stickers_<k>.png to MELEE_FX_SHOT_DIR (default target/gx-oracle).
-/// `cargo test -p melee_gx --release --test render fx_sticker_preview -- --ignored`
+/// `cargo test -p melee_gx --release --test all render::fx_sticker_preview -- --ignored`
 #[test]
 #[ignore]
 fn fx_sticker_preview() {

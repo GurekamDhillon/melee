@@ -7,16 +7,17 @@
 # Both must match, and the two runs' per-frame neutral hashes (--nhv1-out) must be identical.
 # The second path desynced on Dream Land before the fix (forcing the Game Start seed on frame -123 rewound the stage
 # load's draws; our syn04 / syn09 CPU games at frames 605 / 758).
-# usage: own_offline_slp_check.sh OUTDIR   (EXE: the melee.exe to test)
+# usage: own_offline_slp_check.sh OUTDIR [mario-fox ics-zelda]   (EXE: the melee.exe to test)
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; [ -f "$ws/.env" ] && { set -a; . "$ws/.env"; set +a; }
 B="${EXE:-$repo/build/cargo/${PROFILE:-$([ -n "${RELEASE:-}" ] && echo release || echo fast)}/melee.exe}"
-O=$1; mkdir -p "$O"
+O=$1; shift; cases=" ${*:-mario-fox ics-zelda} "; mkdir -p "$O"
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "own-offline-slp: no disc (GW_ISO_VANILLA)"; exit 2; }
 export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1} MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
 rc=0
 # name match time-secs (Dream Land N64 is stage 28; a 60 s match passes the first wind, from stage frame ~800)
 while read -r n m secs; do
+  [[ $cases == *" $n "* ]] || continue
   d="$O/$n"; mkdir -p "$d"; rm -f "$d"/*
   MELEE_WINDOW_TITLE="own-offline-slp:$n:rec" "$B" play --headless --iso "$GW_ISO_VANILLA" --match "$m" --time-secs "$secs" \
     --quit-at-results --slp "$d/rec.slp" > "$d/rec.log" 2>&1 < /dev/null
@@ -37,7 +38,7 @@ while read -r n m secs; do
     echo "FAIL $n: the two playbacks' hashes differ"; rc=1
   fi
 done <<'EOF'
-dl-cpu-mario-fox mario/cpu9,fox/cpu9,28 60
-dl-cpu-ics-zelda ics/cpu9,zelda/cpu9,28 60
+mario-fox mario/cpu9,fox/cpu9,28 60
+ics-zelda ics/cpu9,zelda/cpu9,28 60
 EOF
 exit $rc

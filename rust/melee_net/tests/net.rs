@@ -1,8 +1,7 @@
 //! gw_net_tests.c, ported: two real Net instances over the simulated network in deterministic
 //! virtual time (loss, duplication, jitter, a clock that wraps), plus one real-UDP loopback test.
 
-mod common;
-use common::*;
+use crate::common::*;
 use melee_net::net::{Event, Net, State};
 use melee_net::sim::{SimEndpoint, SimNet};
 use melee_net::*;

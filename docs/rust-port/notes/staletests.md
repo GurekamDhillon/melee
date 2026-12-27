@@ -35,7 +35,7 @@ bit. Here it is fed with the inputs of the failing tests instead of a replay:
     values for the checks the test lists as re-based.
   - A line ending in ` NAN` (lbtu, mtu and pure files) is not compared. Retail differs there from both the x86 C
     and the engine only in NaN bits.
-- **Referee change** (`tools/mex-import/src/referee.rs`): integer and pointer arguments past r10 now go to the
+- **Referee change** (`rust/mex_import/src/referee.rs`): integer and pointer arguments past r10 now go to the
   caller's parameter area at 8(r1), as the PPC EABI puts them. Before, lbColl_80006E58's 9th pointer (out_overlap)
   read as 0, and 853 of 1,500 calls faulted.
 

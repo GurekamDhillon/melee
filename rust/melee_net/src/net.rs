@@ -267,7 +267,7 @@ impl Net {
             cfg.notify_timeout_ms = 1000;
         }
         cfg.guest_info.truncate(MAX_GUEST_INFO);
-        let frame_ms = (if cfg.frame_us != 0 { cfg.frame_us } else { 16667 }) as f32 / 1000.0f32;
+        let frame_ms = (if cfg.frame_us != 0 { cfg.frame_us } else { 16667 }) as f32 / 1000.0f32 / melee_core::dbgenv::speed() as f32;
         let ring = RING as usize;
         let mut n = Net {
             first: cfg.first_frame,

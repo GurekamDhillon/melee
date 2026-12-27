@@ -12,6 +12,7 @@ command -v python >/dev/null 2>&1 || python() { python3 "$@"; }
 python "$repo/tools/rust-port/attic.py" restore
 cd "$repo/rust"
 export RUSTC_BOOTSTRAP=1
+export CARGO_UNSTABLE_PANIC_ABORT_TESTS=false   # some of them panic on purpose and go on
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Zmerge-functions=disabled"
 # MSVC's linker folds identical COMDATs in a release link (/OPT:ICF is its default with /OPT:REF), which merges the
 # same twins after rustc: fnsym::require_unmerged fails in every harness on Windows. Keep them apart there too.

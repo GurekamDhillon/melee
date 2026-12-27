@@ -1,7 +1,7 @@
 //! The effect gallery: renders shader effect quads (melee_gx::vfx) over a backdrop, frame by frame, to PNGs. A
 //! development aid for tuning the effects without the game:
 //!   VFX_SPEC=<spec file> VFX_OUT=<dir> [VFX_BG=<png>] [VFX_FRAMES=n] [VFX_SIZE=WxH] [MELEE_VFX_WGSL=<file>]
-//!   cargo test -p melee_gx --release --test vfx_gallery -- --ignored --nocapture
+//!   cargo test -p melee_gx --release --test all vfx_gallery:: -- --ignored --nocapture
 //! Spec: one quad per line, `kind x y w h rot seed t p0 p1 p2 p3 col0 col1 [flags]` on the 640x480 canvas; a number
 //! may be `a..b` (runs from a to b over the frames) and `t` may be `f` (frame / 60). `#` starts a comment.
 use melee_gx::fx::FxMesh;
@@ -84,7 +84,7 @@ fn vfx_gallery() {
 }
 
 /// The cost of the effect quads (ms per frame, GPU waited) with a full load of every kind on screen:
-/// `cargo test -p melee_gx --release --test vfx_gallery vfx_cost -- --ignored --nocapture`.
+/// `cargo test -p melee_gx --release --test all vfx_gallery::vfx_cost -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn vfx_cost() {

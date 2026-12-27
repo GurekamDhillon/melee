@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 calltrace = ["melee_core/calltrace"]
@@ -53,7 +54,9 @@ melee_links = { path = "../melee_links" }
 # hardening-check: the geno JSON reader in the JSON fuzz pass
 melee_script = { path = "../melee_script" }
 # m-ex fighters: the PPC interpreter + GC->native field rewrite for gdmod ftFunction code.
-mex_import = { path = "../../tools/mex-import" }
+mex_import = { path = "../mex_import" }
+# this checkout's folder and commit
+melee_commit = { path = "../melee_commit" }
 winit = "0.30"
 font8x8 = "0.3.1"
 # cosmetics imports: ZIP members (deflate) and portrait / stock icon PNGs
@@ -79,6 +82,9 @@ wat = "1"
 # the skin judge's oracle test (cosmetics::tests::tgg_oracle): tgg-hsd's MEP-1 costume check. MIT (Saavylab LLC);
 # a dev-dependency only, never in a shipped build; pinned exactly.
 tgg-hsd = { version = "=0.1.1", features = ["safety"] }
+
+[[test]]
+name = "all"
 
 [lints]
 workspace = true

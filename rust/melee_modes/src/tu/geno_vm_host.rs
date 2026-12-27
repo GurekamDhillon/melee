@@ -492,7 +492,7 @@ fn node_scan(p: &'static Program) -> NodeScan {
                 continue;
             }
             let Some(&A::K(v)) = p.args.get((ins.a + k + 1) as usize) else { continue };
-            let node = v as i32;
+            let node = v as i32; // semantics: allow(a node id, a small whole number)
             if !s.ids[..s.n].contains(&node) {
                 if s.n == NODE_SCAN_MAX {
                     break 'code;

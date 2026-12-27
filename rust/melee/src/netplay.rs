@@ -122,7 +122,7 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
     let ck = num("--ck", if host { 0 } else { 2 }) as i32;
     let stocks = num("--stocks", 3) as i32;
     let minutes = num("--minutes", 0) as i32;
-    let lag = Duration::from_millis(num("--lag-ms", 0) as u64);
+    let lag = Duration::from_millis(num("--lag-ms", 0) as u64) / melee_core::dbgenv::speed();
     let loss = num("--loss-pct", 0) as u32;
     let rcfg = RbConfig { net: true, local_port, delay, src: InputSource::Live, ..RbConfig::default() };
     let sess: Rc<RefCell<Sess<G>>> = Rc::new(RefCell::new(Sess::<G>::new(rcfg)));
@@ -244,7 +244,7 @@ fn netplay_with<G: NetGame + 'static>(args: &[String]) -> std::process::ExitCode
     let last_final = FIRST + golden_frames + 1; // the checksum at the START of this frame = golden frame `golden_frames`
     let mut finals: Vec<(i32, u32)> = Vec::new();
     let t0 = Instant::now();
-    let tick_len = if fps > 0 { Some(Duration::from_micros(1_000_000 / fps as u64)) } else { None };
+    let tick_len = if fps > 0 { Some(Duration::from_micros(1_000_000 / fps as u64) / melee_core::dbgenv::speed()) } else { None };
     let mut next_tick = Instant::now();
     let mut adopted = false;
     let mut done_at: Option<Instant> = None;

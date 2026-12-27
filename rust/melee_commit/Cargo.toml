@@ -1,0 +1,10 @@
+[package]
+name = "melee_commit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Which build this is: the commit, the worktree and a digest of the uncommitted changes"
+
+[lints]
+workspace = true

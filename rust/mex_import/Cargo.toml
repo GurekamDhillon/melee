@@ -8,13 +8,13 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-workspace = "../../rust"
 
 [[bin]]
 name = "mex-import"
 path = "src/main.rs"
 
 [dependencies]
+melee_commit = { path = "../melee_commit" }
 melee_core.workspace = true
 melee_types.workspace = true
 

@@ -1,2 +1,7 @@
 [build]
 target-dir = "build/cargo"
+
+# Unit tests keep the profile's panic = "abort" (each test then runs in its own process): without this cargo compiles
+# every crate a second time, with unwinding, for the tests alone.
+[unstable]
+panic-abort-tests = true

@@ -1329,14 +1329,14 @@ pub struct PlayEnv {
 }
 
 /// The engine build both peers must share (the sim is compared bit for bit): the git commit this exe was built from,
-/// mixed with the digest of its uncommitted changes when the tree was dirty (build.rs `MELEE_GIT_DIRTY`), so two
+/// mixed with the digest of its uncommitted changes when the tree was dirty (melee_commit), so two
 /// builds of one commit with different local edits refuse each other instead of pairing.
 pub fn build_hash() -> u64 {
     if let Some(h) = std::env::var("MELEE_NP_BUILD_HASH").ok().and_then(|v| u64::from_str_radix(&v, 16).ok()) {
         return h; // test hook: pretend to be another build
     }
-    let mut h = u64::from_str_radix(&env!("MELEE_GIT_HASH").chars().filter(|c| c.is_ascii_hexdigit()).take(15).collect::<String>(), 16).unwrap_or(0);
-    if let Ok(d) = u64::from_str_radix(env!("MELEE_GIT_DIRTY"), 16) {
+    let mut h = u64::from_str_radix(&melee_commit::id().chars().filter(|c| c.is_ascii_hexdigit()).take(15).collect::<String>(), 16).unwrap_or(0);
+    if let Ok(d) = u64::from_str_radix(melee_commit::dirty(), 16) {
         // keep it within the 15 hex digits the log prints; the top bit of those marks a dirty build
         h = (h ^ d.rotate_left(17)) & 0x0FFF_FFFF_FFFF_FFFF | 0x0800_0000_0000_0000;
     }
@@ -1344,16 +1344,6 @@ pub fn build_hash() -> u64 {
         1
     } else {
         h
-    }
-}
-
-/// "" for a clean build, "+dirty:<digest>" when it was built with uncommitted changes (for titles, logs, replay metadata).
-pub fn dirty_suffix() -> &'static str {
-    const D: &str = env!("MELEE_GIT_DIRTY");
-    if D.is_empty() {
-        ""
-    } else {
-        concat!("+dirty:", env!("MELEE_GIT_DIRTY"))
     }
 }
 
@@ -1708,8 +1698,8 @@ impl Netem {
     pub fn from_args(args: &[String]) -> Netem {
         let num = |k: &str| arg(args, k).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
         Netem {
-            lag: Duration::from_millis(num("--np-lag-ms")),
-            jitter: Duration::from_millis(num("--np-jitter-ms")),
+            lag: Duration::from_millis(num("--np-lag-ms")) / melee_core::dbgenv::speed(),
+            jitter: Duration::from_millis(num("--np-jitter-ms")) / melee_core::dbgenv::speed(),
             loss: num("--np-loss-pct").min(100) as u32,
             dup: num("--np-dup-pct").min(100) as u32,
             reorder: num("--np-reorder-pct").min(100) as u32,
@@ -2077,7 +2067,7 @@ impl NetDriver {
         melee_data::netid::freeze();
         let _frozen = NetidThaw;
         let env = PlayEnv { mods_hash, mods_desc: mods_desc.clone() };
-        log(&format!("netplay {tag}: build {:015x}{}, {mods_desc}", build_hash(), dirty_suffix()));
+        log(&format!("netplay {tag}: build {:015x}{}, {mods_desc}", build_hash(), melee_commit::dirty_suffix()));
         let mut rp = RoomParams {
             host,
             rcfg: RbConfig { net: true, local_port, delay, maxb, src: InputSource::Live, ..RbConfig::default() },
@@ -2978,16 +2968,16 @@ impl NetDriver {
         // held): the peer may leave the scene before our GAME! ends, so silence or its leaving is the end, not an error
         let over = g.slippi.as_ref().is_some_and(|sl| sl.over.over) || sr.link.has_next_selections();
         let mut lost: Option<String> = None;
-        // test hook (loopback test pairs only): MELEE_SLIPPI_TEST_OPEN_HOLD_MS=<ms> holds the match's first tick that long
-        // before reading the link, so the peer's first pads are in before this side's session opens (the lower-delay
-        // peer's frame-1 press of slippi_script_check's asymmetric pairs, rv31)
+        // test hook (loopback test pairs only): MELEE_SLIPPI_TEST_OPEN_HOLD_MS=<ms> holds the match's first tick, at most that
+        // long, until the peer's first press is in: before this side's session opens (the lower-delay peer's frame-1 press of
+        // slippi_script_check's asymmetric pairs, rv31)
         if sr.last_local == FIRST - 1 && crate::slippi_np::TEST_LOOPBACK.load(std::sync::atomic::Ordering::Relaxed) {
             if let Some(ms) = std::env::var("MELEE_SLIPPI_TEST_OPEN_HOLD_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
-                log(&format!("netplay {tag}: MELEE_SLIPPI_TEST_OPEN_HOLD_MS: the first match tick waits {ms} ms"));
+                log(&format!("netplay {tag}: MELEE_SLIPPI_TEST_OPEN_HOLD_MS: the first match tick waits for the peer's press, {ms} ms at most"));
                 // polling the link meanwhile (the pads queue as notes, read below): a link not read during the hold
                 // took the peer's pads in only after it, then (with a lag shim) a lag later, after the open (rv36)
                 let t = Instant::now();
-                while t.elapsed() < std::time::Duration::from_millis(ms.min(2000)) {
+                while !sr.link.press_waits() && t.elapsed() < std::time::Duration::from_millis(ms) {
                     sr.link.poll();
                     std::thread::sleep(std::time::Duration::from_millis(4));
                 }

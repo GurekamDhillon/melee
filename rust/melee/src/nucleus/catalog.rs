@@ -696,6 +696,8 @@ impl Catalog {
             };
             r.then(x.id.cmp(&y.id)) // a total order: the list never reshuffles between two builds
         });
+        // nearly all of the newest stages are custom ones: what can't be installed comes last
+        out.sort_by_cached_key(|&i| !why_not(&m[i]).is_empty());
         out
     }
 }
@@ -1201,6 +1203,14 @@ mod tests {
         assert!(back.filter(&Query { text: "zzz".into(), ..Default::default() }).is_empty());
         let st = SyncState::from_json(&s.to_json());
         assert!(st.full && !st.stale && st.since == s.since);
+    }
+
+    #[test]
+    fn what_cannot_be_installed_comes_last() {
+        let post = |id, typ, title, day| format!(r#"{{"id":{id},"type":"{typ}","title":"{title}","updated_at":"2026-12-{day}","files":[{{"id":1,"filename":"GrNBa.dat"}}]}}"#);
+        let c = Catalog::load_text(&[post(1, "custom_stage", "Dust", 20), post(2, "stage_skin", "Snow", 10), post(3, "stage_skin", "Tower", 12)].join("\n"));
+        let ids = |text: &str, sort| c.filter(&Query { text: text.into(), sort, ..Default::default() }).iter().map(|&i| c.m[i].id).collect::<Vec<_>>();
+        assert_eq!((ids("", 0), ids("", SORT_TITLE), ids("dust", 0)), (vec![3, 2, 1], vec![2, 3, 1], vec![1]));
     }
 
     #[test]

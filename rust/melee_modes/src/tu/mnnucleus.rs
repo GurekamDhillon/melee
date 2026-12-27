@@ -15,14 +15,13 @@ use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxMove};
 use super::menu_rows::NUCLEUS_SEL;
 use super::mnevent::ext::{
-    lbArchive_LoadSections, lbAudioAx_80024030, lb_80011E24, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_Create, GObj_InitUserData, GObj_SetupGXLink,
+    lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_Create, GObj_InitUserData, GObj_SetupGXLink,
     HSD_GObjFree, HSD_GObjObject_80390A70, HSD_GObjProc_RemoveProc, HSD_GObj_JObjCallback, HSD_GObj_SetupProc, HSD_JObjAddAnimAll, HSD_JObjAnimAll,
     HSD_JObjClearFlagsAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll, HSD_JObjSetFlagsAll,
 };
 use super::mnmain::{line_sis, mn_804A04F0, mn_804D6BB4, mn_804D6BB8, mn_804D6BC8, MenMainPanel_Top};
 use super::nucleus_card::{card_joint, card_joint_shape, set_card_image, Shape};
 use super::nucleus_page::{fit, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Row, Tab, LINES, PIC_H, PIC_W};
-use crate::oracle::Va;
 use core::ptr::{addr_of_mut, null, null_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc, HSD_GObj_JObjKind};
@@ -668,7 +667,8 @@ unsafe fn child(g: *mut HSD_GObj, n: i32) -> *mut HSD_JObj {
 }
 pub(super) unsafe fn joint_no(tree: *mut HSD_JObj, n: i32) -> *mut HSD_JObj {
     let mut j = null_mut();
-    lb_80011E24(tree, &raw mut j, &[Va::I32(n), Va::I32(-1)]);
+    // straight to the walk: the variadic way in allocates, and this runs for every part on every frame
+    melee_runtime::tu::lbspdisplay::lb_80011E24(tree, &raw mut j, &[n, -1]);
     j
 }
 

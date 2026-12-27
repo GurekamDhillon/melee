@@ -1,5 +1,5 @@
-//! Which build this is, from git (build.rs). A crate of its own because the digest changes with every edit anywhere:
-//! `melee` would be compiled again each time.
+//! Which build this is, from git (build.rs). A crate of its own because the digest changes with every edit anywhere, and
+//! the paths with every worktree: the crates that use them would be compiled again each time.
 
 /// The commit's short hash.
 pub fn id() -> &'static str {
@@ -9,6 +9,11 @@ pub fn id() -> &'static str {
 /// The worktree's directory, or the branch.
 pub fn place() -> &'static str {
     env!("MELEE_GIT_WHERE")
+}
+
+/// The checkout it was built in.
+pub fn checkout() -> &'static str {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
 }
 
 /// Empty for a clean build, else a digest of the uncommitted changes (16 hex digits).

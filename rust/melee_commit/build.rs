@@ -37,13 +37,12 @@ fn main() {
 }
 
 /// What the exe is built from, as git pathspecs: every crate's sources and manifest, the lock file, the build scripts
-/// (tests, docs, data and tools outside the workspace do not change the exe).
-const COMPILED: &[&str] = &[":(glob)rust/*/src/**", ":(glob)rust/*/Cargo.toml", ":(glob)rust/*/build.rs", "rust/Cargo.toml",
-    "rust/Cargo.lock", ":(glob)tools/mex-import/src/**", "tools/mex-import/Cargo.toml"];
+/// (tests, docs and data do not change the exe).
+const COMPILED: &[&str] = &[":(glob)rust/*/src/**", ":(glob)rust/*/Cargo.toml", ":(glob)rust/*/build.rs", "rust/Cargo.toml", "rust/Cargo.lock"];
 
 /// The directories of COMPILED, for cargo's rerun-if-changed.
 fn compiled_dirs(top: &str) -> Vec<String> {
-    let mut v = vec![format!("{top}/rust/Cargo.toml"), format!("{top}/rust/Cargo.lock"), format!("{top}/tools/mex-import/src")];
+    let mut v = vec![format!("{top}/rust/Cargo.toml"), format!("{top}/rust/Cargo.lock")];
     if let Ok(rd) = std::fs::read_dir(format!("{top}/rust")) {
         for e in rd.flatten() {
             let p = e.path();

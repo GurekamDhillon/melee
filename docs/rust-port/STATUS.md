@@ -76,7 +76,7 @@
 | melee_modhost | wasm mod host (mod-c-v1, hooks-v1) and the gd-ui-v1 / gd-lab-v1 presentation host |
 | melee (bin) | `melee play` (retail flow), golden / diff / slpcheck / synctest / netplay, launcher compat, settings overlay, cosmetics, browser host |
 | rust/mods/* | wasm mods: `lab` (LAB HUD and menus), `browser` (in-game browser), demos |
-| tools/mex-import | m-ex mod packer (outside `rust/`) |
+| mex_import | m-ex mod packer |
 
 ## Commands
 Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run from the repo root; `cd rust` for cargo.

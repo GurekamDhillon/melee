@@ -5,7 +5,7 @@ Read-only audit; nothing was deleted. Question per group: does it hold disc-deri
 decoded assets, game screenshots) or only values computed by code from synthetic inputs?
 
 Method: for every generator/oracle under `rust/*/gen`, `rust/*/oracle*`, `rust/*/cref`,
-`rust/*/tests/c_oracle`, `tools/mex-import/oracle`, `tools/rust-port` I grepped for ISO/.env/GW_ISO,
+`rust/*/tests/c_oracle`, `rust/mex_import/oracle`, `tools/rust-port` I grepped for ISO/.env/GW_ISO,
 `fopen`/`open` of inputs, `.dat`/`.usd`/`GALE01` paths: none of the generators that write
 `tests/data` read the disc. They compile the public decomp C (`src/`, `pc/`) with a seeded RNG or
 a scripted scenario and print state hashes/words. Several headers say "computed from C source
@@ -25,7 +25,7 @@ All rows in this table: verdict **safe** (computed from code, synthetic inputs).
 | melee_data (25.7 MB; card_scenarios 16.5, settings_oracle 4.9, card_oracle, log_*, mods_*, replay_oracle) | ~24.6 MB | `rust/melee_data/oracle/{card_oracle.py,*_oracle.sh,*_scenarios.py,log_script.py,gen_slp.py}` | memcard/settings/log scripts with fabricated names; "PlWf.dat" etc. are only file-name strings |
 | melee_chara (20.3 MB; tu_mpcoll 4.4, tu_*, oracle_*, chars.txt) | ~19 MB | `rust/melee_chara/gen/oracle/oracle.py` ("computed from C source only: no disc data"), `gen/turef/tu_*.py`, `gen/chref.py` | hashes |
 | melee_audio (3.6 MB; ax_oracle 3.3) | 3.2 MB | `rust/melee_audio/oracle/build.sh` (oracle.c) | random PCM/ADPCM words from the AX shim |
-| melee_net 1.7, melee_gx 1.6 (shader/shim/state/tex oracle), mex-import 2.0 (ppc_oracle: random PPC opcodes) | ~5 MB | `rust/melee_net/oracle/*.sh`, `rust/melee_gx/oracle/build.py`, `tools/mex-import/oracle/ppc_oracle.c` | random inputs |
+| melee_net 1.7, melee_gx 1.6 (shader/shim/state/tex oracle), mex-import 2.0 (ppc_oracle: random PPC opcodes) | ~5 MB | `rust/melee_net/oracle/*.sh`, `rust/melee_gx/oracle/build.py`, `rust/mex_import/oracle/ppc_oracle.c` | random inputs |
 
 Subtotal: ~477 MB safe, 0 MB disc-derived in this class. Files under 200 KB (28.5 MB) come from the
 same generators.

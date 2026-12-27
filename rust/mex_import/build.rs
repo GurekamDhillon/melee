@@ -16,9 +16,9 @@ const TABLE: &str = "@table ";
 fn main() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let od = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    std::fs::write(od.join("aliases.rs"), aliases(&here.join("../../rust/melee_types/src/gen.rs"))).unwrap();
+    std::fs::write(od.join("aliases.rs"), aliases(&here.join("../melee_types/src/gen.rs"))).unwrap();
     std::fs::write(od.join("returns.rs"), returns(&here.join("../.."))).unwrap();
-    std::fs::write(od.join("native.rs"), native(&here.join("../../rust/melee_types/src/gen.rs"))).unwrap();
+    std::fs::write(od.join("native.rs"), native(&here.join("../melee_types/src/gen.rs"))).unwrap();
 }
 
 /// native.rs: for every melee_types record, each field's GameCube offset next to its NATIVE
@@ -328,7 +328,7 @@ fn returns(root: &Path) -> String {
         }
     }
     let mut found = BTreeMap::new();
-    for l in read(root.join("tools/mex-import/src/returns.tsv")).lines() {
+    for l in read(root.join("rust/mex_import/src/returns.tsv")).lines() {
         let Some((name, ty)) = l.split_once('\t') else { continue };
         if let Some(a) = addr.get(name) {
             found.insert(*a, (name.to_string(), ty.to_string()));

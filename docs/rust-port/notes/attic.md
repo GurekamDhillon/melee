@@ -95,6 +95,6 @@ them were written for.
   `gen_round8.py` overwrote live `itfwd*.rs` files before crashing, and `melee_world/cref/gen_forward_r4_ref.sh` and
   `gen_trivial_r3_ref.sh` did the same to `gr/forward.rs` and `gr/trivial.rs`. These and the other scripts that search the
   C now call `attic.need("c")`, which stops and names the restore command. Do the same in a new one.
-- **Two scans of the C became files**, so that nothing live needs it: `tools/mex-import/src/returns.tsv` (return types for
+- **Two scans of the C became files**, so that nothing live needs it: `rust/mex_import/src/returns.tsv` (return types for
   the mod importer; without them it built fine and mistyped guest pointers) and `tools/rust-port/c_index.tsv` (the logic
   lint; `lint_logic.py --write-c-index` rebuilds it from a restored tree).

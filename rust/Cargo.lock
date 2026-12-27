@@ -1876,6 +1876,7 @@ dependencies = [
 name = "mex_import"
 version = "0.1.0"
 dependencies = [
+ "melee_commit",
  "melee_core",
  "melee_types",
 ]

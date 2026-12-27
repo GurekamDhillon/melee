@@ -55,7 +55,7 @@ melee_commit = { path = "../melee_commit" }
 # hardening-check: the geno JSON reader in the JSON fuzz pass
 melee_script = { path = "../melee_script" }
 # m-ex fighters: the PPC interpreter + GC->native field rewrite for gdmod ftFunction code.
-mex_import = { path = "../../tools/mex-import" }
+mex_import = { path = "../mex_import" }
 winit = "0.30"
 font8x8 = "0.3.1"
 # cosmetics imports: ZIP members (deflate) and portrait / stock icon PNGs

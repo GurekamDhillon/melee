@@ -5,11 +5,11 @@ this note or in git: main.dol is read at run time from the user's own checkout (
 captures (engine values from replay runs) stay in the workspace `_build/referee-mvp/`.
 
 The correctness reference of the Rust port is the retail `main.dol` (STATUS.md, "The C build is legacy"). The referee runs
-the retail function itself in the Gekko-exact PowerPC interpreter of `tools/mex-import` on the inputs the engine's Rust
+the retail function itself in the Gekko-exact PowerPC interpreter of `rust/mex_import` on the inputs the engine's Rust
 port saw on a real game state, and compares the return value and every byte the function wrote, bit for bit. This is
 coverage-testing.md's phase C, done in-process with no Dolphin per call.
 
-## 1. Interpreter trust check (`tools/mex-import/tests/gekko_trust.rs`, `dol_census.rs`)
+## 1. Interpreter trust check (`rust/mex_import/tests/gekko_trust.rs`, `dol_census.rs`)
 
 **Scope.** `dol_census` decodes every symbols.txt function of the DOL (19,827 functions, 968,511 words) and counts each
 decoded form. Outside the interpreter: 88 paired-single forms (opcode 4, plus psq_l/psq_st 56/60/61: 1,013 words, all in
@@ -95,8 +95,8 @@ as `main`'s inlined OSInitFastCast sets them; GQR0 = 0).
 
 | piece | where |
 |---|---|
-| DOL + symbols | `tools/mex-import/src/dol.rs` (header parse, `symbols.txt`, `Dol::find`: `$REFEREE_DOL`, else `orig/` of this checkout or the workspace's main `melee/`) |
-| retail runner | `tools/mex-import/src/referee.rs` (`Referee::check`) |
+| DOL + symbols | `rust/mex_import/src/dol.rs` (header parse, `symbols.txt`, `Dol::find`: `$REFEREE_DOL`, else `orig/` of this checkout or the workspace's main `melee/`) |
+| retail runner | `rust/mex_import/src/referee.rs` (`Referee::check`) |
 | CLI | `mex-import referee --capture F[,F..] [--fns a,b] [--out DIR] [--cov-in C --cov-out C]`, `mex-import referee-plan --fns a,b` |
 | capture | `rust/melee_core/src/referee.rs` (`referee_hook!`, feature `referee`; `melee --features referee`) |
 
@@ -241,7 +241,7 @@ mex-import referee --capture _build/referee-mvp/cap.txt --out _build/referee-mvp
 
 ## 9. Slippi codes on the guest image (2026-11-27, port/slipcodes; next-steps item 3, first half)
 
-`tools/mex-import/src/gecko.rs`: a Dolphin game INI's enabled codes (`parse_ini`: `[Gecko_Enabled]` names, `[Gecko]`
+`rust/mex_import/src/gecko.rs`: a Dolphin game INI's enabled codes (`parse_ini`: `[Gecko_Enabled]` names, `[Gecko]`
 bodies) applied to the DOL image (`apply`) as the Gecko handler does at boot: 00/02/04 writes, 06 strings, C2 inserts
 (block copied to a new text section at 0x81600000, hook word = `b block`, block's last word = `b hook+4`; a hook
 inserted twice keeps the later block). C0 / 08 / po-relative / conditional types are listed, not applied. Code bytes
@@ -812,7 +812,7 @@ still matches the console.
 | codes 4 / 21 / 22: ".bss mnCharSel_804D6CEC / 804D6CF4" | artifact | the words are Slippi's primaryDataBuffer (r13-0x49b4) and frameIndex (r13-0x49ac). Slippi's **recording** inserts read them: SendGamePreFrame (C2 8006B0E0 in Fighter_procInput) and SendStadiumInfo (C2 801D4FD8 in grStadium_801D4548), after FN_ShouldRecord returns 1 for scene 0x0202. They only fill the EXI transfer buffer; none is tagged [affects-gameplay] | request R3: FN_ShouldRecord (0x80005604) returns 0 in the referee |
 | code 19: grDatFiles_801C6330 null archive slot | artifact | the layout gap above, not the slot table (grDatFiles_801C6038 / 801C6330 match the C) | as above; next stop R2 |
 
-`tools/mex-import/tests/remap.rs` `rewrite_matches_gc_bytes` fails at Fighter +0x230b on rust-port 5a57933f3, with and without
+`rust/mex_import/tests/remap.rs` `rewrite_matches_gc_bytes` fails at Fighter +0x230b on rust-port 5a57933f3, with and without
 these changes (not this lane's).
 
 ### 10.10 grStadium_801D4548 "rust wrote Ground+0xe8, retail did not" (2026-11-29, port/psfreeze)
@@ -1212,7 +1212,7 @@ of the 26 legal fighters (single-player fighters left out): +740 hooks.
 - The guest's pointer loads check the native object is readable (`GuestSpace::readable`, set to `mapped`): a
   garbage pointer the game holds in an item still being built (Yoshi's egg, it_802742F4 under it_802B2A10) became
   a native record and the next sync faulted. Unreadable now faults the guest load (Fault::Mem) as an unmapped
-  address does (tools/mex-import/tests/remap.rs `unreadable_pointer_faults_the_guest`).
+  address does (rust/mex_import/tests/remap.rs `unreadable_pointer_faults_the_guest`).
 - The sync's special-attributes walk reads an item's article pointer only if it is mapped (Link's boomerang,
   it_802A013C: the gobj is linked before Item_80267978 fills the record).
 - Union member views: Bowser's motion vars map as `ftKoopa_SpecialSVars` (the first member, unk1, declares
@@ -1325,7 +1325,7 @@ reproduced case: `ics-dl-dash_grab-ledge_hi` in the full dash_grab run, frame 14
 rust [1:C8 0:D8]` (stale pool bytes; alone, `--case` does not reproduce it: the pool is fresh). The grid's
 "retail 0x0000, Rust 0x0008" was the same offset with another stale value.
 
-**Fix (referee only).** tools/mex-import/src/remap.rs: `Struct2074_x10` joins BYTE_UNIONS (byte k is native byte k, as
+**Fix (referee only).** rust/mex_import/src/remap.rs: `Struct2074_x10` joins BYTE_UNIONS (byte k is native byte k, as
 Fighter_x2210); live_referee.rs: Item.xC88 and Item.xDA4 join `raw_field` (as Item.xC74, the punned Struct2070 word).
 No engine code changed, so no slpcheck was needed.
 

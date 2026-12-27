@@ -51,7 +51,7 @@ prefix	mnName	custom:rawptrs	mn/mnname.c:1728 char** NotAllowedNamesList (mnName
 sym	pnlsce	SceneDesc	gm/types.h:903 SceneDesc* pnlsce (GmRst.dat, gmresult.c:1738)
 sym	flmsce	SceneDesc	gm/types.h SceneDesc* flmsce (GmRst.dat, gmresult.c:1582)
 sym	MemCardIconData	custom:rawptrs	lb/lbcardgame.c:50 void** icon_data (LbMcGame.dat, banner / icon image blobs read byte-wise)
-sym	MemSnapIconData	raw	lb/lbsnap.c:54 LbMcSnapMemSnapIconData* icon_data (a union of byte blobs)
+sym	MemSnapIconData	custom:rawptrs	lb/lbsnap.c:54 u8** icon_data (LbMcSnap.dat, banner / icon image blobs read byte-wise)
 sym	sqEventInitDataLevelTbl	custom:eventlevels	gm/gmevent.c:208 struct gm_804D6900_t** (mnmain onEnter loads it for the Event list; gmevent.rs / mnevent.rs read the native records, dat_custom.rs event_levels)
 sym	tyModelFileTbl	ToyModelFile[]	src/melee/ty/toy.c:341 ToyModelFile* _Toy_sbss_804D6EA8 (TyDataf.dat)
 sym	tyModelFileUsTbl	ToyModelFile[]	src/melee/ty/toy.c:341 ToyModelFile* _Toy_sbss_804D6EA4

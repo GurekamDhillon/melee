@@ -164,6 +164,7 @@ struct Game {
     mods: PathBuf,
     /// `--enable`, instead of enabled.txt.
     enabled: Option<Vec<String>>,
+    iso: Option<String>,
     s: Mutex<State>,
     cv: Condvar,
 }
@@ -223,8 +224,8 @@ fn roll(n: usize) -> usize {
 }
 
 impl Game {
-    fn new(mods: &Path, enabled: Option<Vec<String>>) -> Game {
-        let g = Game { mods: mods.to_path_buf(), enabled, s: Mutex::default(), cv: Condvar::new() };
+    fn new(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>) -> Game {
+        let g = Game { mods: mods.to_path_buf(), enabled, iso, s: Mutex::default(), cv: Condvar::new() };
         g.lock().rows = g.rows();
         g
     }
@@ -371,10 +372,10 @@ fn stem(row: usize) -> &'static str {
 
 /// The mods folder of this run: its looks answer for the stages from now on.
 pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>) {
-    let new = Arc::new(Game::new(mods, enabled));
+    let new = Arc::new(Game::new(mods, enabled, iso));
     let g = new.clone();
     let _ = std::thread::Builder::new().name("stage-looks".into()).spawn(move || {
-        let mut disc = iso.and_then(|i| Gcm::open(&i).ok());
+        let mut disc = g.iso.as_ref().and_then(|i| Gcm::open(i).ok());
         g.work(&mut |n| disc.as_mut()?.read_vanilla(n).ok())
     });
     if let Some(old) = GAME.with(|g| g.replace(new)) {
@@ -389,6 +390,11 @@ pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>) {
         melee_modes::tu::ext_hook::NEW_MATCH = Some(swaps::new_match);
         asset::STAGE_LOOK = Some(hint);
     }
+}
+
+/// This run's mods folder and disc.
+pub fn run_mods() -> Option<(PathBuf, Option<String>)> {
+    game().map(|g| (g.mods.clone(), g.iso.clone()))
 }
 
 /// enabled.txt was written, or a mod came or went.
@@ -633,7 +639,7 @@ mod tests {
     }
     const ROW: usize = 27;
     fn game_of(t: &Tmp) -> Game {
-        Game::new(&t.0, None)
+        Game::new(&t.0, None, None)
     }
     fn pick(g: &Game, turns: &mut HashMap<usize, Turn>, no: u32, strict: bool) -> (String, Vec<(String, ModFile)>) {
         g.pick(Ask { row: ROW, no, strict }, turns, &mut |n| (n == "GrNBa.dat").then(|| vec![0; 64]))
@@ -683,8 +689,13 @@ mod tests {
         let ((look, file), (ground, _)) = (put(1, "pixels"), put(2, "vertices"));
         let g = game_of(&t);
         let two = |strict| {
-            let mut turns = HashMap::new();
-            [1, 2].map(|no| g.pick(Ask { row: 4, no, strict }, &mut turns, &mut |_| Some(Stage::new().dat())).0)
+            let (mut turns, mut bags) = (HashMap::new(), BTreeMap::new());
+            [1, 2].map(|no| {
+                save(&t.0, &bags).unwrap();
+                let look = g.pick(Ask { row: 4, no, strict }, &mut turns, &mut |_| Some(Stage::new().dat())).0;
+                turns.get_mut(&4).unwrap().commit(no, bags.entry("GrZe".into()).or_default());
+                look
+            })
         };
         let mut offline = two(false);
         offline.sort();

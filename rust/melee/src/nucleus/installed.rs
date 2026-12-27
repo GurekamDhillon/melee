@@ -1,11 +1,11 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
+use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use crate::stage_looks;
-use melee_data::modreg::ModSet;
+use melee_data::modreg::{Mod, ModSet};
 use melee_engine::skins_host::Verdict;
 use melee_modes::tu::nucleus_page::{State, Status};
 use std::io;
@@ -171,6 +171,32 @@ pub fn switch(set: &mut ModSet, id: &str, on: bool) -> Option<Result<(), String>
     }
     *set = new;
     Some(Ok(()))
+}
+
+/// Why this run cannot play on Slippi, for the select's panel. Both games have to run on the same data, and only what was
+/// mounted at boot can change it. None: every mounted mod only shows or sounds. Reads and hashes files: never on the
+/// game thread.
+pub fn slippi_block(mods: &Path, boot: &[String], iso: Option<&str>) -> Option<String> {
+    let set = ModSet::load(mods, false);
+    let harmless = |m: &Mod| {
+        let mut files = Vec::new();
+        list_files(&m.payload, "", 0, &mut files);
+        let scripted = !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists();
+        !scripted
+            && match m.kind_str().as_str() {
+                "stage" => stage_looks::mod_is_looks_only(mods, &m.id_str(), iso),
+                "skin" => files.iter().all(|f| f.starts_with("skins/")),
+                _ => files.iter().all(|f| f == "mod.json" || f.starts_with('.') || catalog::shows_or_sounds(f)),
+            }
+    };
+    // one whose folder is gone is still mounted
+    let found = boot.iter().map(|id| set.find(id.as_bytes()).map(|i| &set.mods[i]));
+    let mut blocking = found.filter(|m| !m.is_some_and(harmless)).peekable();
+    blocking.peek()?;
+    Some(match blocking.flatten().find(|m| m.enabled_boot) {
+        Some(m) => format!("Turn off {} to play on Slippi.", melee_modes::tu::nucleus_page::fit(&String::from_utf8_lossy(&m.name), 24)),
+        None => "Restart the game to play on Slippi.".into(),
+    })
 }
 
 // ---- removals
@@ -387,6 +413,44 @@ pub(crate) mod tests {
             let v = scan(&t.0, &Loaded { skins, ..l.clone() }, "");
             assert!(v.iter().any(|m| m.post == 8 && m.refused.is_some() && !m.now));
         }
+    }
+
+    #[test]
+    fn only_looks_go_on_slippi() {
+        use crate::stage_check::tests::Stage;
+        let t = Tmp::new("slippi");
+        let block = |id: &str| slippi_block(&t.0, &ids(&[id]), None);
+        let name = |id: &str| Some(format!("Turn off {id} to play on Slippi."));
+        t.put("skin/mod.json", r#"{"kind":"skin"}"#);
+        t.put("skin/files/skins/a/skin.dat", "x");
+        t.put("song/files/audio/hyaku.hps", "x");
+        t.put("menu/files/MnSlChr.usd", "x");
+        t.put("menu/files/readme.txt", "x");
+        assert_eq!([block("skin"), block("song"), block("menu")], [None, None, None]);
+        // a stage that passes, by what the check remembers; one it never saw
+        t.put("stage/mod.json", r#"{"kind":"stage"}"#);
+        std::fs::create_dir_all(t.0.join("stage/files")).unwrap();
+        std::fs::write(t.0.join("stage/files/GrZe.dat"), Stage::new().dat()).unwrap();
+        assert_eq!(block("stage"), name("stage"));
+        crate::stage_check::verdict(&t.0, "GrZe.dat", &t.0.join("stage/files/GrZe.dat"), &mut |_| Some(Stage::new().dat()));
+        assert_eq!(block("stage"), None);
+        // game data, whoever put it there
+        t.put("nucleus-3-fx/files/EfFxData.dat", "x");
+        t.put("nucleus-3-fx/mod.json", r#"{"name":"Blue Lasers"}"#);
+        t.put("zip/mod.json", "{}");
+        t.put("zip/.nucleus-bundle", "post:9");
+        t.put("zip/PlFx.dat", "x");
+        t.put("script/mod.json", r#"{"kind":"skin","script_overrides":[{"fighter":"fox","clip":{"row":1},"file":"a.txt"}]}"#);
+        t.put("costume/mod.json", r#"{"kind":"skin"}"#);
+        t.put("costume/files/PlFxNr.dat", "x");
+        assert_eq!(block("nucleus-3-fx"), name("Blue Lasers"));
+        assert_eq!([block("zip"), block("script"), block("costume")], ["zip", "script", "costume"].map(name));
+        // off, or its folder gone, but still in use; and one that is on is named first
+        t.put("enabled.txt", "skin\nzip\n");
+        assert_eq!([block("nucleus-3-fx"), block("gone")], [(); 2].map(|_| Some("Restart the game to play on Slippi.".into())));
+        assert_eq!(slippi_block(&t.0, &ids(&["nucleus-3-fx", "skin", "zip"]), None), name("zip"));
+        // on, but not mounted: this run does not use it
+        assert_eq!(slippi_block(&t.0, &[], None), None);
     }
 
     /// A stage's look needs no launch: it is on when it is ticked.

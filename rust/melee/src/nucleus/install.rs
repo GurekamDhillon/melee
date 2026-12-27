@@ -11,8 +11,8 @@
 //!   symbol missing), written through a `.staging-*` folder swapped in whole; other mods replacing the same file are
 //!   recorded in `conflicts` and turned off (the newest install wins); enabled for the next boot. The same layout and
 //!   mod.json as the C, which `melee_data::modreg`'s overlay mounts.
-//! * FIGHTER FILE: only its looks (parts.rs), `mods/nucleus-<post>-looks/{mod.json, looks/<Pl>-<slot>.dat}`. The file is not
-//!   kept, and nothing in the folder has the name of a disc file.
+//! * FIGHTER FILE: only its looks (parts.rs), `mods/nucleus-<post>-looks/{mod.json, looks/<Pl>-<slot>-<file>.dat}`. The
+//!   file itself is never written there, and nothing in the folder has the name of a disc file.
 //! * GD MOD ZIP (a post whose archive carries `mods/<id>/mod.json`): each folder to `mods/<id>/` (never the exe, never
 //!   .exe/.py/.sha256/.zip, never a path outside the folder), a `.nucleus-bundle` marker so only this post's own
 //!   earlier copy is ever replaced (the player's own folder of the same name is kept).
@@ -569,7 +569,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
         let own = (env.reference)(&f.stem).ok_or(format!("this game has no {}", f.stem))?;
         let fighter = f.stem.get(2..4).and_then(catalog::fighter_by_pl).ok_or(format!("{bn}: not a game file name"))?;
         let r = parts::take(fighter, &own, &f.data)?;
-        let looks = r.taken.into_iter().map(|t| (parts::file_name(fighter, t.part), t.dat)).collect();
+        let looks = r.taken.into_iter().map(|t| (parts::file_name(fighter, t.part, f.file_id), t.dat)).collect();
         return Ok(Plan { input: 0, group: "looks".into(), kind: "misc", targets: vec![], what: FIGHTERS[fighter].label.into(), note: r.left_out.join(" "), looks });
     }
     if f.cat != FC_STAGE && f.cat != FC_EFFECT && f.cat != FC_MENU {
@@ -641,7 +641,7 @@ fn source_json(post: &Post) -> String {
 
 pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env, log: &mut dyn FnMut(String)) -> Result<Done, String> {
     let mut plans: Vec<Plan> = Vec::new();
-    let mut first_err = String::new();
+    let (mut first_err, mut left_out) = (String::new(), String::new());
     for (i, f) in input.iter().enumerate() {
         match plan_file(f, env) {
             Ok(mut p) => {
@@ -653,6 +653,9 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             }
             Err(e) => {
                 log(format!("install {}: file {} ({}) refused: {e}", post.id, f.file_id, f.filename));
+                if f.cat == FC_FIGHTER && left_out.is_empty() {
+                    left_out = format!("{}: {e}", f.stem.get(2..4).and_then(catalog::fighter_by_pl).map_or("", |g| FIGHTERS[g].label));
+                }
                 if first_err.is_empty() {
                     first_err = e;
                 }
@@ -665,7 +668,6 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             groups.push(p.group.clone());
         }
     }
-    let mut left_out = String::new();
     let (mut installed, mut ids, mut off, wanted) = (0, Vec::<String>::new(), Vec::<String>::new(), groups.len());
     for g in &groups {
         let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == *g).take(64).collect();
@@ -699,15 +701,7 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
                 files.push((format!("files/{t}"), data.into()));
                 targets.push(t);
             }
-            for (name, dat) in &p.looks {
-                // a post can have a fighter in several colours: the next ones are named by their file
-                let stem = name.trim_end_matches(".dat");
-                let of_part = |n: &str| n.strip_prefix(stem).is_some_and(|r| r.starts_with(['.', '-']));
-                if !files.iter().any(|(n, b)| of_part(n) && **b == **dat) {
-                    let first = !files.iter().any(|f| f.0 == *name);
-                    files.push((if first { name.clone() } else { format!("{stem}-{}.dat", input[p.input].file_id) }, dat.into()));
-                }
-            }
+            files.extend(p.looks.iter().map(|(name, dat)| (name.clone(), dat.into())));
         }
         let conf = if cat == "stage" { Vec::new() } else { find_conflicts(mods, &mod_id, &targets) };
         let desc = format!(
@@ -753,8 +747,9 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
         }
         installed += 1;
         ids.push(mod_id.clone());
-        if let Some(p) = sub.iter().find(|p| !p.looks.is_empty() && !p.note.is_empty()) {
-            left_out = p.note.clone();
+        if let Some(p) = sub.iter().find(|p| left_out.is_empty() && !p.looks.is_empty()) {
+            // the page has room for one sentence; the log has them all
+            left_out = p.note.split_inclusive(". ").next().unwrap_or("").trim_end().into();
         }
         log(format!("install {}: {mod_id}: {} file(s) for {grp_name}", post.id, files.len() - 1));
     }
@@ -988,9 +983,9 @@ mod tests {
         // a second post for the same part: both stay on, and the attack data made no difference to the file
         assert_eq!(install_marths(&t.0, 2, vec![changed(false)], &mut |_| {}).unwrap().note, "");
         let (a, b) = (t.0.join("nucleus-1-looks"), t.0.join("nucleus-2-looks"));
-        assert_eq!((files_of(&a), files_of(&b)), (vec!["looks/Ms-1.dat".to_string(), "mod.json".into()], vec!["looks/Ms-1.dat".to_string(), "mod.json".into()]));
-        let look = std::fs::read(a.join("looks/Ms-1.dat")).unwrap();
-        assert!(look == std::fs::read(b.join("looks/Ms-1.dat")).unwrap() && melee_engine::part_looks::load(&look).is_ok());
+        assert_eq!((files_of(&a), files_of(&b)), (vec!["looks/Ms-1-70.dat".to_string(), "mod.json".into()], vec!["looks/Ms-1-70.dat".to_string(), "mod.json".into()]));
+        let look = std::fs::read(a.join("looks/Ms-1-70.dat")).unwrap();
+        assert!(look == std::fs::read(b.join("looks/Ms-1-70.dat")).unwrap() && melee_engine::part_looks::load(&look).is_ok());
         let ids = ["nucleus-1-looks".to_string(), "nucleus-2-looks".into()];
         assert_eq!(super::super::installed::set_on(&t.0, &ids, true).unwrap(), "");
         let on = || live_mods::on(&melee_data::modreg::ModSet::load(&t.0, false), Kind::Part).map(|m| m.id_str()).collect::<Vec<_>>();
@@ -998,7 +993,7 @@ mod tests {
         // nothing of it is mounted, whatever its folder holds
         t.put("nucleus-1-looks/files/PlMs.dat", "x");
         let m = crate::mods::Mods::open(&t.0, None).unwrap();
-        assert!(m.active.is_empty() && m.lookup("PlMs.dat").is_none() && m.lookup("Ms-1.dat").is_none());
+        assert!(m.active.is_empty() && m.lookup("PlMs.dat").is_none() && m.lookup("Ms-1-70.dat").is_none());
         // removed: gone at once, and its folder at the next launch
         super::super::installed::mark_removed(&t.0, &ids[..1]).unwrap();
         assert_eq!(on(), ["nucleus-2-looks"]);
@@ -1017,7 +1012,11 @@ mod tests {
         assert_eq!(refused(marth(|b, at| b.put_u8(at.attack, 9))), "It only changes attack data, which is left out.");
         assert_eq!(refused(marth(|_, _| {})), "It is the same as the disc's file.");
         assert_eq!(refused(dat(&["ftDataMars"])), "The game could not read this fighter file.");
-        assert_eq!(refused(dat(&["ftDataFox"])), "The game could not read this fighter file.");
+        // another fighter's
+        let mut fox = marth(|b, at| b.put_u8(at.picture[0], 7));
+        let at = fox.windows(10).position(|w| w == b"ftDataMars").unwrap();
+        fox[at..at + 10].copy_from_slice(b"ftDataFox\0");
+        assert_eq!(refused(fox), "The game could not read this fighter file.");
         assert!(subdirs(&t.0).is_empty());
     }
     #[test]
@@ -1029,9 +1028,13 @@ mod tests {
                 b.put_u8(at.picture[1], two);
             })
         };
-        let r = install_marths(&t.0, 1, vec![file(1, 7), file(2, 7), marth(|_, _| {})], &mut |_| {}).unwrap();
-        assert_eq!((r.good, r.bad), (1, 1));
-        assert_eq!(files_of(&t.0.join("nucleus-1-looks/looks")), ["Ms-0-71.dat", "Ms-0.dat", "Ms-1.dat"]);
+        let r = install_marths(&t.0, 1, vec![file(1, 7), file(2, 0), marth(|_, _| {})], &mut |_| {}).unwrap();
+        assert_eq!((r.good, r.bad, r.note.as_str()), (1, 1, "Marth: It is the same as the disc's file."));
+        let looks = t.0.join("nucleus-1-looks/looks");
+        assert_eq!(files_of(&looks), ["Ms-0-70.dat", "Ms-0-71.dat", "Ms-1-70.dat"]);
+        // a new version of the post has one of them: the others go
+        let r = install_marths(&t.0, 1, vec![file(3, 0)], &mut |_| {}).unwrap();
+        assert_eq!((r.note.as_str(), files_of(&looks)), ("", vec!["Ms-0-70.dat".to_string()]));
     }
     #[test]
     fn a_crash_between_renames_loses_nothing() {

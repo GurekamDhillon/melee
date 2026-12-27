@@ -359,7 +359,8 @@ pub struct NcMod {
     pub tries: u32,
 }
 
-fn slot_from_filename(fn_: &str) -> Option<(String, String)> {
+/// The fighter's code, the colour's or "", and whether the name says no more: "PlFx.dat", not "PlFxAJ.dat".
+fn slot_from_filename(fn_: &str) -> Option<(String, String, bool)> {
     let b = fn_.as_bytes();
     for p in 0..b.len() {
         if b[p] != b'P' || b.get(p + 1) != Some(&b'l') || (p > 0 && b[p - 1].is_ascii_alphabetic()) {
@@ -374,7 +375,7 @@ fn slot_from_filename(fn_: &str) -> Option<(String, String)> {
         } else {
             String::new()
         };
-        return Some((pl, col));
+        return Some((pl, col, !b.get(p + 4).is_some_and(|c| c.is_ascii_alphabetic())));
     }
     None
 }
@@ -398,7 +399,7 @@ fn classify(f: &mut NcFile, file_type: &str, post: usize) {
     if f.costume {
         f.cat = FC_COSTUME;
         f.supported = true;
-    } else if let (FC_OTHER, Some(g), true) = (f.cat, slot_f, ext_ok) {
+    } else if let (FC_OTHER, Some(g), true) = (f.cat, slot_f, ext_ok && slot.as_ref().is_some_and(|s| s.2)) {
         // only its looks are taken (parts.rs)
         (f.cat, f.stem, f.supported) = (FC_FIGHTER, format!("Pl{}.dat", FIGHTERS[g].pl), true);
     }
@@ -435,9 +436,10 @@ fn gnum(j: &Json, k: &str, d: i64) -> i64 {
     }
 }
 
-/// A mod folder name in a GD mod zip: 1..40 of [A-Za-z0-9_-], not starting with '-'.
+/// A mod folder name in a GD mod zip: 1..40 of [A-Za-z0-9_-], not starting with '-', and not one that a loose install
+/// makes: what is in those was checked.
 pub fn bundle_id_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 40 && !s.starts_with('-') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    !s.is_empty() && s.len() <= 40 && !s.starts_with('-') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') && crate::live_mods::group(&s.to_ascii_lowercase()).is_none()
 }
 
 #[derive(Default)]
@@ -712,6 +714,18 @@ pub fn variant_skip(files: &[NcFile], i: usize) -> bool {
     files[i].costume && is_animelee(&files[i]) && files.iter().enumerate().any(|(k, f)| k != i && f.costume && f.fighter == files[i].fighter && !is_animelee(f))
 }
 
+/// This file of the post is one to install.
+pub fn usable(m: &NcMod, i: usize) -> bool {
+    let f = &m.files[i];
+    match f.cat {
+        _ if m.typ == T_COSTUME => f.costume && f.fighter.is_some_and(|g| FIGHTERS[g].installable) && !variant_skip(&m.files, i),
+        FC_COSTUME => false,
+        // there for its moves, which are not taken
+        FC_FIGHTER if m.typ == T_GAMEPLAY => false,
+        _ => f.supported,
+    }
+}
+
 pub fn http_reason(status: u32) -> &'static str {
     match status {
         404 | 410 => "The author may have removed this file.",
@@ -765,15 +779,13 @@ pub fn why_not(m: &NcMod) -> &'static str {
     if m.files.is_empty() {
         return "The site lists no files yet.";
     }
-    // a gameplay post's fighter file is there for its moves, which are not taken
-    let usable = |f: &NcFile| cat_why_not(f.cat, f.supported).is_empty() && (m.typ != T_GAMEPLAY || f.cat != FC_FIGHTER);
-    if m.files.iter().any(usable) {
+    if (0..m.files.len()).any(|i| usable(m, i)) {
         return "";
     }
     if m.typ == T_GAMEPLAY {
         return "It changes the game's own code.";
     }
-    cat_why_not(m.files[0].cat, m.files[0].supported)
+    m.files.iter().map(|f| cat_why_not(f.cat, f.supported)).find(|w| !w.is_empty()).unwrap_or(cat_why_not(FC_OTHER, false))
 }
 
 // ---------------------------------------------------------------- time
@@ -1177,6 +1189,16 @@ mod tests {
         }
         assert_eq!(file("costume", "PlFx.dat", "other").0, FC_COSTUME);
         assert_eq!(file("effects", "PlFxNr.dat", "other").0, FC_COSTUME);
+        for name in ["PlFxNr.dat", "PlFxAJ.dat", "PlKbCpFx.dat"] {
+            assert_eq!(file("effects", name, "effect_dat").2, "Not a file the game can load.");
+        }
+        let two = r#"{"id":1,"filename":"PlFx.dat","file_type":"effect_dat"},{"id":2,"filename":"EfFxData.dat","file_type":"effect_dat"}"#;
+        for (typ, want) in [("effects", [true, true]), ("gameplay_mod", [false, true])] {
+            let mut c = Catalog::default();
+            c.apply(&Json::parse(&crate::nucleus::test_mod(1, typ, "T", two)).unwrap());
+            assert_eq!([0, 1].map(|i| usable(&c.m[0], i)), want);
+        }
+        assert!(bundle_id_ok("nucleus-pack") && bundle_id_ok("my-looks") && !bundle_id_ok("nucleus-5-looks") && !bundle_id_ok("Nucleus-5-Looks"));
         assert_eq!(file("gameplay_mod", "PlFx.dat", "effect_dat").2, "It changes the game's own code.");
         assert_eq!(file("effects", "PlCo.dat", "effect_dat").2, "Not a file the game can load.");
         assert_eq!(iso(0), "1970-01-01T00:00:00Z");

@@ -1220,7 +1220,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         .files
         .iter()
         .enumerate()
-        .filter(|(i, f)| if m.typ == catalog::T_COSTUME { f.costume && f.fighter.is_some_and(|g| catalog::FIGHTERS[g].installable) && !catalog::variant_skip(&m.files, *i) } else { f.supported && f.cat != catalog::FC_COSTUME })
+        .filter(|(i, _)| catalog::usable(m, *i))
         .map(|(_, f)| f)
         .collect();
     let total = usable.len() as u32;

@@ -74,12 +74,13 @@ pub fn part_name(fighter: usize, part: Part) -> String {
     name.map_or_else(|| format!("Part {slot}"), |n| n.to_string())
 }
 
-/// Its look's file in the mod's folder.
-pub fn file_name(fighter: usize, part: Part) -> String {
+/// Its look's file in the mod's folder. `file`: the site's number of the file it is from: a post can have a fighter in
+/// several colours, and a name keeps its look when the post changes.
+pub fn file_name(fighter: usize, part: Part, file: i64) -> String {
     let pl = FIGHTERS[fighter].pl;
     match part {
-        Part::Item(slot) => format!("looks/{pl}-{slot}.dat"),
-        Part::Trail => format!("looks/{pl}-trail.dat"),
+        Part::Item(slot) => format!("looks/{pl}-{slot}-{file}.dat"),
+        Part::Trail => format!("looks/{pl}-trail-{file}.dat"),
     }
 }
 
@@ -119,7 +120,8 @@ struct Copier<'a> {
     /// The joints of the part's own tree. Its meshes may name no other.
     tree: HashSet<u32>,
     to: DatBuilder,
-    done: HashMap<(Kind, u32), u32>,
+    /// Where the copy is, and how many things the game makes from it: what two others share, it makes twice.
+    done: HashMap<(Kind, u32), (u32, u32)>,
     /// What is being copied, from the root down.
     open: Vec<(Kind, u32)>,
     /// Work left for this part. A small file can name the same things again and again.
@@ -432,7 +434,7 @@ impl<'a> Copier<'a> {
 
     /// Err: outside the file, or a list that loops (the game would follow it for ever).
     fn copy(&mut self, k: Kind, at: u32) -> Result<u32, String> {
-        if let Some(&new) = self.done.get(&(k, at)) {
+        if let Some(&(new, _)) = self.done.get(&(k, at)) {
             if self.open.contains(&(k, at)) && self.open.last().is_some_and(|o| o.0 == k) {
                 return Err("a list that loops".into());
             }
@@ -457,21 +459,30 @@ impl<'a> Copier<'a> {
             // a class name: no article has one, and one the game knows would change how it is drawn
             self.to.put_u32(new, 0);
         }
-        self.done.insert((k, at), new);
+        self.done.insert((k, at), (new, 0));
         self.open.push((k, at));
+        let mut made = !plain as u32;
         for (o, kind) in pointers {
             if let Some(t) = self.from.ptr(at + o)? {
-                let t = self.copy(kind, t)?;
-                self.to.put_ptr(new + o, t);
+                let to = self.copy(kind, t)?;
+                self.to.put_ptr(new + o, to);
+                // a mesh only names its joints
+                if kind != Joint || k == Joint {
+                    made += self.done[&(kind, t)].1;
+                    if made > MAX_MADE {
+                        return Err("too much for the game to make".into());
+                    }
+                }
             }
         }
+        self.done.insert((k, at), (new, made));
         self.open.pop();
         Ok(new)
     }
 
     /// The bones of the copied joint `at` come from the disc's joint `disc`, bit for bit.
     fn bones(&mut self, d: &Archive, disc: u32, at: u32) -> Result<(), String> {
-        let new = self.done[&(Joint, at)];
+        let new = self.done[&(Joint, at)].0;
         let flags = d.word(disc + 4)? & !RENDER_FLAGS | self.from.word(at + 4)? & RENDER_FLAGS;
         self.to.put_u32(new + 4, flags);
         self.to.data[new as usize + 0x14..new as usize + 0x38].copy_from_slice(&d.bytes(disc, 0x40)?[0x14..0x38]);
@@ -508,6 +519,9 @@ pub fn take(fighter: usize, disc: &[u8], file: &[u8]) -> Result<Report, String> 
 fn parse(dat: &[u8]) -> Result<Archive, String> {
     Archive::parse(dat).map(|a| Archive { lax: true, ..a })
 }
+
+/// The most things one model or animation makes in the game. The disc's largest makes 446.
+const MAX_MADE: u32 = 1 << 12;
 
 /// The largest file read or written, many times what a fighter's is.
 const MAX_FILE: usize = 8 << 20;
@@ -615,6 +629,8 @@ fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Res
             continue;
         };
         match of_file.part(&d, jd, jf, &sf[..sd.len().min(sf.len())]) {
+            // parts that share things in the file do not in their copies
+            Ok(dat) if report.taken.iter().map(|t| t.dat.len()).sum::<usize>() + dat.len() > MAX_FILE => return Err("too large".into()),
             Ok(dat) => report.taken.push(Taken { part, dat }),
             Err(e) => {
                 eprintln!("nucleus: {label}: {e}");
@@ -905,6 +921,43 @@ pub(crate) mod tests {
         for (what, edit) in edits {
             let e = after(edit).err();
             assert!(matches!(e.as_deref(), Some("Part 0: this part doesn't work yet." | "The game could not read this fighter file.")), "{what}: {e:?}");
+        }
+        // small, but a lot of work or a lot to make
+        // `n` copies of the thing at `first` after it, `next` in each leading on
+        fn chain(b: &mut DatBuilder, first: u32, len: usize, next: u32, pointers: &[u32], n: usize) {
+            let of = b.data[first as usize..][..len].to_vec();
+            let mut last = first;
+            for _ in 0..n {
+                let x = b.alloc(len, 4);
+                b.data[x as usize..].copy_from_slice(&of);
+                for &o in pointers {
+                    b.put_ptr(x + o, u32::from_be_bytes(of[o as usize..][..4].try_into().unwrap()));
+                }
+                b.put_ptr(last + next, x);
+                last = x;
+            }
+        }
+        let much: [(&str, Edit); 3] = [
+            ("meshes that share their textures", |b, at| {
+                chain(b, at.texture[0], 0x5C, 4, &[0x4C, 0x50], 200);
+                chain(b, at.mesh[0], 0x10, 4, &[8, 0xC], 200);
+            }),
+            ("animations that share a long track", |b, at| {
+                let keys = b.alloc(3 << 20, 4);
+                b.data[keys as usize..].as_chunks_mut().0.iter_mut().for_each(|k| *k = [1, 0, 1]);
+                b.put_ptr(at.track[0] + 0x10, keys);
+                b.put_u32(at.track[0] + 4, 3 << 20);
+                chain(b, at.texture_anim[0], 0x18, 0, &[8, 0xC, 0x10], 6);
+            }),
+            ("a wait that is too long", |b, at| {
+                let keys = b.alloc(8, 4);
+                b.data[keys as usize..].copy_from_slice(&[1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]);
+                b.put_ptr(at.track[0] + 0x10, keys);
+                b.put_u32(at.track[0] + 4, 8);
+            }),
+        ];
+        for (what, edit) in much {
+            assert_eq!(after(edit).err().as_deref(), Some("Part 0: this part doesn't work yet."), "{what}");
         }
         // a place in a picture that the file calls a pointer is part of the picture
         assert!(after(|b, at| b.put_ptr(at.picture[0] + 4, at.mesh[0])).is_ok());

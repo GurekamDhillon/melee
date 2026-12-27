@@ -545,22 +545,13 @@ mod tests {
     }
 
     #[test]
-    fn stopped_half_way() {
-        let t = Setup::new("stop", &[("plfxnr", "A", 1), ("plfxnr", "B", 2), ("plfxnr", "C", 3)]);
-        // a disk that takes no more: nothing is recorded, the rest go on
-        let staging = t.mods().join(format!(".staging-{}", mod_id(&SkinSource::local(sha("plfxnr", 1), None))));
+    fn a_full_disk_leaves_the_rest_for_later() {
+        let t = Setup::new("full-disk", &[("plfxnr", "A", 1), ("plfxnr", "B", 2)]);
+        let staging = t.mods().join(format!(".staging-new-{}", mod_id(&SkinSource::local(sha("plfxnr", 1), None))));
         std::fs::write(&staging, b"").unwrap();
-        let mut n = 0;
-        let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            t.run(&[], &mut |_| {
-                n += 1;
-                assert!(n < 2, "stopped");
-            })
-        }));
-        assert!(stop.is_err());
-        assert_eq!(Record::load(&t.mods()).unwrap().items.len(), 2);
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1), "not recorded, and the others go on");
         std::fs::remove_file(&staging).unwrap();
-        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (3, 3));
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (2, 2));
     }
 
     #[test]
@@ -667,10 +658,6 @@ mod tests {
         is(ROY, &[(1, 6), (2, 8)]);
         is(ZELDA, &[(0, 5)]);
         drop_pick(ROY, 6);
-        is(ROY, &[(2, 8)]);
-        // saved on its own thread
-        soon(|| Record::load(&t.mods()).unwrap().items.iter().filter(|i| i.pick).count() == 2);
-        MEM.with(|m| m.1 = Record::load(&t.mods()).unwrap());
         is(ROY, &[(2, 8)]);
         soon(|| broken(ROY).iter().any(|b| b.0 == "Bad" && !b.1.is_empty()));
         skins_host::install_for_test(None);

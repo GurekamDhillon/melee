@@ -75,7 +75,7 @@ fn lossy(b: &[u8]) -> String {
 
 // ---- the retail stage table (gw_stageskin.inc) --------------------------------------------------
 
-/// (GrKind, the name its code asks for), by the row number of [`skin_file_retail`].
+/// (external stage id, the name its code asks for), by the row number of [`skin_file_retail`].
 pub const RETAIL: [(i32, &str); 29] = [
     (2, "GrIz.dat"),
     (3, "GrPs"),

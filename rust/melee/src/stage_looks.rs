@@ -383,9 +383,9 @@ pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>) {
         old.cv.notify_all();
     }
     unsafe {
-        melee_world::tu::ground::ext::hook::StageSkin_ApplyForLoad = Some(|gr, _, phase| {
+        melee_world::tu::ground::ext::hook::StageSkin_ApplyForLoad = Some(|_, file, phase| {
             let _h = melee_engine::arena::SysScope::enter();
-            apply(gr, phase)
+            apply(file, phase)
         });
         melee_modes::tu::ext_hook::NEW_MATCH = Some(swaps::new_match);
         asset::STAGE_LOOK = Some(hint);
@@ -415,8 +415,8 @@ pub fn set_run(strict: bool, demo: bool) {
 }
 
 /// The stage may be loaded soon. True: its look is being read, and [`tick`] hints it when it is there.
-fn hint(gr: i32) -> bool {
-    let (Some(g), Some(row)) = (game(), row(gr)) else { return false };
+fn hint(file: *const i8) -> bool {
+    let (Some(g), Some(row)) = (game(), row(file)) else { return false };
     let Ok(mut s) = g.s.try_lock() else { return false };
     let ask = Ask { row, no: swaps::match_no() + 1, strict: STRICT.load(Relaxed) };
     if s.rows >> row & 1 == 0 {
@@ -441,23 +441,30 @@ pub fn tick() {
         Err(_) => return,
     };
     for (row, files) in new {
+        let gr = asset::stage_grkind(RETAIL[row].0);
         // the transformations are read in the match, into a buffer of their own
         match files.iter().filter(|(n, _)| n.len() == stem(row).len() + 4).max_by_key(|(n, _)| n.ends_with(".usd")) {
-            Some((name, file)) => asset::hint_look(name, file, RETAIL[row].0),
-            None => asset::hint_stage(RETAIL[row].0),
+            Some((name, file)) => asset::hint_look(name, file, gr),
+            None => asset::hint_stage(gr),
         }
     }
 }
 
-fn row(gr: i32) -> Option<usize> {
-    RETAIL.iter().position(|r| r.0 == gr)
+/// The stage's row, by the name its code asks for ("/GrPs", "GrSt.dat").
+fn row(file: *const i8) -> Option<usize> {
+    if file.is_null() {
+        return None;
+    }
+    let name = unsafe { std::ffi::CStr::from_ptr(file) }.to_string_lossy();
+    let name = name.trim_start_matches('/').trim_end_matches(".dat");
+    (0..RETAIL.len()).find(|&r| stem(r) == name)
 }
 
 /// `StageSkin_ApplyForLoad`: phase 1 comes just before the preload cache takes the stage's files by name, maybe more
 /// than once; phase 2 just before the stage opens them. The cache's file and the table's must be the same one, so only
 /// phase 1 changes the table.
-fn apply(gr: i32, phase: i32) {
-    let (Some(g), Some(row)) = (game(), row(gr)) else { return };
+fn apply(file: *const i8, phase: i32) {
+    let (Some(g), Some(row)) = (game(), row(file)) else { return };
     let shown = g.lock().shown.as_ref().map(|s| s.0);
     if phase == 1 || shown.is_none_or(|s| s.row != row) {
         // the one-player modes choose no stage: the next one they load is a new match
@@ -705,6 +712,12 @@ mod tests {
         put(1, "vertices");
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
         assert_eq!(two(true), ["", ""]);
+    }
+
+    #[test]
+    fn every_name_the_game_asks_for_is_a_row() {
+        let of = |s: &str| row(std::ffi::CString::new(s).unwrap().as_ptr());
+        assert_eq!([of("/GrPs"), of("/GrNBa.dat"), of("GrSt.dat"), of("/GrPs1.dat"), of("/GrNKr.dat")], [Some(1), Some(ROW), Some(6), None, None]);
     }
 
     /// The hook's side, with the worker running: a preload may come more than once, a restart is the same match, and

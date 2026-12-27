@@ -2967,10 +2967,13 @@ static mut HIDDEN_N: usize = 0;
 static mut HIDDEN_ROOT: *mut HSD_JObj = ::core::ptr::null_mut();
 unsafe fn preview_hide(root: *mut HSD_JObj) {
     unsafe fn walk(j: *mut HSD_JObj) {
-        if (*j).flags as u32 & JOBJ_HIDDEN as u32 == 0 && HIDDEN_N < 256 {
+        if (*j).flags as u32 & JOBJ_HIDDEN as u32 == 0 {
             (*j).flags |= JOBJ_HIDDEN as u32_0;
-            HIDDEN_BY_US[HIDDEN_N] = j;
-            HIDDEN_N += 1;
+            // once each: the animation can show a joint again every frame
+            if HIDDEN_N < 256 && !HIDDEN_BY_US[..HIDDEN_N].contains(&j) {
+                HIDDEN_BY_US[HIDDEN_N] = j;
+                HIDDEN_N += 1;
+            }
         }
         if (*j).flags as u32 & (1 << 12) != 0 {
             return; // an instance's child is another tree

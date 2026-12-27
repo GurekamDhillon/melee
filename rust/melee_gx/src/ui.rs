@@ -1298,7 +1298,8 @@ impl Renderer {
     }
 
     /// Hand this present's UI to the renderer: uploads the used instance range and the atlas regions changed since
-    /// the last call. `None` (or an empty frame) draws no UI.
+    /// the last call. `None` (or an empty frame) draws no UI. One `atlas` per renderer: a second one's glyphs would go
+    /// over the pictures in the first one's page.
     pub fn set_ui(&mut self, frame: Option<&UiFrame>, atlas: &mut Atlas) {
         let Some(f) = frame.filter(|f| !f.quads.is_empty() || f.hide_gx) else {
             if let Some(g) = self.ui.as_mut() {

@@ -184,7 +184,7 @@ pub fn replay_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut stack: Vec<(PathBuf, usize)> = dirs.iter().map(|d| (d.clone(), 0)).collect();
     let mut seen = std::collections::HashSet::new(); // one of `dirs` may be inside another
     while let Some((d, depth)) = stack.pop() {
-        if !d.canonicalize().is_ok_and(|d| seen.insert(d)) {
+        if !seen.insert(d.canonicalize().unwrap_or_else(|_| d.clone())) {
             continue;
         }
         let Ok(rd) = std::fs::read_dir(&d) else { continue };

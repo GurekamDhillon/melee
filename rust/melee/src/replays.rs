@@ -57,7 +57,7 @@ fn slp_start_at(d: &[u8]) -> Option<String> {
     let n = *r.get(2)? as usize;
     let s = std::str::from_utf8(r.get(3..3 + n)?).ok()?;
     let t = crate::nucleus::catalog::parse_iso(s).filter(|t| (0..32_503_680_000).contains(t))?;
-    Some(if s.ends_with('Z') { date_of(t) } else { format!("{} {}", &s[..10], &s[11..16]) })
+    Some(if s.ends_with('Z') { date_of(t) } else { crate::nucleus::catalog::iso(t)[..16].replace('T', " ") })
 }
 
 /// An m-ex disc's own fighters and stages need that disc.
@@ -172,24 +172,22 @@ fn read_newest(dirs: &[PathBuf], a: &str, to: SyncSender<Line>) {
     let _ = files.iter().filter_map(|p| read_entry(p)).filter(|e| e.plays).take(NEWEST).try_for_each(|e| to.send(row(&e, a)));
 }
 
-/// The page's last visit: its worker, the rows that have come from it, and what A does on them, for the bar.
+/// The page's last visit: its worker, and the rows that have come from it.
 #[derive(Default)]
 struct Visit {
     worker: Option<Receiver<Line>>,
     rows: Arc<Vec<Line>>,
-    a: &'static str,
 }
 static VISIT: SysStatic<Visit> = SysStatic::new(Visit::default);
 
-/// The page opens.
+/// The page opens. `a`: what A does there, for the bar.
 pub fn read(a: &'static str) {
     visit(move |to| read_newest(&crate::links::replay_dirs(), a, to));
-    VISIT.with(|v| v.a = a);
 }
 
-/// One of its files is gone.
-pub fn read_again() {
-    read(VISIT.with(|v| v.a));
+/// This file is gone, so its row goes too.
+pub fn gone(p: &Path) {
+    VISIT.with(|v| Arc::make_mut(&mut v.rows).retain(|l| Path::new(&l.key) != p));
 }
 
 /// Nobody hears the worker of the visit before. This one waits when nobody takes its rows: the page was left.
@@ -391,6 +389,7 @@ mod tests {
         };
         assert_eq!(date("2026-12-04T21:03:05Z"), date_of(1_796_418_185));
         assert_eq!(date("2018-06-22T07:52:59"), "2018-06-22 07:52", "without a Z it is the console's own clock");
+        assert_eq!(date("2018-06-22T07%+9:59"), "2018-06-22 07:09", "none of the file's own letters");
         for no_date in ["1899-12-30T00:00:00Z", "4000-01-01T00:00:00Z", "soon"] {
             assert_eq!(date(no_date), date_of(60), "the file's own time");
         }
@@ -410,11 +409,13 @@ mod tests {
         while keys().is_none() {} // the first rows are there before the last ones are read
         assert_eq!(keys().as_deref(), Some("old"));
         let new = visit(move |to| {
-            let _ = say(to, "new");
+            let _ = say(to.clone(), "new").and_then(|_| say(to, "gone"));
         });
         go.send(()).unwrap();
         (old.join().unwrap(), new.join().unwrap());
-        assert_eq!(keys().as_deref(), Some("new"));
+        assert_eq!(keys().as_deref(), Some("new gone"));
+        gone(Path::new("gone"));
+        assert_eq!(keys().as_deref(), Some("new"), "a file that is gone takes only its own row along");
         let (go, wait) = channel::<()>();
         let empty = visit(move |_| drop(wait.recv()));
         assert_eq!(keys(), None, "still reading");

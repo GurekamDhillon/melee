@@ -21,29 +21,25 @@ TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "build" / "cargo")
 # our own copy (Windows: with its PDB, the rollback mask): on Linux the tests' build puts another exe in its place
 EXE = OUT / "build" / ("melee.exe" if WIN else "melee")
 BUDGET = 180    # seconds
-# a shipped exe knows melee.rs and the owner's sign-in: no ladder, no sign-in page, no account file, and its uploads go to a
-# dead port. For games only: auth.rs builds the client id and the issuer into the exe when they are set for cargo
+# a shipped exe knows melee.rs and the owner's sign-in: no ladder, no sign-in page, no account file, no skins from the site, and
+# its uploads go to a dead port. For games only: auth.rs builds the client id and the issuer into the exe when cargo has them
 OFFLINE = {"MELEE_LADDER_CLIENT_ID": "?", "MELEE_LADDER_ISSUER": "http://127.0.0.1:9", "MELEE_LADDER_NO_BROWSER": "1",
            "MELEE_LADDER_ACCOUNT": (OUT / "no-account.json").as_posix(), "MELEE_LADDER_API_LOOPBACK": "9",
+           "MELEE_SKIN_SEEDS": "0",
            "MELEE_SPEED": "4"}  # and their clock runs four times as fast: in real time a match mostly waits (--exe: real time)
 KEEP_MB = int(os.environ.get("GATE_KEEP_MB", 2000))  # left free for the machine's other programs
-# builds through a compiler wrapper (notes/buildspeed.md): it starts more than one compile only into free memory
+GAMES = int(os.environ.get("GATE_GAMES", 99))        # game checks at a time, of one or two games each
+# builds through a compiler wrapper (notes/fastbuild.md): it starts more than one compile, for all of them, only into free memory
 WRAPPED = os.environ.get("RUSTC_WORKSPACE_WRAPPER", (REPO / "rust/.cargo/config.toml").is_file())
 
 GOLDEN = '"$EXE" golden --engine tu --iso "$GW_ISO_VANILLA" --out "$OUT/a.csv" --scenario {0} --frames {1}'
 SAME = GOLDEN + ' && "$PY" "$T/compare_golden.py" docs/rust-port/golden/{0}.csv "$OUT/a.csv"'
 SLP = 'bash "$T/slippi/own_slp_check.sh" "$OUT" $PORT'
 CARGO = "cd rust && cargo"
-# the crates whose own tests need no C oracle (the oracle suites: attic.py restore oracles), with test files and without
-TESTED = "-p melee -p melee_net -p melee_gx -p melee_platform -p melee_engine"
-TESTED_ALL = TESTED + " -p melee_core -p melee_ladder -p melee_modes"
-# name, memory, the step before it, what to build. Three calls, as one takes too much memory beside the games; the slowest
-# tests come first. Always with -p melee: without it cargo picks other features and builds every crate again
-TEST_BUILDS = [
-    ("build-tests", 1500, "build", f"--test '*' {TESTED}"),
-    ("build-tests-lib", 3000, "build-tests", f"--lib {TESTED_ALL}"),
-    ("build-tests-exe", 4300, "build-tests-lib", f"--bins {TESTED_ALL}"),
-]
+# the crates whose own tests need no C oracle (the oracle suites: attic.py restore oracles). Always with -p melee: without it
+# cargo picks other features and builds every crate again
+TESTS = ("test --no-run --message-format=json-render-diagnostics --profile fast --lib --bins --test all --test script_host "
+         "-p melee -p melee_net -p melee_gx -p melee_platform -p melee_engine -p melee_core -p melee_ladder -p melee_modes")
 
 # name, memory at its peak in MB, command. In a command: $EXE; $OUT, the step's own directory; $PORT, the first of its
 # eight UDP ports; $T, tools/rust-port; $PY.
@@ -95,8 +91,8 @@ class Step:
     def __init__(self, name, mb, cmd, after=(), env=None, cwd=REPO, limit=600, quiet=False):
         self.name, self.mb, self.cmd, self.after, self.env, self.cwd = name, mb, cmd, after, env or {}, cwd
         self.limit, self.quiet, self.ok = limit, quiet, None
-        if WRAPPED and name.startswith("build") and not env:
-            self.mb = min(mb, 2000)
+        if WRAPPED and name.startswith("build"):
+            self.mb = 1000
 
     def start(self, port):
         self.dir = OUT / self.name.replace("/", "_")
@@ -147,18 +143,19 @@ def free_mb():
     return min(m[2], m[4]) >> 20
 
 
-def unit_steps(built):
-    """One step per test program `built` names. Each test runs in its own process (.cargo/config.toml): the engine's,
-    which load the disc, four at a time."""
+def unit_steps(log, known):
+    """One step per test program that cargo has linked by now and that is not in `known`. Each test runs in its own process
+    (.cargo/config.toml): the engine's, which load the disc, four at a time."""
     out = []
-    for line in built.splitlines():
+    for line in log.read_text("utf-8", "replace").split("\n")[:-1]:  # (the last one may not be complete)
         m = json.loads(line) if line.startswith('{"reason":"compiler-artifact"') else {}
-        if m.get("executable") and m["profile"]["test"]:
+        if m.get("executable") and m["profile"]["test"] and m["executable"] not in known:
+            known.add(m["executable"])
             pkg = Path(m["manifest_path"]).parent
             big = pkg.name in ("melee", "melee_engine", "melee_modes")
             out.append(Step(f"unit-{pkg.name}/{m['target']['name']}", 200, [m["executable"]], quiet=True, cwd=pkg,
-                            # its frame-time limits (acquire.rs) fail beside other work
-                            after=("*",) if m["target"]["name"] == "melee_platform" else (),
+                            # its frame-time limits (acquire.rs) fail beside other work; on Windows it goes before all other work
+                            after=("*",) if m["target"]["name"] == "melee_platform" and not WIN else (),
                             env={"CARGO_MANIFEST_DIR": str(pkg), "RUST_TEST_THREADS": "4" if big else "8"}))
     return out
 
@@ -176,11 +173,11 @@ def main():
         sys.exit(f"gate: CARGO_TARGET_DIR={TARGET} is outside this worktree (notes/buildspeed.md; ALLOW_SHARED_TARGET=1 allows it)")
 
     steps = [Step("build", 5000, f'{CARGO} build -p melee --profile fast && cp "{(TARGET / "fast").as_posix()}"/{"melee.{exe,pdb}" if WIN else "melee"} "$OUT"', limit=3600),
-             # what ships has the real-net feature: its code compiles only here, and always without the wrapper, which can miss
-             # an import a file lacks. The same call writes the MIR the console-arithmetic lint reads
-             Step("build-check", 4000, '"$PY" "$T/semantics_lint.py"', limit=3600, env={"RUSTC_WORKSPACE_WRAPPER": ""}),
+             # what ships has the real-net feature: its code compiles only here, and from the sources as they are (the wrapper's
+             # copies can hide that a file lacks an import). The same call writes the MIR the console-arithmetic lint reads
+             Step("build-check", 4000, '"$PY" "$T/semantics_lint.py"', limit=3600, env={"QUICKBUILD": "exact"}),
              *(Step(*l) for l in LINTS),
-             *(Step(n, mb, f"{CARGO} test --no-run --message-format=json-render-diagnostics --profile fast {c}", after=(a,), limit=3600, quiet=True) for n, mb, a, c in TEST_BUILDS),
+             Step("build-tests", 6000, f"{CARGO} {TESTS}", after=("build",), limit=3600),
              *(Step(*g, after=("build",), env=OFFLINE) for g in GAME)]
     if a.exe:
         global EXE
@@ -200,7 +197,7 @@ def main():
     if not os.environ.get("GW_ISO_VANILLA"):
         sys.exit("gate: GW_ISO_VANILLA not set")
 
-    t0, live, done, tests = time.monotonic(), [], [], 0
+    t0, live, done, tests, programs = time.monotonic(), [], [], 0, set()
     ports = 20000 + 256 * random.randrange(100)  # eight per step, below the ports the system hands out
     # a commit marked as not ready must not reach rust-port: 05170ab54 did (2026-11-23) and online fights flickered
     git = lambda *c: subprocess.run(["git", *c], cwd=REPO, capture_output=True, text=True).stdout
@@ -218,17 +215,18 @@ def main():
         print("FAIL tests: missing in their tests/all.rs: " + ", ".join(f.relative_to(REPO).as_posix() for f in lost))
     try:
         while todo or live:
-            for s in [s for s in live if s.p.poll() is not None or time.monotonic() - s.t0 > s.limit]:
+            over = [s for s in live if s.p.poll() is not None or time.monotonic() - s.t0 > s.limit]
+            for s in live:
+                if s.name == "build-tests":  # its programs run while it links the next ones
+                    todo += filter(want, unit_steps(s.log, programs))
+            for s in over:
                 s.stop()
                 live.remove(s)
                 done.append(s)
                 text = s.finish()
-                if s.name.startswith("build-tests") and s.ok:
-                    units = unit_steps(text)
-                    if not units:
-                        s.ok = False
-                        print(f"FAIL {s.name}: cargo names no test program")
-                    todo += filter(want, units)
+                if s.name == "build-tests" and s.ok and not programs:
+                    s.ok = False
+                    print(f"FAIL {s.name}: cargo names no test program")
                 elif s.name.startswith("unit-"):
                     tests += sum(int(l.split()[3]) for l in text.splitlines() if l.startswith("test result: ok."))
             failed = {s.name for s in done if not s.ok}
@@ -245,7 +243,7 @@ def main():
                 # a game takes its memory in its first seconds; a compiler's peak comes late, so a build's stays reserved.
                 # Two builds at once, or games beside one, only when there is room for all of it
                 coming = sum(x.mb for x in live if x.name.startswith("build") or time.monotonic() - x.t0 < 8)
-                if live and free_mb() - coming - KEEP_MB < s.mb:
+                if live and free_mb() - coming - KEEP_MB < s.mb or s.env is OFFLINE and sum(x.env is OFFLINE for x in live) >= GAMES:
                     continue
                 s.start(ports)
                 ports += 8

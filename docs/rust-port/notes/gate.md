@@ -7,8 +7,8 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
   one reason per check).
 - On the owner's PC (4 build jobs, 12 to 13 GB free, Dec 26 2026): **161 s** after a small change in `melee_modes`, 200 s
   after a larger rebuild.
-- How many run at a time follows the free memory; two compiles run together only when both fit. Every check has its own
-  directory and UDP ports.
+- How many run at a time follows the free memory; two compiles run together only when both fit. `GATE_GAMES=2`: at most two
+  game checks at a time, of one or two games each. Every check has its own directory and UDP ports.
 - While you work: `--only 'build,lint-*,golden-*,synctest'`, the source rules, the recorded matches and a rollback run on
   the new exe. All of it before a merge.
 - `--only 'np-*,slippi-*'`, `--skip build`, `--list`. A failed check's log and outputs stay in `build/gate/<step>/`.
@@ -18,7 +18,7 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
 | | before | now |
 |---|---|---|
 | exe under test | a clean release build | the `fast` profile, incremental, in a checkout that stays warm (`_build/gate`, gdws `merge`) |
-| unit tests | the engine compiled a second time, with unwinding | the exe's own crates (`-Zpanic-abort-tests`, .cargo/config.toml) |
+| unit tests | the engine compiled a second time, with unwinding | the exe's own crates (`-Zpanic-abort-tests`, .cargo/config.toml); each program runs as soon as it is linked |
 | test files | 36 programs, each linked with the engine (77 s) | one program per package, `tests/all.rs` (12 s) |
 | arithmetic lint | its own toolchain, clippy, then eight MIR dumps (about 7 minutes) | the MIR one `cargo check` of the shipped feature set writes |
 | game checks | one at a time, matches in real time | all at once, matches at four times the speed |
@@ -30,8 +30,9 @@ what players have: every package up to 0.1.8 lacked `melee.snapmask`, and only t
 `MELEE_SPEED=4` (dbgenv, 1 to 8) runs the game clock, the simulated lag and the time sync of a match that many times as fast, the
 same on both sides: the same frames, inputs and rollback depths in a quarter of the time. `--exe` checks in real time.
 
-Builds may go through the workspace's compiler wrapper (`_build/quickbuild`, its README). `build-check` never does: it compiles
-what ships as it is.
+Builds may go through the workspace's compiler wrapper (`_build/quickbuild`, its README). `build-check` then has
+`QUICKBUILD=exact`: it still compiles only what has changed, but from the sources as they are and not from the wrapper's copies,
+which can hide that a file lacks an import.
 
 ## Rules for a new check
 

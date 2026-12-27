@@ -182,16 +182,16 @@ profiles; the current list is §4.
 ## 7. Our own settings window (2026-11-22, port/musettings)
 
 `melee.exe --settings-window --settings-path <port-settings.ini> [--settings-tab <name>] [--settings-standby <pid>]`
-(`rust/melee/src/settings_window.rs`) opens the in-game settings overlay (settings_overlay.rs, same pages and look,
-panel centred) alone in an 800x600 window: no disc, no engine; text is the bundled fonts.
+(`rust/melee/src/settings_window.rs`) opens the settings (settings_overlay.rs, the same rows as Game Settings in the game,
+in a panel) alone in an 800x600 window: no disc, no engine; text is the bundled fonts.
 
 - **Files:** his ini's display/audio values show where ours holds none (as a game he starts takes them); each change
   goes to settings.cfg (as in game) and the shared keys to his ini at once (port_ini.rs, the reverse of `map_settings`):
   `widescreen` (+ `truewidescreen 0`), `fullscreen` + `exclusivefullscreen`, `vsync`, `scale` (0 = auto), `msaa`,
   `volume`, `music`. Only those lines are rewritten; every other line (controls tables, unknown keys, comments, CRLF)
   is kept byte for byte. The controls tables are not edited (no bindings page).
-- **Tabs:** his names; `video`, `audio`, `game`, `overlays`, `customize` match our pages, `mods` -> CUSTOMIZE (skins),
-  `controls` / `gecko` keep VIDEO. SESSION holds only "Close settings".
+- **Tabs:** his names; `video`, `audio`, `game`, `overlays`, `controls` match our pages, `customize`, `mods` and
+  `gecko` open VIDEO. SESSION holds only "Close settings".
 - **Standby:** waits on `Local\MeleeUnlockedSettingsShow-<pid>` / `...Quit-<pid>` / the launcher's exit before any
   window or GPU device exists (no cost while waiting; the window takes a moment to appear after the click). Show:
   re-read the files, open; quit or launcher gone: exit 0. The GC adapter is not touched while waiting.

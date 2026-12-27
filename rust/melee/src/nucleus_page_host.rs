@@ -1,5 +1,5 @@
 //! The host behind the Nucleus menu page (`melee_modes::tu::nucleus_page`): its questions go to the mod catalogue engine
-//! (`nucleus::Engine`), the rows and pictures come back. The Z panel (the wasm browser mod) uses the same engine.
+//! (`nucleus::Engine`), the rows and pictures come back.
 //!
 //! The page calls its `Host` from inside the game's frame, where the engine is out of reach, so both sides meet in a
 //! small mailbox: the page writes what it asks and takes what is there, and `tick`, `offer_view` and `offer_pic` do the
@@ -54,13 +54,12 @@ pub fn wants_engine() -> bool {
     MAIL.with(|m| m.used)
 }
 
-/// Pass on what the browser in front asks. `covered`: the panel is open over whatever else is there; `panel`: its mod
-/// is loaded.
-pub fn tick(e: &mut Engine, turns: &mut Turns, covered: bool, panel: bool) {
+/// Pass on what the page asks.
+pub fn tick(e: &mut Engine) {
     MAIL.with(|m| {
         m.waited = m.waited.map(|n| n + 1);
         m.pass_acts(e);
-        turns.tick(e, m, covered, panel)
+        m.tick(e)
     });
 }
 
@@ -147,6 +146,9 @@ impl Mailbox {
 
     /// What does not get through is passed on at the next tick.
     fn tick(&mut self, e: &mut Engine) {
+        if !self.is_open {
+            return;
+        }
         if self.opening && e.open() {
             self.opening = false;
         }
@@ -184,51 +186,6 @@ impl Mailbox {
         if let Some(at) = self.want.iter().position(|k| *k == key) {
             self.want.swap_remove(at);
             self.pics.push((key, px.clone()));
-        }
-    }
-}
-
-/// The engine answers one question at a time, and two browsers ask: the panel when it is open or the page is not, else
-/// the page. Whichever comes to the front asks again.
-#[derive(Default)]
-pub struct Turns {
-    page_front: bool,
-    /// The panel's last question, and that it is still to be passed on.
-    panel: catalog::Query,
-    asking: bool,
-}
-
-impl Turns {
-    pub fn ask_panel(&mut self, q: catalog::Query) {
-        self.panel = q;
-        self.asking = true;
-    }
-
-    /// The page is what the player sees.
-    pub fn page_front(&self) -> bool {
-        self.page_front
-    }
-
-    /// Whether these results are for the panel.
-    pub fn panel_shows(&self, v: &View) -> bool {
-        v.query == self.panel
-    }
-
-    fn tick(&mut self, e: &mut Engine, page: &mut Mailbox, covered: bool, panel: bool) {
-        let front = page.is_open && !covered;
-        if front != self.page_front {
-            self.page_front = front;
-            if front {
-                page.asking = true;
-            } else {
-                self.asking = panel;
-            }
-        }
-        if front {
-            page.tick(e);
-        } else if self.asking && e.try_search(&self.panel) {
-            self.asking = false;
-            e.resend();
         }
     }
 }
@@ -281,16 +238,16 @@ mod tests {
     fn text(t: &str) -> PageQuery {
         PageQuery { text: t.into(), ..PageQuery::default() }
     }
-    /// One game tick: the browser's order, with the view thread run in between. The panel's results if it got any.
-    fn turn(e: &mut Engine, b: &mut Mailbox, s: &mut Turns, covered: bool) -> Option<usize> {
-        s.tick(e, b, covered, true);
+    /// One game tick, with the view thread run in between.
+    fn turn(e: &mut Engine, b: &mut Mailbox) {
+        b.tick(e);
         e.built();
         for (k, px) in e.ready_pics(2) {
             b.offer_pic(k, &px);
         }
-        let v = e.view()?;
-        b.offer_view(&v);
-        s.panel_shows(&v).then_some(v.results.len())
+        if let Some(v) = e.view() {
+            b.offer_view(&v);
+        }
     }
 
     #[test]
@@ -327,48 +284,48 @@ mod tests {
     /// The fighter filter means nothing to stages, but the page only takes an answer to its own words.
     #[test]
     fn the_query_is_echoed_as_asked() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let (mut e, mut b) = (engine(), Mailbox::default());
         let q = PageQuery { tab: Tab::Stages, fighter: Some(1), ..PageQuery::default() };
         b.open(&q);
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert_eq!(b.feed().unwrap().query, Some(q));
         assert!(b.feed().is_none(), "handed out once");
         e.resend();
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert!(b.feed().is_none(), "nothing changed");
     }
 
     #[test]
     fn opening_again_on_the_same_question_answers() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let (mut e, mut b) = (engine(), Mailbox::default());
         for _ in 0..2 {
             b.open(&PageQuery::default());
-            turn(&mut e, &mut b, &mut s, false);
+            turn(&mut e, &mut b);
             assert_eq!(b.feed().unwrap().rows.len(), 3);
             b.close();
-            turn(&mut e, &mut b, &mut s, false);
+            turn(&mut e, &mut b);
         }
     }
 
     /// A press just before B still counts, and the states come with the next answer.
     #[test]
     fn a_press_is_passed_on() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let (mut e, mut b) = (engine(), Mailbox::default());
         b.open(&PageQuery::default());
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert!(b.feed().unwrap().states.is_empty());
         b.acts.push(Act::Press(1));
         b.close();
         b.open(&PageQuery::default());
         b.pass_acts(&mut e);
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert_eq!(b.feed().unwrap().states[&1].state, nucleus_page::State::Waiting);
     }
 
     /// No engine (the page was opened online): the page says so instead of loading forever, and the rows still come later.
     #[test]
     fn without_an_engine_the_page_is_told() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let (mut e, mut b) = (engine(), Mailbox::default());
         b.no_engine();
         assert!(b.feed().is_none(), "not open");
         b.open(&PageQuery::default());
@@ -377,39 +334,15 @@ mod tests {
         assert!(f.net == Net::Online && f.query == Some(PageQuery::default()));
         b.no_engine();
         assert!(b.feed().is_none(), "told once");
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert_eq!(b.feed().unwrap().rows.len(), 3);
-    }
-
-    /// One engine question, two browsers: whoever is in front asks again, and neither sees the other's answers.
-    #[test]
-    fn page_and_panel_share_the_engine() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
-        s.ask_panel(catalog::Query { text: "red".into(), ..Default::default() });
-        assert_eq!(turn(&mut e, &mut b, &mut s, false), Some(1));
-        // the page opens on everything: the panel keeps its list
-        b.open(&PageQuery::default());
-        assert_eq!(turn(&mut e, &mut b, &mut s, false), None);
-        assert_eq!(b.feed().unwrap().rows.len(), 3);
-        // the panel opens over the page, and gets its own question back without asking
-        assert_eq!(turn(&mut e, &mut b, &mut s, true), Some(1));
-        assert!(b.feed().is_none());
-        s.ask_panel(catalog::Query { text: "blue".into(), ..Default::default() });
-        assert_eq!(turn(&mut e, &mut b, &mut s, true), Some(1));
-        // the panel closes: the page asks again
-        assert_eq!(turn(&mut e, &mut b, &mut s, false), None);
-        assert_eq!(b.feed().unwrap().rows.len(), 3);
-        // the page closes: the panel's question is back
-        b.close();
-        assert_eq!(turn(&mut e, &mut b, &mut s, false), Some(1));
-        assert!(b.feed().is_none());
     }
 
     #[test]
     fn a_late_answer_waits_for_its_question() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let (mut e, mut b) = (engine(), Mailbox::default());
         b.open(&PageQuery::default());
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         let old = {
             e.resend();
             e.view().unwrap()
@@ -418,29 +351,29 @@ mod tests {
         b.ask(&text("red"));
         b.offer_view(&old);
         assert!(b.feed().is_none());
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert_eq!(b.feed().unwrap().rows.len(), 1);
     }
 
-    /// One picture handed out once reaches both browsers, and is asked for only until it is here.
+    /// A picture is handed out once, and asked for only until it is here.
     #[test]
     fn a_picture_is_wanted_until_it_arrives() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let (mut e, mut b) = (engine(), Mailbox::default());
         b.open(&PageQuery::default());
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         let key = b.feed().unwrap().rows[0].pic;
         b.want(&[key]);
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert!(b.pic().is_none());
         e.has_pic(key);
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert_eq!(b.pic().unwrap().0, key);
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert!(b.pic().is_none() && e.ready_pics(2).is_empty());
         // the page threw its copy away and asks again; another picture is not for it
         b.want(&[key]);
         b.offer_pic(key ^ 1, &Default::default());
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         assert_eq!(b.pic().unwrap().0, key);
         b.want(&[0]);
         b.offer_pic(key, &Default::default());
@@ -450,17 +383,17 @@ mod tests {
     /// Four lists, a picture each: all of them come, except one nobody wants any more.
     #[test]
     fn four_pictures_at_once() {
-        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        let (mut e, mut b) = (engine(), Mailbox::default());
         e.add_mods(&(4..=8).map(|i| test_mod(i, "costume", "Fox", FOX)).collect::<Vec<_>>());
         b.open(&PageQuery::default());
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         let keys: Vec<u32> = b.feed().unwrap().rows.iter().map(|r| r.pic).collect();
         b.want(&keys[..4]);
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         keys[..4].iter().for_each(|k| e.has_pic(*k));
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         b.want(&keys[1..5]); // the first list moved on
-        turn(&mut e, &mut b, &mut s, false);
+        turn(&mut e, &mut b);
         let mut got: Vec<u32> = std::iter::from_fn(|| b.pic()).map(|p| p.0).collect();
         got.sort();
         let mut want = keys[1..4].to_vec();

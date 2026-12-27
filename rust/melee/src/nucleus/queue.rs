@@ -1,9 +1,8 @@
-//! The download queue and its saved form (port of gw_nucleus_queue.h). A press of A on a mod queues it (`toggle`);
-//! Start begins processing; the worker takes the first QUEUED entry, installs it and marks it DONE or FAILED with a
-//! plain-words reason. `queue.json` is written atomically after every change (a sibling .tmp flushed, then renamed
-//! over), so a crash or a power cut leaves the last complete queue. On load a RUNNING entry is QUEUED again (its
-//! install left only a `.staging-*` folder, which the engine removes), a DONE one is dropped, a FAILED one stays.
-//! The menu page has no Start: its A also begins processing, and A on a running entry takes it out (the worker sees it).
+//! The download queue and its saved form (port of gw_nucleus_queue.h). A press of A on a mod adds it and begins
+//! processing; the worker takes the first QUEUED entry, installs it and marks it DONE or FAILED with a plain-words
+//! reason. `queue.json` is written atomically after every change, so a crash or a power cut leaves the last complete
+//! queue. On load a RUNNING entry is QUEUED again (its install left only a `.staging-*` folder, which the engine
+//! removes), a DONE one is dropped, a FAILED one stays. A on a running entry takes it out (the worker sees it).
 //! The `processing` flag is saved too: a restart picks the downloads up where they were. Same JSON as the C client.
 use super::catalog::{ascii, q};
 use crate::cosmetics_import::Json;
@@ -53,26 +52,11 @@ impl Queue {
     fn item(id: i64, title: &str, author: &str, now: i64) -> Item {
         Item { id, state: St::Queued, pct: 0, attempts: 0, added: now, title: ascii(title, 80), author: ascii(author, 40), reason: String::new() }
     }
-    /// A on a mod: queue it, or take it out when it is waiting. +1 queued, -1 removed, 0 refused (being installed / full).
-    pub fn toggle(&mut self, id: i64, title: &str, author: &str, now: i64) -> i32 {
-        match self.find(id) {
-            Some(at) if self.it[at].state == St::Queued => {
-                self.it.remove(at);
-                self.ver += 1;
-                -1
-            }
-            Some(at) if self.it[at].state == St::Running => 0,
-            at => {
-                if let Some(at) = at {
-                    self.it.remove(at); // a DONE or FAILED entry is replaced
-                }
-                if self.it.len() >= MAX {
-                    return 0;
-                }
-                self.it.push(Queue::item(id, title, author, now));
-                self.ver += 1;
-                1
-            }
+    /// Last in line, in place of what its last install left. Not when the line is full.
+    pub fn add(&mut self, id: i64, title: &str, author: &str, now: i64) {
+        self.remove(id);
+        if self.it.len() < MAX {
+            self.it.push(Queue::item(id, title, author, now));
         }
     }
     pub fn remove(&mut self, id: i64) {
@@ -168,24 +152,12 @@ impl Queue {
     }
 }
 
-/// Write `path` so that a crash leaves the old file or the new one, never half: a flushed sibling .tmp renamed over.
+/// Write `path` so that a crash leaves the old file or the new one, never half. Not in a folder this run only reads.
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
     if !crate::data_home::may_write(path) {
         return Err(std::io::Error::other(crate::data_home::READS_ONLY));
     }
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let tmp = path.with_extension(format!("{}.tmp", path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default()));
-    {
-        let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-    }
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
+    melee_core::files::replace(path, data, true)
 }
 
 #[cfg(test)]
@@ -194,9 +166,9 @@ mod tests {
     #[test]
     fn queue_round_trip_recovers() {
         let mut q = Queue::default();
-        assert_eq!(q.toggle(5, "A", "x", 1), 1);
-        assert_eq!(q.toggle(6, "B", "y", 2), 1);
-        assert_eq!(q.toggle(7, "C", "z", 3), 1);
+        q.add(5, "A", "x", 1);
+        q.add(6, "B", "y", 2);
+        q.add(7, "C", "z", 3);
         q.mark_running(5);
         q.finish(6, true, "");
         q.processing = true;
@@ -204,7 +176,8 @@ mod tests {
         assert!(r.processing);
         assert_eq!(r.it.iter().map(|t| (t.id, t.state)).collect::<Vec<_>>(), vec![(5, St::Queued), (7, St::Queued)]);
         let mut r = r;
-        assert_eq!(r.toggle(7, "C", "z", 4), -1);
+        r.add(5, "A", "x", 4);
+        assert_eq!(r.it.iter().map(|t| t.id).collect::<Vec<_>>(), [7, 5]);
         assert!(Queue::from_json("not json").is_none());
     }
 }

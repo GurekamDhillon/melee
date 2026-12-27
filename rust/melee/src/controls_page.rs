@@ -667,7 +667,7 @@ pub(crate) fn write_profile(st: &mut State, pads: &mut PadSystem, f: Family, p: 
     let new = profiles::replace_profile_section(&text, f.name(), &p.map(Profile::to_section).unwrap_or_default());
     if !save {
         // nothing to read back: this run only
-    } else if let Err(e) = write_atomic(&path, &new) {
+    } else if let Err(e) = melee_core::files::replace(&path, new.as_bytes(), false) {
         eprintln!("controls: cannot write {}: {e}", path.display());
     } else {
         eprintln!("controls: {} profile -> {}", f.name(), path.display());
@@ -683,12 +683,6 @@ pub(crate) fn write_profile(st: &mut State, pads: &mut PadSystem, f: Family, p: 
 fn keyboard_from(lay: &[Option<KeyCode>; 20]) -> KeyboardBindings {
     let text: String = ctl::key_lines(lay).into_iter().map(|(k, v)| format!("{k} {v}\n")).collect();
     melee_platform::bindings::parse(&text).keyboard.unwrap_or_default()
-}
-
-fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension("ini.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
 }
 
 /// Set `lines` in the launcher's file (every other line kept). Returns whether it was written.

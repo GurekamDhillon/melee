@@ -1,7 +1,7 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock};
+use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use crate::cosmetics::Archive;
@@ -222,28 +222,6 @@ pub fn came_along(on: bool, up: &[String], down: &[String]) -> String {
         (_, []) => format!("Turned on {} too: needed by this mod.", some(up)),
         _ => format!("Turned on {} and off {}.", some(up), some(down)),
     }
-}
-
-/// The Z panel's switch, which takes a mod's requirements along. `set` is read again first: others write enabled.txt
-/// too. None: one of them is at it now.
-pub fn switch(set: &mut ModSet, id: &str, on: bool) -> Option<Result<(), String>> {
-    let _lock = try_lock(&set.dir)?;
-    let mut new = ModSet::load(&set.dir, false);
-    let i = match new.find(id.as_bytes()) {
-        Some(i) => i,
-        None => return Some(Err(format!("no mod {id} (mods folder: mods_dir= in settings.cfg)"))),
-    };
-    new.set_enabled(i, on);
-    let pick = |on: bool| new.mods.iter().filter(|m| m.enabled == on && m.enabled_boot != on).map(|m| m.id_str()).collect::<Vec<_>>();
-    if let Err(e) = enabled_edit(&new.dir, &pick(true), &pick(false)) {
-        return Some(Err(io_reason(&e).into()));
-    }
-    // "from the next launch" is still about this one
-    for m in &mut new.mods {
-        m.enabled_boot = set.find(&m.id).map_or(m.enabled_boot, |i| set.mods[i].enabled_boot);
-    }
-    *set = new;
-    Some(Ok(()))
 }
 
 /// The match starts and ends with the animations of these models in IfAll (Ready, Go, Game): the fighters take input when
@@ -753,25 +731,6 @@ pub(crate) mod tests {
         t.put("b/files/z.dat", "x");
         t.put("c/files/z.dat", "x");
         assert_eq!((set_on(&t.0, &ids(&["a", "b", "c"]), true).unwrap().as_str(), t.on().len()), ("", 6));
-    }
-
-    #[test]
-    fn the_panels_switch() {
-        let t = Tmp::new("switch");
-        t.put("a/mod.json", r#"{"requires":["b"]}"#);
-        t.put("b/files/y.dat", "y");
-        t.put("enabled.txt", "# mine\n");
-        let mut set = ModSet::load(&t.0, false);
-        // another writer, since the panel read the folder
-        t.put("c/files/z.dat", "z");
-        t.put("enabled.txt", "# mine\nc\n");
-        let busy = lock(&t.0);
-        assert!(switch(&mut set, "a", true).is_none() && t.on() == ["# mine", "c"]);
-        drop(busy);
-        assert!(switch(&mut set, "a", true).unwrap().is_ok() && set.restart_needed());
-        assert_eq!(t.on(), ["# mine", "c", "a", "b"]);
-        assert!(switch(&mut set, "a", false).unwrap().is_ok() && t.on() == ["# mine", "c", "b"]);
-        assert!(switch(&mut set, "zzz", true).unwrap().is_err());
     }
 
     #[test]

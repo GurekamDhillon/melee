@@ -149,11 +149,6 @@ pub fn lock(mods: &Path) -> Option<std::fs::File> {
     lock_file(mods).filter(|f| f.lock().is_ok())
 }
 
-/// [`lock`] for the game thread, which does not wait. None: busy.
-pub fn try_lock(mods: &Path) -> Option<std::fs::File> {
-    lock_file(mods).filter(|f| f.try_lock().is_ok())
-}
-
 pub fn rmtree(p: &Path) {
     let _ = std::fs::remove_dir_all(p);
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sign first-party wasm mods (security audit M4): the exe grants UI_HOST, keyboard capture and sim/Lab input only to
+"""Sign first-party wasm mods (security audit M4): the exe grants keyboard capture and sim/Lab input only to
 a mod signed with the first-party key (melee_modhost/src/trust.rs holds the public half).
 
     sign_mod.py [--key PEM] MOD.wasm...

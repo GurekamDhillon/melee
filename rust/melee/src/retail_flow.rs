@@ -740,7 +740,7 @@ impl RetailPlay {
                             let mode = melee_modes::tu::slippi_css::with(|o| o.mode).to_string();
                             if self.slippi_back_inprocess(("MELEE_SLIPPI_BACK", &mode), std::env::var("MELEE_SLIPPI_BACK_PAD_SCRIPT").ok()) {
                                 notice("DISCONNECTED", melee_platform::overlay::BAD, self.tick_no as u64 + 240);
-                                self.ui_status(1, "DISCONNECTED: the online match ended");
+                                log("DISCONNECTED: the online match ended");
                                 return false;
                             }
                         }
@@ -1448,8 +1448,6 @@ impl RetailPlay {
         if let Some(u) = self.ui.as_mut() {
             // the native layers into the mods' batch: the set flow (MENU), then the settings overlay (MODAL)
             let (sf, ov) = (&mut self.setflow, self.settings.as_mut());
-            // Z is the Nucleus menu page's while that is up: the browser mod must not open over its keyboard
-            u.withhold_z(melee_modes::tu::mnnucleus::up());
             u.present_with(&pres_frame, |b, a| {
                 // the layer's art cache grows on first use: the system heap, never the arena (a rollback run)
                 let _h = SysHeap::enter();

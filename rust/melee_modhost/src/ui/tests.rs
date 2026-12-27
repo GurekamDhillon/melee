@@ -300,53 +300,8 @@ fn capture_rules() {
     s.session = Session::LabNetplay;
     assert!(s.capture(0, 0, CAP_KEYBOARD).is_ok());
     assert!(s.keyboard_wanted());
-    // the Z panel is open when the browser holds the keyboard, not another mod
-    assert!(!s.host_panel_open());
-    s.features.push(FEATURE_UI_INPUT | FEATURE_UI_HOST | crate::trust::FIRST_PARTY);
-    s.capture(2, 0xF, CAP_SHARED).unwrap();
-    assert!(!s.host_panel_open());
-    s.capture(2, 0, CAP_KEYBOARD).unwrap();
-    assert!(s.host_panel_open());
-    s.caps.last_mut().unwrap().released = true;
-    assert!(!s.host_panel_open());
     s.session = Session::Synctest;
     assert_eq!(s.capture(0, 0, CAP_KEYBOARD), Err(GD_EOFFLINE));
-}
-
-/// While the Nucleus menu page is up, Z is its own: a closed panel does not see it, and a press that began there stays
-/// unseen until it is let go. Other mods, other ports and an open panel are left alone.
-#[test]
-fn z_is_withheld_from_a_closed_panel() {
-    let mut s = shared();
-    s.features.push(FEATURE_UI_INPUT | FEATURE_UI_HOST | crate::trust::FIRST_PARTY);
-    let press = |s: &mut Shared, b: u16| {
-        s.edges[0] = b & !s.pads[0].button;
-        s.pads[0].button = b;
-    };
-    let sees = |s: &Shared, m: u16| { let (p, e) = s.pad_for(m, 0); (p.button, e) };
-    // not on the page
-    press(&mut s, PAD_Z);
-    s.withhold_z(false);
-    assert_eq!(sees(&s, 1), (PAD_Z, PAD_Z));
-    press(&mut s, 0);
-    // on the page
-    s.withhold_z(true);
-    press(&mut s, PAD_Z | PAD_A);
-    s.withhold_z(true);
-    assert_eq!((sees(&s, 1), sees(&s, 0)), ((PAD_A, PAD_A), (PAD_Z | PAD_A, PAD_Z | PAD_A)));
-    // the page is left with Z held; the next press is the panel's
-    press(&mut s, PAD_Z);
-    s.withhold_z(false);
-    assert_eq!(sees(&s, 1), (0, 0));
-    press(&mut s, 0);
-    s.withhold_z(false);
-    press(&mut s, PAD_Z);
-    s.withhold_z(false);
-    assert_eq!(sees(&s, 1), (PAD_Z, PAD_Z));
-    // a panel that is open keeps its input
-    s.withhold_z(true);
-    s.capture(1, 0xF, CAP_EXCLUSIVE | CAP_KEYBOARD).unwrap();
-    assert_eq!(sees(&s, 1).0, PAD_Z);
 }
 
 #[test]
@@ -506,39 +461,13 @@ fn text_perf_200_glyphs() {
     assert!(b.frame.quads.len() >= 190);
 }
 
-const WAT_HOST: &str = r#"
-(module
-  (import "gd_ui" "gd_ui_list_info" (func $info (param i32) (result i32)))
-  (import "gd_ui" "gd_ui_list_get" (func $get (param i32 i32 i32 i32) (result i32)))
-  (import "gd_ui" "gd_ui_request" (func $req (param i32 i32 i32) (result i32)))
-  (memory (export "memory") 1 1)
-  (global (export "gd_mod_manifest") i32 (i32.const 256))
-  (global (export "gdmod_ui_abi") i32 (i32.const 0x10002))
-  (global $info_v (export "info_v") (mut i32) (i32.const 0))
-  (global $got (export "got") (mut i32) (i32.const 0))
-  (data (i32.const 0) "lab")
-  (data (i32.const 256) "GDMD\7c\00\00\00\00\00\01\00\00\00\01\00\01\00\00\00\00\00\01\00\00\00\01\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00ui.host")
-  (func (export "gd_ui_frame") (param i32)
-    (global.set $info_v (call $info (i32.const 0)))
-    (global.set $got (call $get (i32.const 0) (i32.const 1) (i32.const 512) (i32.const 3)))
-    (drop (call $req (i32.const 1) (i32.const 0) (i32.const 3))))
-)"#;
-
-/// A third-party mod that declares UI_HOST loads, but without it: no catalogs, no requests (security audit M4).
+/// A `browser.wasm` left over from an older version asks for what is gone: refused, and the next mod loads.
 #[test]
-fn third_party_gets_no_host_requests() {
-    let wasm = wat::parse_str(WAT_HOST).unwrap();
+fn an_old_browser_mod_is_skipped() {
+    let old = wat::parse_str(WAT_ENVOY.replace("gd_ui_envoy_set_tag_button", "gd_ui_list_info")).unwrap();
     let mut h = PresHost::new();
-    h.load_as(&wasm, std::env::temp_dir(), false).unwrap();
-    assert!(!h.wants_host());
-    assert_eq!(h.mods[0].features & (FEATURE_UI_HOST | crate::trust::FIRST_PARTY), 0);
-    h.set_list(LIST_MODES, vec![b"lab\0Geno\0LAB".to_vec()]);
-    let f = PresFrame { session: Session::Offline, scene: (1, 1), match_frame: 0 };
-    h.present(&f);
-    assert!(h.take_requests().is_empty());
-    let m = &h.mods[0];
-    let mem = m.store.data().mem.unwrap();
-    assert_eq!(&mem.data(&m.store)[512..515], &[0, 0, 0], "no catalog record was copied");
+    assert!(h.load_as(&old, std::env::temp_dir(), true).unwrap_err().contains("gd_ui_list_info"));
+    h.load_as(&wat::parse_str(WAT_ENVOY).unwrap(), std::env::temp_dir(), true).unwrap();
 }
 
 const WAT_ENVOY: &str = r#"
@@ -567,29 +496,6 @@ fn envoy_and_input_calls_are_first_party_only() {
         let got = i32::from_le_bytes(mem.data(&m.store)[600..604].try_into().unwrap());
         assert_eq!(got == GD_ECAP, want_ecap, "first_party {fp}: got {got}");
     }
-}
-
-#[test]
-fn host_catalogs_and_requests_v1_2() {
-    let wasm = wat::parse_str(WAT_HOST).unwrap();
-    let mut h = PresHost::new();
-    h.load_as(&wasm, std::env::temp_dir(), true).unwrap();
-    assert!(h.wants_host());
-    h.set_list(LIST_MODES, vec![b"a\0A".to_vec(), b"lab\0Geno\0LAB".to_vec()]);
-    let f = PresFrame { session: Session::Offline, scene: (1, 1), match_frame: 0 };
-    h.present(&f);
-    let reqs = h.take_requests();
-    assert_eq!(reqs.len(), 1);
-    assert_eq!((reqs[0].op, reqs[0].arg.as_str()), (REQ_LAUNCH, "lab"));
-    // the record was copied (truncated to cap 3) into the mod's memory at 512
-    let m = &h.mods[0];
-    let mem = m.store.data().mem.unwrap();
-    assert_eq!(&mem.data(&m.store)[512..515], b"lab");
-    assert!(h.take_requests().is_empty());
-    // a mod without UI_HOST gets GD_ECAP; a bad op is refused
-    let s = h.shared.borrow();
-    assert_eq!(s.list_gen[LIST_MODES], 1);
-    assert_eq!(s.lists[LIST_MODES].len(), 2);
 }
 
 #[test]

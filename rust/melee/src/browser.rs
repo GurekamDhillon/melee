@@ -1,23 +1,11 @@
-//! The in-game browser's host side (gd-ui-v1.2 `UI_HOST`, docs/rust-port/notes/wasm-ui-lab-api.md "A6"): the play flow
-//! fills the catalogs the `rust/mods/browser` wasm mod reads (`gd_ui_list_*`) and applies the requests it queues
-//! (`gd_ui_request`). Nothing here runs unless a loaded presentation mod declares `UI_HOST`.
+//! The play flow's side of what a menu asks of the whole game: the Nucleus engine's work of each present, and the starts.
 //!
-//! * Catalogs are rebuilt only at the first present and after a request that changes them (never per frame).
-//! * Requests:
-//!   - LAUNCH a retail mode (Training, Event Match, 1P, Stadium, Special Melee): offline and only on the main menu, the
-//!     same two writes the main menu makes when a mode is picked (`MenuExitData.pending_mode`, `gm_801A4B60`), checked
-//!     against `menuguard` first. A menu input path, not a sim one: like any menu choice it changes the flow, so a
-//!     `--record` replay of a session that used it does not reproduce (the browser is a menu, never used in a match).
-//!   - LAUNCH the LAB / workbench (Geno's GM_LAB match), a replay, and online host / join / spectate:
-//!     these are boot-time modes of `melee play`, so the game relaunches itself with the same options plus the new ones
-//!     (`--replay`, `--netplay host|join CODE --np-css`, `--spectate`, `MELEE_SCENE=mode=lab..`) and this run quits.
-//!     `MELEE_BROWSER_DRY_RUN=1` logs the relaunch instead (the headless checks). The log never shows the disc path.
-//!     The rows of ours on the game's menus ask for the same starts (`menu_rows::Host`), with or without a mod.
-//!   - The Modes list has only rows that start and can be left (the settings overlay's SESSION page exits any of them);
-//!     MELEE_DEV_MODES=1 adds the dev rows: the workbench (two CPUs, no human port) and the modes that cannot launch.
-//!   - MOD_SET: enabled.txt for the next launch (`installed::switch`).
-//!   - SKIN_SET: `skin_<slot>=name` in settings.cfg, mounted live offline through `cosmetics::mount` (as the settings
-//!     overlay does), else at the next launch.
+//! * The rows of ours on the game's menus (`menu_rows::Host`) that start the LAB, a replay, an online host / join /
+//!   spectate, or a mod's mode: these are boot-time modes of `melee play`, so the game relaunches itself with the same
+//!   options plus the new ones (`--replay`, `--netplay host|join CODE --np-css`, `--spectate`, `MELEE_SCENE=mode=lab..`)
+//!   and this run quits. `MELEE_BROWSER_DRY_RUN=1` logs the relaunch instead (the headless checks). The log never shows
+//!   the disc path.
+//! * The online menu's picks, and the way back to it after a match.
 use super::RetailPlay;
 use crate::play_net::looks_like_code;
 
@@ -28,19 +16,11 @@ static MATCH_ARGS: melee_engine::arena::SysStatic<Vec<String>> = melee_engine::a
 
 static PENDING_GOTO: std::sync::Mutex<Option<(u8, u32)>> = std::sync::Mutex::new(None);
 use melee_modes::tu::menu_rows::{self, Start};
-use melee_modhost::ui::{self as mui, PresHost};
 
 #[derive(Default)]
 pub struct State {
-    filled: bool,
-    modset: Option<melee_data::modreg::ModSet>,
-    replays: Vec<(std::path::PathBuf, &'static str)>,
-    /// Catalog ids of the modes, in list order: what LAUNCH does for each.
-    modes: Vec<(String, Launch)>,
-    /// The SSBM Nucleus engine (gd-ui-v1.3): threads start when the browser's Nucleus view first asks.
+    /// The SSBM Nucleus engine: made when the page or a select's list first asks, its threads start then.
     nc: Option<crate::nucleus::Engine>,
-    /// Which of the two browsers, this one or the menu page, the engine answers.
-    turns: crate::nucleus_page_host::Turns,
     /// The skin registry's state the engine was last told about, and the live mods'.
     told: Option<(bool, u64, u64)>,
     perf: Option<Perf>,
@@ -56,59 +36,11 @@ struct Perf {
     last: std::time::Instant,
 }
 
-#[derive(Clone)]
-enum Launch {
-    Retail(u32),
-    Scene(&'static str),
-    Unavailable(&'static str),
-}
-
-fn rec(fields: &[&str]) -> Vec<u8> {
-    fields.join("\0").into_bytes()
-}
-
-const RETAIL_MODES: &[(&str, &str, &str, u32, &str)] = {
-    use melee_types::*;
-    &[
-        ("training", "Training", "Training Mode", GM_TRAINING, "Retail training: pick fighters, then set the CPU, items and speed."),
-        ("event", "Events", "Event Match", GM_EVENT, "The retail event matches, from the event list."),
-        ("classic", "1P", "Classic", GM_CLASSIC, "Twelve stages against the CPU, then Master Hand."),
-        ("adventure", "1P", "Adventure", GM_ADVENTURE, "The side-scrolling adventure through the series' worlds."),
-        ("allstar", "1P", "All-Star", GM_ALLSTAR, "Every unlocked fighter, one life, heal between rounds."),
-        ("target", "Stadium", "Target Test", GM_TARGET_TEST, "Break the ten targets as fast as you can."),
-        ("homerun", "Stadium", "Home-Run Contest", GM_HOME_RUN_CONTEST, "Ten seconds to launch the sandbag."),
-        ("multiman10", "Stadium", "10-Man Melee", GM_10MAN_VS, "Multi-Man Melee: KO ten wire frames."),
-        ("multiman100", "Stadium", "100-Man Melee", GM_100MAN_VS, "Multi-Man Melee: KO a hundred."),
-        ("multiman3", "Stadium", "3-Minute Melee", GM_3MIN_VS, "Multi-Man Melee: survive three minutes."),
-        ("multiman15", "Stadium", "15-Minute Melee", GM_15MIN_VS, "Multi-Man Melee: survive fifteen minutes."),
-        ("endless", "Stadium", "Endless Melee", GM_ENDLESS_VS, "Multi-Man Melee until you fall."),
-        ("cruel", "Stadium", "Cruel Melee", GM_CRUEL_VS, "Multi-Man Melee against the cruel wire frames."),
-        ("stamina", "Special Melee", "Stamina Mode", GM_STAMINA_VS, "HP instead of percent."),
-        ("suddendeath", "Special Melee", "Super Sudden Death", GM_SUPER_SUDDEN_DEATH_VS, "Everyone starts at 300%."),
-        ("giant", "Special Melee", "Giant Melee", GM_GIANT_VS, "Everyone is giant."),
-        ("tiny", "Special Melee", "Tiny Melee", GM_TINY_VS, "Everyone is tiny."),
-        ("invisible", "Special Melee", "Invisible Melee", GM_INVISIBLE_VS, "Fighters you cannot see."),
-        ("lightning", "Special Melee", "Lightning Melee", GM_LIGHTNING_VS, "The match at high speed."),
-        ("slomo", "Special Melee", "Slo-Mo Melee", GM_SLOMO_VS, "The match in slow motion."),
-        ("singlebutton", "Special Melee", "Single-Button Melee", GM_SINGLE_BUTTON_VS, "Only the A button."),
-        ("fixedcamera", "Special Melee", "Fixed-Camera Mode", GM_CAMERA_VS, "The camera stays put."),
-    ]
-};
-
-fn replay_dir() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var("MELEE_SLP_DIR").unwrap_or_else(|_| "Replays".into()))
-}
-
-fn status(u: &mut PresHost, code: u8, text: &str) {
-    log(text);
-    u.set_list(mui::LIST_STATUS, vec![rec(&[&code.to_string(), text])]);
-}
-
 fn log(msg: &str) {
     eprintln!("browser: {msg}");
 }
 
-/// A connect code / HOST:PORT a mod's request may pass on to the relaunched game: never one that starts with `-`, so it
+/// A connect code / HOST:PORT a menu's row may pass on to the relaunched game: never one that starts with `-`, so it
 /// cannot be read as an option (security audit M4).
 fn code_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".:-_/[]".contains(&b))
@@ -181,23 +113,10 @@ impl Menus {
 }
 
 impl RetailPlay {
-    /// After each present: the Nucleus engine for whichever browser uses it, the catalogs on first use, then this
-    /// present's requests.
+    /// After each present: the menus' rows, then the Nucleus engine.
     pub(super) fn browser_tick(&mut self) {
         self.menus_tick();
         self.nucleus_tick();
-        let Some(u) = self.ui.as_mut() else { return };
-        if !u.wants_host() {
-            return;
-        }
-        if !self.browser.filled {
-            self.browser.filled = true;
-            self.browser_fill_all();
-        }
-        let reqs = self.ui.as_mut().unwrap().take_requests();
-        for r in reqs {
-            self.browser_request(r.op, &r.arg);
-        }
     }
 
     /// The menus' rows that restart the game.
@@ -222,7 +141,7 @@ impl RetailPlay {
         }
     }
 
-    /// A start, asked for by a menu's row or the panel.
+    /// A start, asked for by a menu's row.
     fn browser_start(&mut self, s: Start) {
         match &s {
             Start::Replay(p) if !p.is_file() => return crate::replays::gone(p), // the new game would only close
@@ -230,21 +149,23 @@ impl RetailPlay {
         }
         let what = match &s { Start::Lab => "mode lab", Start::Replay(_) => "replay", Start::Host => "online host", Start::Join(_) => "online join", Start::Spectate(_) => "spectate", Start::Again => "mod mode" };
         match start_args(&s, crate::cfg::text("np_server").as_deref()) {
-            Ok((args, scene)) => self.browser_relaunch(&args, scene, what),
-            Err(e) => self.ui_status(1, e),
+            Ok(_) if !self.browser_offline() => log("Finish the online session or replay first."),
+            Ok((args, scene)) => {
+                self.relaunch(&args, scene, false, what);
+            }
+            Err(e) => log(e),
         }
     }
 
-    /// The Nucleus pump, when the panel's mod or the menu page is in use, and its perf log.
+    /// The Nucleus pump, once the menu page or a list was opened, and its perf log.
     fn nucleus_tick(&mut self) {
-        let panel = self.ui.as_ref().is_some_and(|u| u.wants_host());
-        let page = crate::nucleus_page_host::wants_engine();
-        if !panel && !page {
+        if !crate::nucleus_page_host::wants_engine() {
             return;
         }
-        if page && self.browser.nc.is_none() && self.browser_offline() {
+        if self.browser.nc.is_none() && self.browser_offline() {
             let _s = melee_engine::arena::SysScope::enter();
-            self.nucleus();
+            let dir = self.mods_dir.clone().or_else(|| crate::cfg::text("mods_dir"));
+            self.browser.nc = Some(crate::nucleus::Engine::new(dir, self.iso.clone()));
         }
         if self.browser.nc.is_none() {
             crate::nucleus_page_host::no_engine();
@@ -254,7 +175,7 @@ impl RetailPlay {
             self.browser.perf = Some(Perf { pump_us: Vec::with_capacity(600), frame_ms: Vec::with_capacity(600), last: std::time::Instant::now() });
         }
         let t0 = std::time::Instant::now();
-        self.nucleus_pump(panel);
+        self.nucleus_pump();
         if let Some(p) = self.browser.perf.as_mut() {
             if let Some(n) = crate::nucleus_page_host::take_wait() {
                 log(&format!("nucleus perf: the page had its answer {n} frames after asking"));
@@ -278,10 +199,9 @@ impl RetailPlay {
         }
     }
 
-    /// The Nucleus engine's per-present work on the game thread: flags, log lines, pictures, and the lists when the
-    /// engine's version moved. Only `try_lock`s: never waits on a worker. The engine hands each thing out once, so it is
-    /// taken here once and given to both browsers. `panel`: this mod host is loaded.
-    fn nucleus_pump(&mut self, panel: bool) {
+    /// The Nucleus engine's per-present work on the game thread: flags, log lines, pictures, and the rows when the
+    /// engine's version moved. Only `try_lock`s: never waits on a worker.
+    fn nucleus_pump(&mut self) {
         use crate::nucleus_page_host as page;
         // the online character select counts too: a match may start from it any moment
         let offline = self.browser_offline() && !crate::skin_exchange::online();
@@ -307,288 +227,19 @@ impl RetailPlay {
                 }
             }
         }
-        let mut u = self.ui.as_mut().filter(|_| panel);
-        // the panel can be open over the menu page
-        let covered = u.as_ref().is_some_and(|u| u.host_panel_open());
-        page::tick(e, &mut self.browser.turns, covered, panel);
-        if let Some(u) = u.as_mut() {
-            e.want_pics(&u.take_pic_wants());
-        }
+        page::tick(e);
         for (k, px) in e.ready_pics(2) {
             page::offer_pic(k, &px);
-            // what a closed panel does not get, it asks for again
-            if let Some(u) = u.as_mut().filter(|_| covered) {
-                // its slots are smaller
-                let (w, h) = (mui::PIC_W as u32, mui::PIC_H as u32);
-                u.offer_pic(k, std::sync::Arc::new(crate::skin_art::fit(crate::nucleus::PIC_W, crate::nucleus::PIC_H, &px, w, h)));
-            }
         }
-        let Some(v) = e.view() else { return };
-        page::offer_view(&v);
-        let Some(u) = u else { return };
-        // reading the mods folder takes a while: not under the menu page, whose installs end while it is on screen
-        let fresh = !self.browser.turns.page_front() && e.take_installed(&v);
-        if self.browser.turns.panel_shows(&v) {
-            u.set_list(mui::LIST_NC, v.results);
+        if let Some(v) = e.view() {
+            page::offer_view(&v);
         }
-        u.set_list(mui::LIST_NC_QUEUE, v.queue);
-        u.set_list(mui::LIST_NC_STATE, vec![v.state]);
-        if fresh {
-            // an install finished: the installed mods and the skin catalog show it now (enabled for the next launch)
-            self.browser.modset = None;
-            self.browser_fill_mods();
-            self.browser_fill_skins();
-        }
-    }
-
-    fn nucleus(&mut self) -> &mut crate::nucleus::Engine {
-        if self.browser.nc.is_none() {
-            let dir = self.mods_dir.clone().or_else(|| crate::cfg::text("mods_dir"));
-            self.browser.nc = Some(crate::nucleus::Engine::new(dir, self.iso.clone()));
-        }
-        self.browser.nc.as_mut().unwrap()
-    }
-
-    fn browser_fill_all(&mut self) {
-        self.browser_fill_mods();
-        self.browser_fill_modes();
-        self.browser_fill_replays();
-        self.browser_fill_skins();
-        let srv = crate::cfg::text("np_server");
-        let u = self.ui.as_mut().unwrap();
-        u.set_list(mui::LIST_ONLINE, vec![rec(&[if srv.is_some() { "1" } else { "0" }, if srv.is_some() { "Room codes via the configured server." } else { "No server set: join and spectate take HOST:PORT." }])]);
-        status(u, 0, "ready");
-    }
-
-    fn browser_fill_modes(&mut self) {
-        let mut v = Vec::new();
-        let mut ids = Vec::new();
-        // MELEE_DEV_MODES=1 lists the dev rows too: the workbench (two CPUs, no human port: nothing to pause with) and
-        // the rows that cannot launch (modes not ported yet). A player's list has only what starts and exits.
-        let dev = std::env::var("MELEE_DEV_MODES").is_ok_and(|v| v == "1");
-        let mut push = |v: &mut Vec<Vec<u8>>, id: &str, group: &str, title: &str, desc: &str, l: Launch| {
-            if !dev && (matches!(l, Launch::Unavailable(_)) || id == "workbench") {
-                return;
-            }
-            let avail = !matches!(l, Launch::Unavailable(_));
-            let note = match &l {
-                Launch::Unavailable(n) => *n,
-                Launch::Retail(_) => "Opens from the main menu.",
-                Launch::Scene(_) => "Relaunches the game into the match.",
-            };
-            v.push(rec(&[id, group, title, desc, if avail { "1" } else { "0" }, note]));
-            ids.push((id.to_string(), l));
-        };
-        push(&mut v, "lab", "Training", "LAB", "Geno's LAB: freeze, frame step, rewind, savestates and frame data (Fox vs a Falco CPU on Final Destination).", Launch::Scene(LAB_SCENE));
-        for &(id, group, title, mode, desc) in RETAIL_MODES {
-            let ok = melee_modes::menuguard::KNOWN_WORKING.contains(&mode);
-            push(&mut v, id, group, title, desc, if ok { Launch::Retail(mode) } else { Launch::Unavailable("Not ported yet: the menu refuses it too.") });
-        }
-        push(&mut v, "workbench", "Geno", "Workbench", "Geno's workbench match (GM_LAB with two level-9 CPUs) for watching a define.", Launch::Scene("mode=workbench;p1=kirby/cpu9;p2=fox/cpu9;stage=fd"));
-        // not listed: the Envoy camp (a player has no way into it, envoy-v3-ui.md)
-        self.browser.modes = ids;
-        self.ui.as_mut().unwrap().set_list(mui::LIST_MODES, v);
-    }
-
-    fn browser_fill_mods(&mut self) {
-        if self.browser.modset.is_none() {
-            let dir = self.mods_dir.clone().or_else(|| crate::cfg::text("mods_dir"));
-            self.browser.modset = dir.map(|d| melee_data::modreg::ModSet::load(std::path::Path::new(&d), false));
-        }
-        let v = match self.browser.modset.as_ref() {
-            Some(ms) => ms
-                .mods
-                .iter()
-                .map(|m| {
-                    let name = String::from_utf8_lossy(&m.name).into_owned();
-                    rec(&[&m.id_str(), if name.is_empty() { "" } else { &name }, &String::from_utf8_lossy(&m.desc), &m.kind_str(), if m.enabled { "1" } else { "0" }, if m.enabled_boot { "1" } else { "0" }, &m.status_str()])
-                })
-                .collect(),
-            None => Vec::new(),
-        };
-        self.ui.as_mut().unwrap().set_list(mui::LIST_MODS, v);
-    }
-
-    fn browser_fill_replays(&mut self) {
-        let list = crate::replays::list(&replay_dir());
-        let mut v = Vec::new();
-        self.browser.replays.clear();
-        for (i, e) in list.iter().take(200).enumerate() {
-            let (m, s) = ((e.secs as u64) / 60, (e.secs as u64) % 60);
-            let file = e.path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
-            v.push(rec(&[&(i + 1).to_string(), e.kind, &e.date, &e.stage, &e.chars.join(" vs "), &format!("{m}:{s:02}"), &file, &e.note]));
-            self.browser.replays.push((e.path.clone(), e.kind));
-        }
-        self.ui.as_mut().unwrap().set_list(mui::LIST_REPLAYS, v);
-    }
-
-    fn browser_fill_skins(&mut self) {
-        let skins = crate::cosmetics::list(&crate::cosmetics::dir());
-        let pick = crate::cosmetics::chosen(&skins);
-        let verdicts = std::collections::HashMap::<String, Result<usize, String>>::new();
-        let v = skins
-            .iter()
-            .map(|s| {
-                let sel = pick.get(&s.slot).is_some_and(|n| n.eq_ignore_ascii_case(&s.name));
-                let verdict = match (sel, verdicts.get(&s.slot)) {
-                    (true, Some(Ok(n))) => format!("mounted: {n} joints match"),
-                    (true, Some(Err(e))) => format!("refused: {e}"),
-                    _ => String::new(),
-                };
-                rec(&[&s.slot, crate::cosmetics::slot_file(&s.slot).trim_end_matches(".dat"), &s.name, if sel { "1" } else { "0" }, &verdict])
-            })
-            .collect();
-        self.ui.as_mut().unwrap().set_list(mui::LIST_SKINS, v);
     }
 
     pub(super) fn browser_offline(&self) -> bool {
         // not `rollback_mode`: a loaded Lab mod turns that on too (the snapshot allocator), and the LAB is launched from
         // here; a replay / spectate run has a feed or a spectate client
         self.net.is_none() && self.sync.is_none() && self.feed.is_none() && self.spec_client.is_none()
-    }
-
-    fn browser_request(&mut self, op: i32, arg: &str) {
-        let mut st = |rp: &mut RetailPlay, code: u8, t: &str| status(rp.ui.as_mut().unwrap(), code, t);
-        match op {
-            mui::REQ_LAUNCH => {
-                let Some((_, l)) = self.browser.modes.iter().find(|m| m.0 == arg).cloned() else { return st(self, 1, &format!("unknown mode {arg}")) };
-                match l {
-                    Launch::Unavailable(why) => st(self, 1, why),
-                    Launch::Retail(mode) => {
-                        if !self.browser_offline() {
-                            return st(self, 1, "Modes start offline only.");
-                        }
-                        if self.cur.0 as u32 != melee_types::GM_MENU {
-                            return st(self, 1, "Open the browser from the main menu to start a mode.");
-                        }
-                        // the main menu's own mode pick (mnmain.rs: pending_mode, then end the scene)
-                        let ok = unsafe {
-                            if melee_modes::menuguard::deny(mode as i32) {
-                                false
-                            } else {
-                                let d = melee_modes::tu::gmscene::gm_GetCurrentSceneExitData() as *mut melee_types::MenuExitData;
-                                if d.is_null() {
-                                    false
-                                } else {
-                                    (*d).pending_mode = mode as i8;
-                                    melee_modes::tu::gmscene::gm_801A4B60();
-                                    true
-                                }
-                            }
-                        };
-                        if ok { st(self, 2, &format!("starting mode {arg}")) } else { st(self, 1, "That mode cannot start from here.") }
-                    }
-                    Launch::Scene(scene) => self.browser_relaunch(&[], Some(scene), &format!("mode {arg}")),
-                }
-            }
-            mui::REQ_MOD_SET => {
-                let (id, on) = arg.split_once('\0').unwrap_or((arg, "1"));
-                let on = on == "1";
-                let Some(ms) = self.browser.modset.as_mut() else { return st(self, 1, "No mods folder.") };
-                match crate::nucleus::installed::switch(ms, id, on) {
-                    Some(Ok(())) => {
-                        let restart = ms.restart_needed();
-                        self.browser.told = None; // the menu page reads the folder again
-                        self.browser_fill_mods();
-                        st(self, 0, &format!("{id} {}: {}", if on { "on" } else { "off" }, if restart { "applies at the next launch" } else { "as at this launch" }));
-                    }
-                    Some(Err(e)) => st(self, 1, &e),
-                    None => st(self, 1, "The mods folder is busy. Try again."),
-                }
-            }
-            mui::REQ_REPLAY_PLAY => {
-                let i: usize = arg.parse().unwrap_or(0);
-                let Some((path, kind)) = self.browser.replays.get(i.wrapping_sub(1)).cloned() else { return st(self, 1, "no such replay") };
-                // .mrpl and .slp both go to `play --replay`, which picks the player by extension (play.rs, slp_play.rs)
-                let _ = kind;
-                self.browser_start(Start::Replay(path))
-            }
-            mui::REQ_SKIN_SET => {
-                let (slot, name) = arg.split_once('\0').unwrap_or((arg, "none"));
-                let slot = slot.to_ascii_lowercase();
-                if crate::cosmetics::slot_of(&format!("{slot}.dat")).is_none() {
-                    return st(self, 1, "not a costume slot");
-                }
-                let path = if name == "none" { None } else { crate::cosmetics::list(&crate::cosmetics::dir()).into_iter().find(|s| s.slot == slot && s.name == name).map(|s| s.path) };
-                if name != "none" && path.is_none() {
-                    return st(self, 1, "that skin is not in the catalog");
-                }
-                crate::cfg::open().set_str(&format!("skin_{slot}"), name);
-                let note = "skins are on the character select";
-                self.browser_fill_skins();
-                st(self, 0, &format!("{} -> {name}: {note}", crate::cosmetics::slot_file(&slot)));
-            }
-            mui::REQ_NET_HOST => self.browser_start(Start::Host),
-            mui::REQ_NET_JOIN => self.browser_start(Start::Join(arg.into())),
-            mui::REQ_NET_SPECTATE => self.browser_start(Start::Spectate(arg.into())),
-            mui::REQ_NC_SEARCH => {
-                if !self.browser_offline() {
-                    return st(self, 1, "SSBM Nucleus is offline-only: finish the online session first.");
-                }
-                let mut f = arg.split('\0');
-                let text: String = f.next().unwrap_or("").chars().take(47).collect();
-                let tab = f.next().and_then(|t| t.parse::<usize>().ok()).filter(|&t| t < crate::nucleus::catalog::TAB_LABEL.len());
-                let sort = f.next().and_then(|t| t.parse::<usize>().ok()).filter(|&t| t < crate::nucleus::catalog::SORT_LABEL.len()).unwrap_or(0);
-                let e = self.nucleus();
-                e.open();
-                self.browser.turns.ask_panel(crate::nucleus::catalog::Query { text: text.clone(), tab, sort, ..Default::default() });
-                log(&format!("nucleus: search '{text}' tab {} sort {}", tab.map_or("all", |t| crate::nucleus::catalog::TAB_LABEL[t]), crate::nucleus::catalog::SORT_LABEL[sort]));
-            }
-            mui::REQ_NC_QUEUE => {
-                let Ok(id) = arg.parse::<i64>() else { return st(self, 1, "no such mod") };
-                if !self.browser_offline() {
-                    return st(self, 1, "Mods cannot be installed while you are online.");
-                }
-                let m = self.nucleus().toggle(id);
-                st(self, 0, &m);
-            }
-            mui::REQ_NC_PROCESS => {
-                if !self.browser_offline() {
-                    return st(self, 1, "Mods cannot be installed while you are online.");
-                }
-                let e = self.nucleus();
-                e.open();
-                let m = e.set_processing(arg == "1");
-                st(self, 0, &m);
-            }
-            mui::REQ_NC_SYNC => {
-                if !self.browser_offline() {
-                    return st(self, 1, "SSBM Nucleus is offline-only.");
-                }
-                let e = self.nucleus();
-                e.open();
-                e.refresh();
-                st(self, 0, "Checking SSBM Nucleus for changes.");
-            }
-            mui::REQ_REFRESH => {
-                match arg {
-                    "1" => self.browser_fill_mods(),
-                    "2" => self.browser_fill_replays(),
-                    "3" => self.browser_fill_skins(),
-                    _ => {
-                        self.browser.modset = None;
-                        return self.browser_fill_all();
-                    }
-                }
-                st(self, 0, "refreshed");
-            }
-            _ => {}
-        }
-    }
-
-    /// Relaunch `melee play` with this run's options (minus the boot-mode ones) plus `extra`, then quit this run.
-    fn browser_relaunch(&mut self, extra: &[String], scene: Option<&str>, what: &str) {
-        if !self.browser_offline() {
-            return self.ui_status(1, "Finish the online session or replay first.");
-        }
-        self.relaunch(extra, scene, false, what);
-    }
-
-    pub(super) fn ui_status(&mut self, code: u8, text: &str) {
-        match self.ui.as_mut() {
-            Some(u) => status(u, code, text),
-            None => log(text),
-        }
     }
 
     /// The settings overlay's SESSION exits (after the step, so never inside a scene's frame). "Quit game" ends the
@@ -667,7 +318,7 @@ impl RetailPlay {
                 }
                 ad::GrantUse::Use(None) => true,
                 ad::GrantUse::No => false,
-                ad::GrantUse::Refuse(e) => return self.ui_status(1, &format!("online menu: {e}")),
+                ad::GrantUse::Refuse(e) => return log(&format!("online menu: {e}")),
             }
         };
         if let Some(grant) = env("YOUGAME_SLIPPI_USER_JSON").filter(|_| use_grant) {
@@ -678,7 +329,7 @@ impl RetailPlay {
             match mode {
                 melee_modes::tu::slippi_online::MODE_DIRECT => match env("MELEE_SLIPPI_DIRECT_CODE") {
                     Some(theirs) => args.extend(["--slippi-mm-mode".into(), "direct".into(), "--slippi-search".into(), theirs]),
-                    None => return self.ui_status(1, "online menu: Direct needs the code screen (not ported yet)"),
+                    None => return log("online menu: Direct needs the code screen (not ported yet)"),
                 },
                 melee_modes::tu::slippi_online::MODE_UNRANKED => {
                     args.extend(["--slippi-mm-mode".into(), "unranked".into()]);
@@ -687,7 +338,7 @@ impl RetailPlay {
                         args.extend(["--slippi-route".into(), "blend".into()]);
                     }
                 }
-                _ => return self.ui_status(1, &format!("online menu: {name} is not offered yet")),
+                _ => return log(&format!("online menu: {name} is not offered yet")),
             }
             log(&format!("online menu: {name}: Slippi matchmaking with the granted login, the online select meanwhile"));
             return crate::slippi_css_host::start(args, mode);
@@ -705,7 +356,7 @@ impl RetailPlay {
             use melee_platform::yougame_mm as ym;
             let route = ym::matchmaking_route(mode, true, test_login, false, false, true);
             if route == ym::Route::Locked || (route == ym::Route::Slippi && !test_login) {
-                return self.ui_status(1, &format!("online menu: {name} needs your Slippi login (allow it on the game's page)"));
+                return log(&format!("online menu: {name} needs your Slippi login (allow it on the game's page)"));
             }
             log(&format!("online menu: {name}: {:?} ({})", route, if route == ym::Route::Blend { ym::SEARCH_BOTH } else { ym::SEARCH_YOUGAME_ONLY }));
             Some(match route {
@@ -723,14 +374,14 @@ impl RetailPlay {
             return crate::slippi_css_host::start(args, mode);
         }
         let (Some(url), Some(port), Some(code)) = (env("MELEE_SLIPPI_MM_URL"), env("MELEE_SLIPPI_NP_PORT"), env("MELEE_SLIPPI_TEST_CODE")) else {
-            return self.ui_status(1, &format!("online menu: {name} needs a matchmaking server (MELEE_SLIPPI_MM_URL, MELEE_SLIPPI_NP_PORT, MELEE_SLIPPI_TEST_CODE)"));
+            return log(&format!("online menu: {name} needs a matchmaking server (MELEE_SLIPPI_MM_URL, MELEE_SLIPPI_NP_PORT, MELEE_SLIPPI_TEST_CODE)"));
         };
         // the match runs in this game's window (play --slippi-mm: renderer, audio, pads), over the Slippi wire
         let mut args: Vec<String> = ["--slippi-mm", &url, "--slippi-port", &port, "--slippi-code", &code].iter().map(|s| s.to_string()).collect();
         match mode {
             melee_modes::tu::slippi_online::MODE_DIRECT => {
                 let Some(theirs) = env("MELEE_SLIPPI_DIRECT_CODE") else {
-                    return self.ui_status(1, "online menu: Direct needs the opponent's code (MELEE_SLIPPI_DIRECT_CODE until the code screen is ported)");
+                    return log("online menu: Direct needs the opponent's code (MELEE_SLIPPI_DIRECT_CODE until the code screen is ported)");
                 };
                 args.extend(["--slippi-mm-mode".into(), "direct".into(), "--slippi-search".into(), theirs]);
             }
@@ -773,7 +424,7 @@ impl RetailPlay {
         }
         if melee_modes::tu::slippi_css::with(|o| o.conn == melee_modes::tu::slippi_css::CONN_ERROR) {
             WAITING.store(false, Relaxed);
-            return self.ui_status(1, "online select: the opponent's link failed before the match");
+            return log("online select: the opponent's link failed before the match");
         }
         let Some(mut args) = crate::slippi_css_host::take_handoff() else { return };
         WAITING.store(false, Relaxed);
@@ -863,7 +514,7 @@ impl RetailPlay {
                 crate::slippi_link::restore_offline_codes();
                 crate::play_net::clear_name_tags();
                 crate::slippi_css_host::reset_for_select();
-                self.ui_status(1, &format!("online select: the match could not start: {e}"));
+                log(&format!("online select: the match could not start: {e}"));
                 melee_modes::tu::slippi_css::with(|o| {
                     o.conn = melee_modes::tu::slippi_css::CONN_ERROR;
                     o.error = e.into();
@@ -1076,7 +727,7 @@ impl RetailPlay {
 
     pub(super) fn relaunch(&mut self, extra: &[String], scene: Option<&str>, to_menu: bool, what: &str) -> Option<std::process::Child> {
         if melee_platform::yougame::refuse_child(&format!("relaunch for {what}")) {
-            self.ui_status(1, "not available in the YouGame app");
+            log("not available in the YouGame app");
             return None;
         }
         let mut args: Vec<String> = Vec::new();
@@ -1107,14 +758,14 @@ impl RetailPlay {
         let shown: Vec<&str> = args.iter().enumerate().map(|(k, a)| if k > 0 && args[k - 1] == "--iso" { "<iso>" } else if extra.iter().any(|e| e == a) && a.contains(['/', '\\']) { a.rsplit(['/', '\\']).next().unwrap() } else { a.as_str() }).collect();
         let env = scene.map(|s| format!(" MELEE_SCENE={s}")).unwrap_or_default();
         if std::env::var("MELEE_BROWSER_DRY_RUN").is_ok_and(|v| v == "1") {
-            self.ui_status(0, &format!("relaunch (dry run) for {what}:{env} melee {}", shown.join(" ")));
+            log(&format!("relaunch (dry run) for {what}:{env} melee {}", shown.join(" ")));
             if to_menu {
                 self.quit = true;
             }
             return None;
         }
         let Ok(exe) = std::env::current_exe() else {
-            self.ui_status(1, "cannot find the game executable");
+            log("cannot find the game executable");
             return None;
         };
         crate::cfg::flush();
@@ -1140,12 +791,12 @@ impl RetailPlay {
         }
         match cmd.spawn() {
             Ok(c) => {
-                self.ui_status(2, &format!("relaunching for {what}:{env} melee {}", shown.join(" ")));
+                log(&format!("relaunching for {what}:{env} melee {}", shown.join(" ")));
                 self.quit = true;
                 Some(c)
             }
             Err(e) => {
-                self.ui_status(1, &format!("relaunch failed: {e}"));
+                log(&format!("relaunch failed: {e}"));
                 if to_menu {
                     self.quit = true;
                 }
@@ -1157,7 +808,7 @@ impl RetailPlay {
 
 #[cfg(test)]
 mod code_tests {
-    /// A mod's join / spectate argument cannot become an option of the relaunched game (security audit M4).
+    /// A row's join / spectate argument cannot become an option of the relaunched game (security audit M4).
     #[test]
     fn code_ok_refuses_options() {
         for ok in ["ABCD#123", "1.2.3.4:2626", "[::1]:2626", "room-7"] {
@@ -1179,7 +830,7 @@ mod start_tests {
     }
 
     #[test]
-    fn starts_are_the_panels_own() {
+    fn what_each_start_passes_on() {
         assert_eq!(args(Start::Lab, None), Ok(("".into(), Some("mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd"))));
         for (s, want) in [
             (Start::Replay("Replays/Game_1.slp".into()), "--replay Replays/Game_1.slp"),

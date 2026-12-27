@@ -36,14 +36,14 @@ const Z: f32 = 1.7;
 /// The texts keep clear of the frame, which is thicker on the right.
 const PAD_LEFT: f32 = 0.9;
 const PAD_RIGHT: f32 = 1.27;
-const TAG_GAP: f32 = 0.4;
+const TAG_GAP: f32 = 0.3;
 /// The marks for more have a column of their own in a list that scrolls.
-const MARKS: f32 = 0.95;
+const MARKS: f32 = 0.7;
 /// The name list's yellow, which its first lines have.
 const YELLOW: GXColor = GXColor { r: 255, g: 255, b: 0, a: 255 };
 const TITLE_FONT: f32 = 0.046;
 const ROW_FONT: f32 = 0.040;
-const TAG_FONT: f32 = 0.031;
+const TAG_FONT: f32 = 0.028;
 const HELP_FONT: f32 = 0.034;
 /// A name is squeezed to this much of its width at most, then cut.
 const SQUEEZE: f32 = 0.7;
@@ -183,7 +183,7 @@ impl List {
         }
         // beside the first and the last row; they are the plate's children, whose stretch is undone
         for (j, on, line) in [(MORE_ABOVE, c.top > 0, 1), (MORE_BELOW, c.top + LINES < rows, LINES)] {
-            let at = [x1 - (PAD_RIGHT + 0.3) / sx, y1 - down(line) / HEIGHT * (y1 - y0), 1.0]; // semantics: allow(menu drawing)
+            let at = [x1 - (PAD_RIGHT + 0.2) / sx, y1 - down(line) / HEIGHT * (y1 - y0), 1.0]; // semantics: allow(menu drawing)
             set(joint_no(tree, j), at, [0.8 / sx, 0.8 / sy, 1.0]); // semantics: allow(menu drawing)
             show(joint_no(tree, j), ready && on);
         }

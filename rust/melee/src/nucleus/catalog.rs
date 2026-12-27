@@ -356,7 +356,6 @@ pub struct NcMod {
     pub title: String,
     pub author: String,
     pub tags: String,
-    pub desc: String,
     pub page: String,
     pub created: String,
     pub updated: String,
@@ -487,7 +486,6 @@ impl Catalog {
         let mut m = NcMod { id, typ: type_of(gstr(node, "type")), ..Default::default() };
         m.title = ascii(gstr(node, "title"), 80);
         m.author = ascii(gstr(node, "author"), 40);
-        m.desc = ascii(gstr(node, "description"), 320);
         m.page = gstr(node, "page_url").chars().take(119).collect();
         m.created = gstr(node, "created_at").chars().take(23).collect();
         m.updated = gstr(node, "updated_at").chars().take(23).collect();
@@ -629,7 +627,7 @@ impl Catalog {
         b += "]}\n";
         for m in &self.m {
             b += &format!("{{\"id\":{},\"type\":{}", m.id, q(TYPE_API[m.typ]));
-            b += &format!(",\"title\":{},\"author\":{},\"description\":{},\"stage\":{}", q(&m.title), q(&m.author), q(&m.desc), q(&m.stage));
+            b += &format!(",\"title\":{},\"author\":{},\"stage\":{}", q(&m.title), q(&m.author), q(&m.stage));
             b += &format!(",\"tags\":[{}]", if m.tags.is_empty() { String::new() } else { q(&m.tags) });
             b += &format!(",\"page_url\":{},\"screenshots\":[{}]", q(&m.page), m.shots.iter().map(|s| q(&media_full(s))).collect::<Vec<_>>().join(","));
             b += &format!(",\"created_at\":{},\"updated_at\":{}", q(&m.created), q(&m.updated));
@@ -886,7 +884,6 @@ pub struct SyncState {
     pub full: bool,
     pub cursor: String,
     pub pages: u32,
-    pub total: i64,
     pub stale: bool,
     pub msg: String,
 }
@@ -966,7 +963,7 @@ fn get_backoff(io: &impl SyncIo, url: &str, list: bool) -> Result<Vec<u8>, (Stri
 }
 
 /// One page of /mods (or /mods/removed): (applied, next cursor, total).
-fn apply_page(io: &impl SyncIo, body: &[u8], removed: bool) -> Option<(usize, String, Option<i64>)> {
+fn apply_page(io: &impl SyncIo, body: &[u8], removed: bool) -> Option<(usize, String)> {
     let j = Json::parse(std::str::from_utf8(body).ok()?).ok()?;
     let Some(Json::Arr(data)) = j.get("data") else { return None };
     let n = io.with_cat(|c| {
@@ -985,8 +982,7 @@ fn apply_page(io: &impl SyncIo, body: &[u8], removed: bool) -> Option<(usize, St
         n
     });
     let next = j.get("next_cursor").and_then(|v| v.str()).unwrap_or("").to_string();
-    let total = j.get("total").map(|_| gnum(&j, "total", 0));
-    Some((n, next, total))
+    Some((n, next))
 }
 
 /// One mod's record (the body of GET /mods/{id}) merged in.
@@ -1059,9 +1055,8 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str) -> Result<bool,
                 Ok(b) => b,
                 Err((m, why)) => fail!(m, why),
             };
-            let Some((_, next, total)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
+            let Some((_, next)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
             s.pages += 1;
-            s.total = total.unwrap_or(s.total);
             s.cursor = next.clone();
             if s.pages % 10 == 0 {
                 io.checkpoint(s);
@@ -1085,7 +1080,7 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str) -> Result<bool,
             Ok(b) => b,
             Err((m, why)) => fail!(m, why),
         };
-        let Some((_, nx, _)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
+        let Some((_, nx)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
         next = nx;
         if next.is_empty() {
             break;
@@ -1099,7 +1094,7 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str) -> Result<bool,
             Ok(b) => b,
             Err((m, why)) => fail!(m, why),
         };
-        let Some((_, nx, _)) = apply_page(io, &body, true) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
+        let Some((_, nx)) = apply_page(io, &body, true) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
         next = nx;
         if next.is_empty() {
             break;

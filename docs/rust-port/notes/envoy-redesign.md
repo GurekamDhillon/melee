@@ -1,5 +1,7 @@
 # Envoy redesign: getting in, the reward layer, and diegetic play (2026-11-09)
 
+(The in-game browser on Z, which this note names, is gone: 2026-12-27.)
+
 Design only. Nothing here was built or run. Branch `port/envoyloot`, worktree `C:/melee-wt/envoyloot`, off `pub/port/envoy1p`
 (`52a5933d4`). It continues `envoy-plan.md` (port/envoyplan) and the owner's answers of 2026-11-09 (memory
 `envoy-lab-answers-2026-11-09.md`), and it designs on top of what `envoy-1p.md` built. Tags as in the plan: **[R]** read from

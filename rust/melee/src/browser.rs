@@ -40,15 +40,6 @@ fn log(msg: &str) {
 
 const LAB_SCENE: &str = "mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd";
 
-/// One start's options and its `MELEE_SCENE`.
-fn start_args(s: &Start) -> (Vec<String>, Option<&'static str>) {
-    match s {
-        Start::Lab => (Vec::new(), Some(LAB_SCENE)),
-        Start::Replay(p) => (vec!["--replay".into(), p.to_string_lossy().into_owned()], None),
-        Start::Again => (Vec::new(), None),
-    }
-}
-
 /// Why nothing can restart now.
 fn closed(app: bool, online: bool) -> Option<&'static str> {
     if app { Some("Not available in the YouGame app.") } else { online.then_some("Finish the online session first.") }
@@ -102,15 +93,15 @@ impl RetailPlay {
 
     /// A start, asked for by a menu's row.
     fn browser_start(&mut self, s: Start) {
-        match &s {
+        let (args, scene, what) = match &s {
+            Start::Lab => (vec![], Some(LAB_SCENE), "mode lab"),
             Start::Replay(p) if !p.is_file() => return crate::replays::gone(p), // the new game would only close
-            _ => {}
-        }
-        let what = match &s { Start::Lab => "mode lab", Start::Replay(_) => "replay", Start::Again => "mod mode" };
+            Start::Replay(p) => (vec!["--replay".into(), p.to_string_lossy().into_owned()], None, "replay"),
+            Start::Again => (vec![], None, "mod mode"),
+        };
         if !self.browser_offline() {
             return log("Finish the online session or replay first.");
         }
-        let (args, scene) = start_args(&s);
         self.relaunch(&args, scene, false, what);
     }
 

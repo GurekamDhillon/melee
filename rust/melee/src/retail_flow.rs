@@ -390,7 +390,7 @@ pub struct RetailPlay {
     seek_base: Option<melee_engine::snapshot::Base>,
     /// (feed tick, memory, frames, ended, the sound objects: host state the memory snapshot skips, as `ModesSnap`'s)
     seek_snaps: Vec<(usize, melee_engine::snapshot::SnapRef, u32, bool, Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>>)>,
-    /// gd-ui-v1.2 host side of the in-game browser (browser.rs).
+    /// The Nucleus engine and what the menus ask to start (browser.rs).
     browser: browser::State,
     /// The settings overlay's SESSION exit picked this tick (true: main menu, false: quit), run after the step.
     exit_req: Option<bool>,

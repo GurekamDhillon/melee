@@ -43,7 +43,7 @@
   never hand-edit `gen.rs`.
 - Rust replaces the C build: no C-netplay wire compatibility is kept (notes/net.md). The port's own "kit" menus
   (`gmfrontend`) are not ported; retail menus only (notes/menus.md).
-- Nothing outside the sim may change a hash: the settings overlay, cosmetics, UI / LAB mods and the browser work at
+- Nothing outside the sim may change a hash: the settings, cosmetics, UI / LAB mods and the menus' own rows work at
   the render or input boundary only (module docs of `settings_overlay.rs`, `cosmetics.rs`, `browser.rs`).
 - NEVER send OS-level input. Input goes through `MELEE_PAD_SCRIPT`, the Rust `PadSystem` script source or in-process
   hooks; test runs use `MELEE_PAD_IGNORE_ADAPTER=1`, `MELEE_WINDOW_UNFOCUSED=1`, `MELEE_WINDOW_TITLE=<who>:<scenario>`.

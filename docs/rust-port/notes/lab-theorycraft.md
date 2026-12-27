@@ -105,8 +105,8 @@ digest, as wasm mods do: `file#fnv32`). Nothing new touches the arena outside `L
 sim does not emulate stays a lab fork; the divergence frame is shown, never silently hidden.
 
 ### Risk: **medium**. The replay feed is a small change to `LabRun`; the windowed `.slp` path (today headless) is the
-real work: hooking `slpcheck::convert` into `retail_flow`'s lab boot and the browser (`GD_UI_REQ_REPLAY_PLAY` already
-relaunches `--replay` for `.mrpl`; `.slp` goes to `golden --slp`). Divergent files may feel "wrong" to a player who
+real work: hooking `slpcheck::convert` into `retail_flow`'s lab boot and the menus' Replays (they already
+relaunch `--replay` for `.mrpl`; `.slp` goes to `golden --slp`). Divergent files may feel "wrong" to a player who
 expects the console game; the marker mitigates.
 
 ### Size: **M** (feed + port-masked go_live + loop command: S; windowed `.slp` boot + keyframes + markers: M).

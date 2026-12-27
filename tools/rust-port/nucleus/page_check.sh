@@ -187,8 +187,10 @@ while [ $# -gt 0 ]; do
     n=$(grep -ac "loads skin costume" "$l"); [ "$n" -ge $((rounds * 9 / 10)) ] && ok "$n matches with a skin worn" || bad "$n matches with a skin worn, want $((rounds * 9 / 10))"
     ! grep -aq "Memory Empty" "$l" && ok "the select's text memory held" || bad "Memory Empty"
     grown() { awk -v from=12 -v to=$((rounds - 1)) '/mem after/ {match($0, /after [0-9]+/); n = substr($0, RSTART + 6, RLENGTH - 6); match($0, /live [0-9]+/); v[n] = substr($0, RSTART + 5, RLENGTH - 5)} END {print v[to] - v[from]}' "$1"; }
-    a=$(grown "$d/without.log"); b=$(grown "$l"); g=$((b - a))
-    [ "$rounds" -gt 20 ] && [ "$b" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $b KB more after round $((rounds - 1)) than after round 12, $a KB without the list" || bad "live arena: $b KB more after round $((rounds - 1)) than after round 12, $a KB without the list (want 64 KB apart at most, and ROUNDS over 20)"
+    # a skin's textures stay from the first match it is worn in: 384 KB each
+    late=$(awk '/mem after/ {match($0, /after [0-9]+/); n = substr($0, RSTART + 6, RLENGTH - 6)} /loads skin costume/ && !seen[$NF]++ && n + 0 >= 12 {k++} END {print k + 0}' "$l")
+    a=$(grown "$d/without.log"); b=$(($(grown "$l") - late * 385)); g=$((b - a))
+    [ "$rounds" -gt 20 ] && [ "$b" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $b KB more after round $((rounds - 1)) than after round 12 (and $late skins first worn after it), $a KB without the list" || bad "live arena: $b KB more after round $((rounds - 1)) than after round 12, $a KB without the list (want 64 KB apart at most, and ROUNDS over 20)"
     ;;
   looks-frames)
     costumes looks-frames || continue

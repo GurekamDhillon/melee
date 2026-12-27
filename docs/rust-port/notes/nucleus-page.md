@@ -18,6 +18,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 - `melee_modes/src/tu/mnnucleus.rs`: the list. `mnnucleus_options.rs`: Sort and filter (Y). `mnnucleus_search.rs` and
   `name_keyboard.rs`: Search (Z), the retail name-entry keyboard. `menu_rows.rs`: the main menu's row.
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
+- `melee_modes/src/tu/menu_parts.rs`: what every menu screen of ours draws with, and the list's cursor.
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine
   is busy the page keeps what it has and asks again next frame.

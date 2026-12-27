@@ -683,16 +683,13 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
         Some("list") | None => {
             let skins = list(&root);
             let pick = chosen(&skins);
-            let mods = crate::skin_store::player_mods_dir();
-            let slots = mods.as_ref().and_then(|m| crate::cosmetics_convert::Record::load(m).ok()).unwrap_or_default();
+            let made = crate::skin_store::player_mods_dir().and_then(|m| crate::cosmetics_convert::Record::load(&m).ok()).unwrap_or_default().items;
             println!("catalog {} ({} skins)", root.display(), skins.len());
             for s in &skins {
                 let on = pick.get(&s.slot).is_some_and(|n| n.eq_ignore_ascii_case(&s.name));
                 let pics: Vec<&str> = ["csp", "stock"].into_iter().filter(|k| s.path.with_extension(format!("{k}.png")).is_file()).collect();
-                let slot = slots.items.iter().rfind(|i| i.file == crate::cosmetics_convert::file_of(s)).map_or(String::new(), |i| match &i.made {
-                    Ok(id) => format!(" -> {id}{}", if mods.as_ref().is_some_and(|m| m.join(id).is_dir()) { "" } else { " (removed)" }),
-                    Err(why) => format!(" -> no slot: {why}"),
-                });
+                // the slot it became, or why it did not
+                let slot = made.iter().rfind(|i| i.file == crate::cosmetics_convert::file_of(s)).map_or(String::new(), |i| format!(" -> {}", i.made.as_ref().unwrap_or_else(|why| why)));
                 println!("  {} {:<12} {}{}{slot}", if on { "*" } else { " " }, slot_file(&s.slot), s.name, if pics.is_empty() { String::new() } else { format!(" [{}]", pics.join(", ")) });
             }
             for (slot, k, _) in crate::cosmetics_import::slot_pictures(&root) {

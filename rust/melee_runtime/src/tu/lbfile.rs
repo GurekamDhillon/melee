@@ -70,9 +70,9 @@ pub fn lbFile_800161C4(file: i32, src: usize, dst: usize, size: usize, ty: i32, 
     waitForDisc();
 }
 
-/// Retail: 0x20. A skin names its files by path, `skins/<sha16>/partner.dat` for the second half; `SK_PATH` (skins_host.rs)
-/// is the longest one allowed.
-const MAX_FILENAME_LENGTH: usize = 160;
+/// Retail: 0x20. A skin names its files by path, `skins/<sha16>/partner.dat` for the second half: the longest one allowed
+/// (`SK_PATH`, skins_host.rs) and the extension it may lack.
+const MAX_FILENAME_LENGTH: usize = 164;
 const FILE_EXTENSION_LENGTH: i32 = 4; // ".usd" or ".dat"
 const MAX_BASENAME_LENGTH: i32 = MAX_FILENAME_LENGTH as i32 - FILE_EXTENSION_LENGTH;
 
@@ -292,5 +292,9 @@ mod tests {
     fn the_second_half_of_a_skin_has_room_for_its_name() {
         let name = c"skins/c75ce224e96f4336/partner.dat";
         assert_eq!(unsafe { std::ffi::CStr::from_ptr(super::lbFileGetFullName(name.as_ptr())) }, name);
+        // the longest path a skin may name (159 letters), with an extension: it fills the buffer
+        let long = std::ffi::CString::new("x".repeat(159) + ".dat").unwrap();
+        assert_eq!(unsafe { std::ffi::CStr::from_ptr(super::lbFileGetFullName(long.as_ptr())) }, &*long);
+        assert_eq!(long.as_bytes_with_nul().len(), super::MAX_FILENAME_LENGTH);
     }
 }

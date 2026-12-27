@@ -1757,7 +1757,7 @@ impl RetailPlay {
                         a.set_volume(v);
                     }
                     if std::env::var_os("MELEE_VOLUME").is_none() {
-                        crate::cfg::later(move |_| _ = melee_audio::output::save_volume(v));
+                        crate::cfg::later(move |_| if let Err(e) = melee_audio::output::save_volume(v) { eprintln!("settings: audio.cfg could not be written: {e}") });
                     }
                 }
                 "music" | "sfx" => {

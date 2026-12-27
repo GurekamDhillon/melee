@@ -246,8 +246,9 @@ impl Settings {
             text.push(b'\n');
         }
         let text = text_mode_write(&text);
-        // through a second file, so a crash in the middle leaves the old one; in place where another program has it open
-        self.save_ok = crate::card::write_atomic(&self.path, &text).is_ok() || std::fs::write(&self.path, &text).is_ok();
+        // through a second file, so a crash in the middle leaves the old one; in place where it is a link, or open elsewhere
+        let plain = std::fs::symlink_metadata(&self.path).map_or(true, |m| m.is_file() && !m.permissions().readonly());
+        self.save_ok = plain && crate::card::write_atomic(&self.path, &text).is_ok() || std::fs::write(&self.path, &text).is_ok();
     }
 
     /// `gw_Settings_Str`: (found in environment or file, value truncated to `cap - 1` bytes).

@@ -21,6 +21,9 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine
   is busy the page keeps what it has and asks again next frame.
+- `melee/src/nucleus/picture.rs`: PNG, JPEG, WebP and GIF, told by their bytes, at most 4096 a side and 9 million pixels.
+  Decoders panic on some broken pictures and a release build aborts on a panic, so each picture has its own thread, and
+  a panic hook parks that thread instead.
 - `melee/src/nucleus/installed.rs`: what is in the mods folder, and each mod's state. `Engine::act` takes the page's A and X.
 - The page never calls `HSD_Rand`, so replays keep their hashes.
 - Every close logs `nucleus <page|options|search>: closed, gobjs 0, texts 0`. Any other number is a leak.
@@ -70,7 +73,6 @@ does it too. A fix belongs in the arena: do not take the lock when there is noth
 
 ## What step 2 still owes
 
-- WebP and JPEG pictures;
 - typing a search on a real keyboard;
 - shader pipelines: the first visit on a new PC builds 4, which can leave the table and card out for a moment. Releases
   warm up by a first-run pass (`warm_pass.rs`) that visits no menus, so it needs a visit to this page.

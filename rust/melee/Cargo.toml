@@ -56,9 +56,12 @@ melee_script = { path = "../melee_script" }
 mex_import = { path = "../../tools/mex-import" }
 winit = "0.30"
 font8x8 = "0.3.1"
-# cosmetics imports: ZIP members (deflate) and portrait / stock icon PNGs
+# cosmetics imports: ZIP members (deflate)
 miniz_oxide = "0.8"
+# screenshots and video frames
 png = "0.18"
+# the Nucleus site's pictures, portraits and stock icons (nucleus/picture.rs)
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 # live_out.rs: the relay upgrade's Ed25519 signature (the bracket API's request signing) and its nonce
 ring = "0.17"
 # setup_window.rs: the setup window a bare `melee` shows (egui on the engine's winit 0.30 / wgpu 27; no default

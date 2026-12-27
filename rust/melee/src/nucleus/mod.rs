@@ -26,6 +26,7 @@ pub mod catalog;
 pub mod http;
 pub mod install;
 pub mod installed;
+pub mod picture;
 pub mod queue;
 
 use catalog::{Catalog, NcMod, Query, SyncState};
@@ -863,40 +864,6 @@ fn set_list(g: &mut Inner, all: Vec<Row>, idx: Vec<usize>, urls: HashMap<u32, St
 
 // ---------------------------------------------------------------- pictures
 
-/// Fit RGBA `w`x`h` inside PIC_W x PIC_H (aspect kept, centred, box-filtered).
-fn fit(src: &[u8], w: u32, h: u32) -> Vec<u8> {
-    let s = (PIC_W as f32 / w as f32).min(PIC_H as f32 / h as f32);
-    let (dw, dh) = (((w as f32 * s) as u32).clamp(1, PIC_W), ((h as f32 * s) as u32).clamp(1, PIC_H));
-    let (ox, oy) = ((PIC_W - dw) / 2, (PIC_H - dh) / 2);
-    let mut out = vec![0u8; (PIC_W * PIC_H * 4) as usize];
-    for y in 0..dh {
-        let (y0, y1) = (y * h / dh, ((y + 1) * h / dh).max(y * h / dh + 1).min(h));
-        for x in 0..dw {
-            let (x0, x1) = (x * w / dw, ((x + 1) * w / dw).max(x * w / dw + 1).min(w));
-            let mut acc = [0u32; 4];
-            for sy in y0..y1 {
-                for sx in x0..x1 {
-                    let o = ((sy * w + sx) * 4) as usize;
-                    let a = src[o + 3] as u32;
-                    for c in 0..3 {
-                        acc[c] += src[o + c] as u32 * a;
-                    }
-                    acc[3] += a;
-                }
-            }
-            let n = (y1 - y0) * (x1 - x0);
-            let o = (((y + oy) * PIC_W + x + ox) * 4) as usize;
-            if acc[3] > 0 {
-                for c in 0..3 {
-                    out[o + c] = (acc[c] / acc[3]) as u8;
-                }
-            }
-            out[o + 3] = (acc[3] / n) as u8;
-        }
-    }
-    out
-}
-
 fn pic_thread(sh: Arc<Shared>) {
     while !sh.quit.load(Relaxed) {
         let pick = {
@@ -935,21 +902,22 @@ fn pic_thread(sh: Arc<Shared>) {
                 ((r.status == 200 && r.body.len() >= 16).then_some(r.body), false, r.status)
             }
         };
-        let decoded = bytes.as_ref().map(|b| crate::cosmetics_import::decode_png_up_to(b, 4096));
-        let had = decoded.is_some();
-        let mut g = sh.lock();
-        let ok = match decoded {
-            Some(Ok(p)) => {
-                if !from_disk {
-                    let _ = queue::write_atomic(&path, bytes.as_deref().unwrap_or_default());
-                }
-                Some(Arc::new(fit(&p.rgba, p.w, p.h)))
+        let card = bytes.as_ref().map(|b| picture::card(b));
+        match (&card, from_disk) {
+            (Some(Ok(_)), false) => {
+                let _ = queue::write_atomic(&path, bytes.as_deref().unwrap_or_default());
             }
+            (Some(Err(_)), true) => {
+                let _ = std::fs::remove_file(&path);
+            }
+            _ => {}
+        }
+        let had = card.is_some();
+        let mut g = sh.lock();
+        let ok = match card {
+            Some(Ok(px)) => Some(Arc::new(px)),
             Some(Err(e)) => {
                 g.logq.push(format!("picture {url}: {e}"));
-                if from_disk {
-                    let _ = std::fs::remove_file(&path);
-                }
                 None
             }
             None => None,

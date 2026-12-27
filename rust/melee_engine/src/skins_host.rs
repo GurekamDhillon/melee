@@ -1659,6 +1659,18 @@ pub fn lookup_live_file(path: &str) -> Option<Vec<u8>> {
     std::fs::read(host).ok()
 }
 
+/// The disc's own file for a skin file that cannot be read any more: its colour's costume.
+pub fn stand_in(path: &str) -> Option<String> {
+    let path = path.trim_start_matches(['/', '\\']);
+    let row = unsafe { (*core::ptr::addr_of!(REG)).as_ref()? }.c.iter().find(|c| c.file.eq_ignore_ascii_case(path))?;
+    let strings = *unsafe { &*core::ptr::addr_of!(melee_fighter::tu::ftdata::ftData_803C2360) }.get(row.fk as usize)?;
+    if strings.is_null() {
+        return None;
+    }
+    let name = unsafe { (*strings.add(row.like.max(0) as usize)).dat_filename };
+    (!name.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned())
+}
+
 /// The game thread's between-matches point (scene end, the menus' per-frame pump). Before the engine has its costume
 /// table (the CLI, replay and clip setup), queued skins join the mounted set and the registry is rebuilt. Once the
 /// engine runs, queued skins that pass validation are appended after each fighter's existing rows so no costume index

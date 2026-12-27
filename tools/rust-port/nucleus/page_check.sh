@@ -50,7 +50,7 @@ play() { # NAME MODS SLOW_MS FRAMES --headless|"" ENV...: with $out/NAME/pad.txt
   start_site "$d" "$mods" "$slow"
   (cd "$d" && env -u MELEE_WASM_MODS -u MELEE_ENVOY_CAMP MELEE_NUCLEUS_PAGE=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 \
     MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_TITLE="nucleus-page agent: page_check $(basename "$d")" MELEE_NUCLEUS_API="http://127.0.0.1:$port" \
-    MELEE_NUCLEUS_DIR="$d/nucleus" MELEE_NUCLEUS_PERF=1 MELEE_NETPLAY_BIND=127.0.0.1 MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$d/pad.txt" MELEE_PAD_CHANNELS=01 "$@" \
+    MELEE_NUCLEUS_DIR="$d/nucleus" MELEE_NUCLEUS_PERF=1 MELEE_NETPLAY_BIND=127.0.0.1 MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_ACCOUNT="$d/ladder-account.json" MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$d/pad.txt" MELEE_PAD_CHANNELS=01 "$@" \
     timeout "${RUN_TIMEOUT:-900}" "$exe" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio $head --max-frames "$frames" >"$d/run.log" 2>&1)
   local rc=$?
   stop_site

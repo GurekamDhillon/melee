@@ -822,7 +822,7 @@ impl Overlay {
             f1_prev: false,
             swallow: [0; 4],
             changes: Vec::new(),
-            save: true,
+            save: crate::data_home::may_save_settings(),
             notice: None,
             shown: false,
             last_quads: 0,

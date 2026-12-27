@@ -178,7 +178,7 @@ pub fn load_identity(path: &str) -> Result<(Identity, bool), String> {
         return Err("no random numbers for a new identity".into());
     }
     let text = format!("{{\n  \"ed_seed\": \"{}\",\n  \"x_secret\": \"{}\"\n}}\n", hex(&seed), hex(&x));
-    melee_core::files::replace(p, text.as_bytes(), false).map_err(|e| format!("the identity file cannot be written: {e}"))?;
+    melee_core::files::replace(p, text.as_bytes(), true).map_err(|e| format!("the identity file cannot be written: {e}"))?;
     let id = Identity::from_seed(&seed);
     seed.fill(0);
     x.fill(0);

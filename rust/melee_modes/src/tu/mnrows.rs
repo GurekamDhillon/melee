@@ -4,17 +4,16 @@
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::hsd::{sfxBack, sfxForward, sfxMove, HSD_JObjSetScale, HSD_JObjSetTranslateY};
-use super::menu_parts::{drop_left, gobj_free, gobj_new, joint_no, load, places, proc_new, put, show, swap_proc, text, texts_free, wrap, Bar, Cursor, Left, BLACK, CREAM, DIM, GOLD, WHITE};
+use super::menu_parts::{drop_left, gobj_free, gobj_new, joint_no, load, model_new, places, proc_new, put, show, swap_proc, text, texts_free, wrap, Bar, Cursor, Left, BLACK, CREAM, DIM, GOLD, WHITE};
 use super::mn_22EC::mn_8022F298;
 use super::mnevent::ext::{
-    lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022ED6C, GObj_SetupGXLink, HSD_GObjFree, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjAnimAll, HSD_JObjReqAnimAll,
+    lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022ED6C, HSD_GObjFree, HSD_JObjAnimAll, HSD_JObjReqAnimAll,
 };
 use super::mnmain::{mn_803EB6B0, mn_804A04F0, mn_804D6BC8, MenMainConRl_Top, MenMainCursorRl_Top, DRAW_BITS};
 use super::mnmainrule::{highlight_anim, mn_803EC770, option_anims, submenu_anims, submenu_arrow_anim, value_arrow_anim};
 use super::mnnamenew::ext::{lb_8000B1CC, HSD_JObjAddChild, HSD_JObjAnim, HSD_JObjReqAnim};
 use super::mnnucleus::{COUNT_X, TABS_FONT, TABS_X, TABS_Y};
 use core::ptr::{addr_of, addr_of_mut, null_mut};
-use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_runtime::tu::jobj_ptr::HSD_JObjRemoveAnim;
 use melee_types::*;
@@ -27,7 +26,7 @@ pub const MENU_KIND_ROWS: u8 = 11;
 /// A row as the page shows it.
 #[derive(Clone, PartialEq, Default)]
 pub struct Line {
-    /// Every row has one of its own: the cursor follows it.
+    /// Every row has one of its own, across the pages of a strip too: the cursor follows it.
     pub key: String,
     pub label: String,
     pub value: String,
@@ -368,10 +367,8 @@ const LEAVE: usize = 7;
 
 unsafe fn build_model(s: &Screen) -> Vec<Row> {
     let (shown, look) = (s.shown, look(s));
-    let g = gobj_new(addr_of_mut!(GOBJS[MODEL]), 6, 7);
     let tree = load(addr_of_mut!(MenMainConRl_Top));
-    HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
-    GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
+    let g = model_new(addr_of_mut!(GOBJS[MODEL]), tree);
     let holders: Vec<_> = (0..shown).map(|i| joint_no(tree, 3 + i as i32)).collect(); // before their rows count too
     let row = |(i, holder)| {
         let row = load(addr_of_mut!(MenMainCursorRl_Top));

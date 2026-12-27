@@ -67,7 +67,6 @@ mod ladder_client;
 mod ladder_proc;
 mod ladder_pick;
 mod ladder_stage;
-mod ladder_label;
 mod ladder_live;
 mod ladder_relay;
 mod links;

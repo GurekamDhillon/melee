@@ -17,11 +17,13 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 ## How it fits together
 
 - `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
+- `melee_modes/src/tu/menu_list.rs`: the list's table: rows with a title and a tag, the highlight, the scroll arrows.
 - `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time. A `Screen` says what
   its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
 - `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
 - `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB), and what a row asks the
-  host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why.
+  host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
+  into the plate's own label picture, in the letters of the disc's text font (`labels`).
 - A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
   nor a mod's capture has the keyboard. Keys bound to a pad move nothing meanwhile (`PadSystem::hold_keyboard`). The
   Slippi connect code is entered with the pad only: a player whose keyboard is their pad would lose A there.

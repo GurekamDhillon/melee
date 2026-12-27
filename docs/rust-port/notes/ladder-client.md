@@ -91,12 +91,11 @@ the owner-approved line "Saved replays improve rankings and highlights. Names an
 change while signed in sends `POST /ladder/api/me/save-replays {"save_replays":bool}` (`Cmd::SaveReplays`); signed out
 nothing is sent and the account keeps its own value.
 
-- **The row.** Slippi's Ranked row is our ladder (`melee_modes/src/tu/slippi_online.rs`). Its label in Slippi's
-  MnMaAll art is redrawn in memory at menu build (`ranked_label`, painter in `melee/src/ladder_label.rs`): `Ladder`
-  rasterized at run time from our bundled Inter Bold, sized and centred from the loaded strip's own text box and
-  outline width, written back into the IA4 texture. The file on disk is untouched and no art is committed. Builds
-  without the ladder keep the greyed, locked Ranked row. Nothing calls Slippi's ranked matchmaking: `take_pick`
-  refuses Ranked, and picking it goes to `ladder_ranked.rs` only.
+- **The row.** Slippi's Ranked row is our ladder (`melee_modes/src/tu/slippi_online.rs`). Its plate shows a label of
+  ours in place of the one in Slippi's MnMaAll art (`menu_rows.rs`, `labels`): `Ladder`, painted at run time in the
+  letters of the disc's text font. Slippi's art is untouched and no art is committed. Builds without the ladder keep
+  the greyed, locked Ranked row. Nothing calls Slippi's ranked matchmaking: `take_pick` refuses Ranked, and picking it
+  goes to `ladder_ranked.rs` only.
 - **Picking it.** Signed out: the browser sign-in, then the queue (`Cmd::SignInJoin`). Signed in: the ladder's select
   (Slippi's CSS in Ranked mode, our panel text). Start with a fighter chosen joins the queue, Z leaves. A ready bracket
   set (or any pending pairing) opens the select straight away.

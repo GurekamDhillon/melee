@@ -241,7 +241,7 @@ pub struct Page {
     states: Arc<HashMap<i64, Status>>,
     net: Net,
     /// The first row on screen and the selected one, an index into `rows`.
-    at: Cursor,
+    pub at: Cursor,
     /// No answer to `query` yet.
     waiting: bool,
     /// The site just stopped answering: the description line says so until a direction is pressed.
@@ -353,16 +353,6 @@ impl Page {
     /// The row on screen line `i` (0..LINES).
     pub fn line(&self, i: usize) -> Option<&Row> {
         if i < LINES { self.rows.get(self.at.top + i) } else { None }
-    }
-
-    /// Whether the list goes on above and below the screen.
-    pub fn more(&self) -> (bool, bool) {
-        (self.at.top > 0, self.at.top + LINES < self.rows.len())
-    }
-
-    /// The screen line of the selected row.
-    pub fn cursor(&self) -> usize {
-        self.at.cur - self.at.top
     }
 
     /// Whether a picture that arrived is still the selected row's.
@@ -571,9 +561,9 @@ mod tests {
         let mut p = page();
         p.take(feed(&p, 1..=30));
         (0..15).for_each(|_| { p.step(1); });
-        let at = (p.cursor(), p.line(0).unwrap().id);
+        let at = p.at;
         p.take(Feed { states: with(&p, State::Running(5), "").states, ..feed(&p, 1..=30) });
-        assert_eq!((p.cursor(), p.line(0).unwrap().id), at);
+        assert_eq!(p.at, at);
     }
 
     #[test]
@@ -601,7 +591,7 @@ mod tests {
             assert!(p.step(1));
         }
         assert!(!p.step(1));
-        assert_eq!((p.selected().unwrap().id, p.cursor(), p.line(0).unwrap().id), (12, 8, 4));
+        assert_eq!((p.selected().unwrap().id, p.at), (12, Cursor { top: 3, cur: 11 }));
         assert!(p.jump(-1));
         assert_eq!(p.selected().unwrap().id, 3);
         assert!(p.jump(-1) && !p.jump(-1));

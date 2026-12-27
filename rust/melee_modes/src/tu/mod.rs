@@ -180,6 +180,7 @@ pub mod skins_view;
 pub mod nucleus_drawer;
 pub mod nucleus_card;
 pub mod menu_parts;
+pub mod menu_list;
 pub mod nucleus_page;
 pub mod mnnucleus;
 pub mod mnnucleus_options;

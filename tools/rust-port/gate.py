@@ -21,6 +21,8 @@ TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "build" / "cargo")
 # our own copy (Windows: with its PDB, the rollback mask): on Linux the tests' build puts another exe in its place
 EXE = OUT / "build" / ("melee.exe" if WIN else "melee")
 BUDGET = 180    # seconds
+# a shipped exe knows melee.rs and the owner's sign-in: no ladder, no account file, and its uploads go to a dead port
+OFFLINE = {"MELEE_LADDER_CLIENT_ID": "?", "MELEE_LADDER_ACCOUNT": (OUT / "no-account.json").as_posix(), "MELEE_LADDER_API_LOOPBACK": "9"}
 KEEP_MB = int(os.environ.get("GATE_KEEP_MB", 2000))  # left free for the machine's other programs
 
 GOLDEN = '"$EXE" golden --engine tu --iso "$GW_ISO_VANILLA" --out "$OUT/a.csv" --scenario {0} --frames {1}'
@@ -172,8 +174,7 @@ def main():
              Step("build-check", 4000, '"$PY" "$T/semantics_lint.py"', limit=3600),
              *(Step(*l) for l in LINTS),
              *(Step(n, mb, f"{CARGO} test --no-run --message-format=json-render-diagnostics --profile fast {c}", after=(a,), limit=3600, quiet=True) for n, mb, a, c in TEST_BUILDS),
-             *(Step(*g, after=("build",),  # a shipped exe knows melee.rs: no ladder, and its uploads and account settings go to a dead port here
-               env={"MELEE_LADDER_CLIENT_ID": "?", "MELEE_LADDER_API_LOOPBACK": "9"}) for g in GAME)]
+             *(Step(*g, after=("build",), env=OFFLINE) for g in GAME)]
     if a.exe:
         global EXE
         EXE = a.exe.resolve(strict=True)

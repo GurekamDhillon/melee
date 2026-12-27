@@ -189,13 +189,13 @@ fn edt2(s: &mut Scratch, w: usize, h: usize, inside: bool, out_is_din: bool) {
     }
 }
 
-/// The SDF tile of the coverage in `s.cov` (`w` x `h` supersampled px, a multiple of [`SS`]) on `atlas`.
-fn sdf_tile(atlas: &mut Atlas, s: &mut Scratch, w: usize, h: usize) -> Option<AtlasRect> {
+/// The SDF tile of the coverage in `s.cov` (`w` x `h` supersampled px, multiples of [`SS`]).
+fn sdf_tile(s: &mut Scratch, w: usize, h: usize) -> Vec<u8> {
     let (tw, th) = (w / SS, h / SS);
     edt2(s, w, h, true, true); // distance to the nearest inside cell
     edt2(s, w, h, false, false); // distance to the nearest outside cell
-    let r = atlas.alloc(tw as u16, th as u16)?;
     let range_hi = SDF_RANGE * SS as f32;
+    let mut sdf = vec![0u8; tw * th];
     for ty in 0..th {
         for tx in 0..tw {
             let mut acc = 0.0;
@@ -208,16 +208,11 @@ fn sdf_tile(atlas: &mut Atlas, s: &mut Scratch, w: usize, h: usize) -> Option<At
             }
             let d = acc / (SS * SS) as f32;
             let a = (0.5 + d / (2.0 * range_hi)).clamp(0.0, 1.0);
-            let o = (((r.y as usize + ty) * ATLAS as usize) + r.x as usize + tx) * 4;
-            // premultiplied white: the page's format
-            let a8 = (a * 255.0 + 0.5) as u8;
-            atlas.px[o..o + 4].copy_from_slice(&[a8, a8, a8, a8]);
+            sdf[ty * tw + tx] = (a * 255.0 + 0.5) as u8;
         }
     }
-    atlas.mark_pub(r);
-    Some(r)
+    sdf
 }
-
 
 /// One glyph's SDF tile, rasterized off the atlas (alpha, `tw` x `th`), and its placement in em units.
 #[derive(Default)]
@@ -277,25 +272,7 @@ fn raster_font(data: &[u8], s: &mut Scratch) -> RasterFace {
                 s.cov[py * w + px] = v;
             }
         });
-        edt2(s, w, h, true, true); // distance to the nearest inside cell
-        edt2(s, w, h, false, false); // distance to the nearest outside cell
-        let range_hi = SDF_RANGE * SS as f32;
-        let mut sdf = vec![0u8; tw * th];
-        for ty in 0..th {
-            for tx in 0..tw {
-                let mut acc = 0.0;
-                for sy in 0..SS {
-                    for sx in 0..SS {
-                        let o = (ty * SS + sy) * w + tx * SS + sx;
-                        // signed distance in hi px, positive inside
-                        acc += if s.cov[o] >= 0.5 { s.dout[o].sqrt() - 0.5 } else { 0.5 - s.din[o].sqrt() };
-                    }
-                }
-                let d = acc / (SS * SS) as f32;
-                let a = (0.5 + d / (2.0 * range_hi)).clamp(0.0, 1.0);
-                sdf[ty * tw + tx] = (a * 255.0 + 0.5) as u8;
-            }
-        }
+        let sdf = sdf_tile(s, w, h);
         glyphs.push(RasterGlyph { has: true, tw, th, sdf, ox: x0 as f32 / hi, oy: y0 as f32 / hi, adv });
     }
     let cap = font.glyph_bounds(&ab_glyph::Glyph { id: font.glyph_id('H'), scale: sf.scale(), position: ab_glyph::point(0.0, 0.0) }).min.y / -hi;
@@ -318,6 +295,24 @@ fn raster_font(data: &[u8], s: &mut Scratch) -> RasterFace {
     RasterFace { glyphs, cap, kern: kern.into_boxed_slice() }
 }
 
+/// Put a glyph's tile on `atlas`. None: the page is full.
+fn place_glyph(atlas: &mut Atlas, g: &RasterGlyph) -> Option<Glyph> {
+    if g.tw == 0 {
+        return Some(Glyph { adv: g.adv, ..Default::default() });
+    }
+    let r = atlas.alloc(g.tw as u16, g.th as u16)?;
+    for ty in 0..g.th {
+        for tx in 0..g.tw {
+            let o = (((r.y as usize + ty) * ATLAS as usize) + r.x as usize + tx) * 4;
+            // premultiplied white: the page's format
+            let a8 = g.sdf[ty * g.tw + tx];
+            atlas.px[o..o + 4].copy_from_slice(&[a8, a8, a8, a8]);
+        }
+    }
+    atlas.mark_pub(r);
+    Some(Glyph { tile: r, ox: g.ox, oy: g.oy, adv: g.adv })
+}
+
 /// Put a rasterized face's tiles on `atlas` (chars it lacks take `fallback`'s glyphs).
 fn place_face(atlas: &mut Atlas, rf: &RasterFace, fallback: Option<&Face>) -> Face {
     let mut glyphs = [Glyph::default(); N_GLYPHS];
@@ -328,21 +323,7 @@ fn place_face(atlas: &mut Atlas, rf: &RasterFace, fallback: Option<&Face>) -> Fa
             }
             continue;
         }
-        *slot = Glyph { adv: g.adv, ..Default::default() };
-        if g.tw == 0 {
-            continue;
-        }
-        let Some(r) = atlas.alloc(g.tw as u16, g.th as u16) else { continue };
-        for ty in 0..g.th {
-            for tx in 0..g.tw {
-                let o = (((r.y as usize + ty) * ATLAS as usize) + r.x as usize + tx) * 4;
-                // premultiplied white: the page's format
-                let a8 = g.sdf[ty * g.tw + tx];
-                atlas.px[o..o + 4].copy_from_slice(&[a8, a8, a8, a8]);
-            }
-        }
-        atlas.mark_pub(r);
-        *slot = Glyph { tile: r, ox: g.ox, oy: g.oy, adv: g.adv };
+        *slot = place_glyph(atlas, g).unwrap_or(Glyph { adv: g.adv, ..Default::default() });
     }
     Face { glyphs, cap: rf.cap, kern: rf.kern.clone() }
 }
@@ -410,16 +391,19 @@ pub struct SisSource {
     pub chars: Vec<(char, u16, u8, u8)>,
 }
 
-static SIS: std::sync::OnceLock<SisSource> = std::sync::OnceLock::new();
+/// The glyphs of the disc's font by their place in a face, in the font's order.
+static SIS: std::sync::OnceLock<Vec<(usize, RasterGlyph)>> = std::sync::OnceLock::new();
+/// A worker makes them, or has.
+static SIS_COMES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Hand the disc's font to every atlas (once, from the bin, after the disc is read).
+/// Hand the disc's font to every atlas (once, from the bin, after the disc is read). A worker makes the glyphs: on the
+/// game's thread they held up a frame.
 pub fn set_sis_source(s: SisSource) {
-    let _ = SIS.set(s);
-}
-
-/// Whether the disc's font is known ([`set_sis_source`]).
-pub fn sis_available() -> bool {
-    SIS.get().is_some()
+    use std::sync::atomic::Ordering::Relaxed;
+    if !SIS_COMES.swap(true, Relaxed) {
+        let t = std::thread::Builder::new().name("disc-font".into()).spawn(move || SIS.set(raster_sis(&s)).is_ok());
+        SIS_COMES.store(t.is_ok(), Relaxed);
+    }
 }
 
 /// One texel (0..1) of SIS tile `t` (GameCube I4: 8x8 blocks of 32 bytes, high nibble first).
@@ -434,21 +418,38 @@ fn i4(tiles: &[u8], t: usize, x: usize, y: usize) -> f32 {
     v as f32 / 15.0
 }
 
-/// Build [`FACE_SIS`] on `atlas` from the disc's font, once (false when there is none yet, or it is built already).
-/// The 32 px glyphs become SDF tiles like the bundled faces, so the text stays sharp at every size and resolution.
-pub fn install_sis(atlas: &mut Atlas, built: &mut bool) -> bool {
-    let Some(src) = SIS.get() else { return false };
-    if *built {
+/// Put [`FACE_SIS`] on `atlas`, once (false when there is no disc font yet, or it is there already). `now`: a text is
+/// about to be drawn, so the worker is waited for.
+pub fn install_sis(atlas: &mut Atlas, built: &mut bool, now: bool) -> bool {
+    if *built || !SIS_COMES.load(std::sync::atomic::Ordering::Relaxed) || !now && SIS.get().is_none() {
         return false;
     }
     *built = true;
+    place_sis(atlas, SIS.wait());
+    true
+}
+
+/// The disc's capitals, in em.
+const SIS_CAP: f32 = 0.62;
+
+fn place_sis(atlas: &mut Atlas, glyphs: &[(usize, RasterGlyph)]) {
+    // the sans face's Latin-1 and symbols stay where the disc has no glyph; their metrics are rescaled to the SIS line
+    let mut face = Face { glyphs: atlas.faces[FACE_SANS].glyphs, cap: SIS_CAP, kern: Box::new([]) };
+    for (i, g) in glyphs {
+        let Some(g) = place_glyph(atlas, g) else { break };
+        face.glyphs[*i] = g;
+    }
+    atlas.faces[FACE_SIS] = face;
+}
+
+/// The 32 px glyphs become SDF tiles like the bundled faces, so the text stays sharp at every size and resolution.
+fn raster_sis(src: &SisSource) -> Vec<(usize, RasterGlyph)> {
     let mut s = Scratch::default();
     let hi = SDF_EM * SS as f32; // supersampled px per em; an em is the glyph's 32 px
     let k = hi / 32.0; // supersampled px per glyph px
     let pad = (SDF_RANGE as usize + 1) * SS;
     let n = ((32.0 * k).ceil() as usize + 2 * pad).div_ceil(SS) * SS;
-    let mut face = Face { glyphs: atlas.faces[FACE_SANS].glyphs, cap: 0.62, kern: Box::new([]) };
-    // the sans face's Latin-1 and symbols stay where the disc has no glyph; their metrics are rescaled to the SIS line
+    let mut out = Vec::with_capacity(src.chars.len());
     for &(c, tile, l, r) in &src.chars {
         let i = crate::ui::glyph_index(c);
         if crate::ui::glyph_char(i) != c {
@@ -456,7 +457,7 @@ pub fn install_sis(atlas: &mut Atlas, built: &mut bool) -> bool {
         }
         let adv = (34.0 - l as f32 - r as f32).max(1.0) / 32.0;
         if c == ' ' {
-            face.glyphs[i] = Glyph { adv: 16.0 / 32.0, ..Default::default() };
+            out.push((i, RasterGlyph { has: true, adv: 16.0 / 32.0, ..Default::default() }));
             continue;
         }
         s.cov.clear();
@@ -483,15 +484,14 @@ pub fn install_sis(atlas: &mut Atlas, built: &mut bool) -> bool {
                 s.cov[y * n + x] = v;
             }
         }
-        let Some(rect) = sdf_tile(atlas, &mut s, n, n) else { break };
+        let sdf = sdf_tile(&mut s, n, n);
         // the tile's glyph px 0 sits `pad` supersampled px in; the glyph is drawn `l - 1` px left of the pen, its top
         // on the line top: the baseline is (1 + cap) / 2 em down (`baseline`)
         let ox = -(pad as f32) / hi - (l as f32 - 1.0) / 32.0;
-        let oy = -(pad as f32) / hi - (1.0 + face.cap) * 0.5;
-        face.glyphs[i] = Glyph { tile: rect, ox, oy, adv };
+        let oy = -(pad as f32) / hi - (1.0 + SIS_CAP) * 0.5;
+        out.push((i, RasterGlyph { has: true, tw: n / SS, th: n / SS, sdf, ox, oy, adv }));
     }
-    atlas.faces[FACE_SIS] = face;
-    true
+    out
 }
 
 /// Line placement: baseline offset from the line top for a line box of `size` (cap height centred).
@@ -563,6 +563,29 @@ mod tests {
         let (n, _) = fit(faces, st, text, 0.0);
         emit(faces, st, text, n, 12.0, 20.0, |r, uv| q.push((r, uv)));
         q
+    }
+
+    /// A made-up font: the pixels and the metrics of the disc's face stay what they were when it was made in one go on
+    /// the page (the number is from that code).
+    #[test]
+    fn the_discs_face_keeps_its_pixels() {
+        let tiles = (0..4 * 0x200u32).map(|i| (i.wrapping_mul(0x9E37_79B1) >> 24) as u8 & if i / 64 % 2 == 0 { 0xFF } else { 0x3C }).collect();
+        let src = SisSource { tiles, chars: vec![('Z', 3, 2, 5), (' ', 0, 0, 0), ('A', 1, 4, 1), ('g', 2, 0, 0)] };
+        let mut atlas = Atlas::new();
+        place_sis(&mut atlas, &raster_sis(&src));
+        let face = &atlas.faces[FACE_SIS];
+        let mut h = 0xCBF2_9CE4_8422_2325u64;
+        let mut add = |v: u32| h = (h ^ v as u64).wrapping_mul(0x100_0000_01B3);
+        for c in ['Z', ' ', 'A', 'g'] {
+            let g = face.glyphs[crate::ui::glyph_index(c)];
+            [g.ox.to_bits(), g.oy.to_bits(), g.adv.to_bits(), g.tile.w as u32, g.tile.h as u32].map(&mut add);
+            for y in g.tile.y..g.tile.y + g.tile.h {
+                (g.tile.x..g.tile.x + g.tile.w).for_each(|x| add(atlas.px[(y as usize * ATLAS as usize + x as usize) * 4] as u32));
+            }
+        }
+        assert_eq!((h, face.cap), (0xB9EC_4F24_945F_D526, 0.62));
+        let same = |c: char| face.glyphs[crate::ui::glyph_index(c)].tile == atlas.faces[FACE_SANS].glyphs[crate::ui::glyph_index(c)].tile;
+        assert!(same('B') && !same('A'), "the sans face stands in for what the disc lacks");
     }
 
     #[test]

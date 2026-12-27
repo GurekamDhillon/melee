@@ -625,6 +625,7 @@ impl RetailPlay {
         // without UI mods the native layers (set flow, settings overlay) share one batch and atlas, built now: never
         // lazily in a fight (agy #5), never in the arena
         let h = SysHeap::enter();
+        crate::chat::install_font(); // its worker is done before a text needs it
         if self.ui.is_none() && self.shared.is_none() {
             self.shared = Some(crate::setflow::Shared::new());
         }

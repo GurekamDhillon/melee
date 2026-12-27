@@ -546,7 +546,7 @@ fn sjis_of(c: char) -> Option<(u8, u8)> {
 /// Hand the disc's menu font (main.dol's `HSD_SisLib_FontAtlas`, loaded by the engine's boot) to the UI atlas, once,
 /// so the chat mod's `TEXT_SIS` lines are set in Melee's own letters. Read from the player's disc in this process
 /// only; nothing of it is written anywhere.
-fn install_font() {
+pub fn install_font() {
     static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if DONE.load(std::sync::atomic::Ordering::Relaxed) {
         return;

@@ -1828,10 +1828,8 @@ impl PresHost {
         {
             let mut sh = self.shared.borrow_mut();
             sh.present_no = sh.present_no.wrapping_add(1);
-            if !sh.sis_built && melee_gx::ui_font::sis_available() {
-                let sh = &mut *sh;
-                melee_gx::ui_font::install_sis(&mut sh.atlas, &mut sh.sis_built);
-            }
+            let sh = &mut *sh;
+            melee_gx::ui_font::install_sis(&mut sh.atlas, &mut sh.sis_built, true);
             sh.batch.begin();
             // navigation from each mod's captured ports (OR of the pads it holds)
             for m in 0..n as u16 {

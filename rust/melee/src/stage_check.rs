@@ -30,6 +30,10 @@ const LENGTH: Why = "its animations last longer or shorter";
 const PARTICLES: Why = "its particles can change a match";
 const UNKNOWN: Why = "the game could not check it";
 
+fn need(same: bool, why: Why) -> Check {
+    if same { Ok(()) } else { Err(why) }
+}
+
 /// The largest file read. It keeps every sum of offsets far inside a u32.
 const MAX_FILE: usize = 64 << 20;
 /// The most list items read in one file, several times what the largest stage needs. A list can run in a circle.
@@ -96,11 +100,8 @@ impl<'a> File<'a> {
             // each place holds the next one's offset
             let mut at = first;
             while at != u32::MAX {
-                let next = arc.word(at).map_err(|_| UNKNOWN)?;
-                if arc.relocs.contains(&at) || !waiting.insert(at) {
-                    return Err(UNKNOWN);
-                }
-                at = next;
+                need(!arc.relocs.contains(&at) && waiting.insert(at), UNKNOWN)?;
+                at = arc.word(at).map_err(|_| UNKNOWN)?;
             }
         }
         let mut starts: Vec<u32> = arc.relocs.iter().filter_map(|&at| arc.word(at).ok()).chain(arc.roots.iter().map(|r| r.1)).collect();
@@ -132,9 +133,7 @@ impl<'a> File<'a> {
     fn list(&self, first: Option<u32>, next: u32) -> Result<Vec<u32>, Why> {
         let (mut items, mut at) = (Vec::new(), first);
         while let Some(item) = at {
-            if self.steps.replace(self.steps.get() + 1) > MAX_STEPS {
-                return Err(UNKNOWN);
-            }
+            need(self.steps.replace(self.steps.get() + 1) < MAX_STEPS, UNKNOWN)?;
             items.push(item);
             at = self.ptr(item + next)?;
         }
@@ -174,11 +173,13 @@ impl<'a> Model<'a> {
         while let Some((at, above, sets)) = todo.pop() {
             let flags = f.word(at + 4)?;
             let named = f.arc.class_name(at).map_err(|_| UNKNOWN)?.is_some_and(class_like);
-            if joints.len() >= MAX_OBJS || named || f.ptr(at + 0x3C)?.is_some() {
-                return Err(UNKNOWN);
-            }
+            need(joints.len() < MAX_OBJS && !named && f.ptr(at + 0x3C)?.is_none(), UNKNOWN)?;
             if flags & (JOBJ_PTCL | JOBJ_SPLINE) == 0 {
                 Walk::draw_objs(f.arc, f.ptr(at + 0x10)?, &mut drawn).map_err(|_| UNKNOWN)?;
+                // refuses a list that runs in a circle: the game would never finish loading it
+                for mesh in f.list(f.ptr(at + 0x10)?, 4)? {
+                    f.list(f.ptr(mesh + 0xC)?, 4)?;
+                }
             }
             let step = |k: u32| -> Result<Vec<[Option<u32>; 3]>, Why> {
                 let mut to = vec![[None; 3]; sets.len()];
@@ -206,10 +207,8 @@ impl<'a> Model<'a> {
         for (t, k) in [4, 8, 0xC].into_iter().enumerate() {
             let Some(table) = f.ptr(at + k)? else { continue };
             let long = f.len(table, false) as usize / 4;
-            if disc.is_some_and(|n| long < n) {
-                return Err(PARTS);
-            }
             let n = disc.unwrap_or(long);
+            need(n <= long, PARTS)?;
             sets.resize(n.max(sets.len()), [None; 3]);
             for s in 0..n {
                 sets[s][t] = f.ptr(table + 4 * s as u32)?;
@@ -377,69 +376,58 @@ impl<'a> Pair<'a> {
 
     /// The same joint, and in every set the same animation of it or none.
     fn joint(&mut self, p: &Joint, q: &Joint, free: u32, flat: bool) -> Result<bool, Why> {
-        if !self.desc(p.at, q.at, free, flat)? {
-            return Ok(false);
-        }
+        let mut same = self.desc(p.at, q.at, free, flat)?;
         for (x, y) in p.sets.iter().zip(&q.sets) {
             // {child, next, animation, the constraints' animations, flags}
-            if !self.equal(x[0], y[0], 0x14, &[0, 4, 8]) {
-                return Ok(false);
-            }
+            same = same && self.equal(x[0], y[0], 0x14, &[0, 4, 8]);
             let (Some(x), Some(y)) = (x[0], y[0]) else { continue };
             // {flags, end frame, keys, the joint whose spline it follows}
             let (x, y) = (self.a.ptr(x + 8)?, self.b.ptr(y + 8)?);
-            if !self.equal(x, y, 0x10, &[0xC]) {
-                return Ok(false);
-            }
+            same = same && self.equal(x, y, 0x10, &[0xC]);
             let (Some(x), Some(y)) = (x, y) else { continue };
-            let same = match (self.a.ptr(x + 0xC)?, self.b.ptr(y + 0xC)?) {
-                (Some(x), Some(y)) => self.desc(x, y, RENDER_FLAGS, false)?,
-                (x, y) => x == y,
-            };
-            if !same {
-                return Ok(false);
-            }
+            same = same
+                && match (self.a.ptr(x + 0xC)?, self.b.ptr(y + 0xC)?) {
+                    (Some(x), Some(y)) => self.desc(x, y, RENDER_FLAGS, false)?,
+                    (x, y) => x == y,
+                };
         }
-        Ok(true)
+        Ok(same)
     }
 
     /// Joint `i` of one model and `j` of the other are always in the same place: they and all joints above them are the
     /// same. So it is when neither model has the joint. `ground`: only its x and y count.
     fn place(&mut self, m: &Model, i: usize, n: &Model, j: usize, ground: bool) -> Result<bool, Why> {
-        let (mut i, mut j, mut flat) = (m.joints.get(i), n.joints.get(j), ground);
+        let (mut i, mut j, mut flat, mut same) = (m.joints.get(i), n.joints.get(j), ground, m.loops == n.loops);
         while let (Some(p), Some(q)) = (i, j) {
             let (still, w) = (p.moves(m.f)?.is_empty(), |k: u32| m.f.word(p.at + k));
             flat = flat && still && w(4)? & JOBJ_USE_QUATERNION == 0;
             let unit = still && classical_scale_free(false, &[w(0x20)?, w(0x24)?, w(0x28)?]);
-            if !self.joint(p, q, if unit { RENDER_FLAGS | JOBJ_CLASSICAL_SCALE } else { RENDER_FLAGS }, flat)? {
-                return Ok(false);
-            }
+            same = same && self.joint(p, q, if unit { RENDER_FLAGS | JOBJ_CLASSICAL_SCALE } else { RENDER_FLAGS }, flat)?;
             // both joints keep what is on them at z = 0: no turn about x or y, no z of their own
             flat = flat && [0x14, 0x18, 0x34].iter().all(|k| (m.f.word(p.at + k).unwrap_or(1) | n.f.word(q.at + k).unwrap_or(1)) << 1 == 0);
             (i, j) = (p.above.map(|i| &m.joints[i]), q.above.map(|j| &n.joints[j]));
         }
-        Ok(i.is_none() && j.is_none() && m.loops == n.loops)
+        Ok(same && i.is_none() && j.is_none())
     }
 
     /// The joint tree and everything on it but meshes, materials and pictures. The first animation on a joint's meshes
     /// has to last as long, for whoever waits for it.
     fn whole(&mut self, m: &Model, n: &Model) -> Check {
-        if m.joints.len() != n.joints.len() || m.loops != n.loops {
-            return Err(PARTS);
-        }
+        need(m.joints.len() == n.joints.len() && m.loops == n.loops, PARTS)?;
         for (i, (p, q)) in m.joints.iter().zip(&n.joints).enumerate() {
             let shapes = p.sets.iter().zip(&q.sets).all(|(x, y)| self.equal(x[2], y[2], 0xC, &[0, 4]));
-            if !shapes || p.above != q.above || !self.joint(p, q, RENDER_FLAGS, false)? {
-                return Err(PARTS);
-            }
+            need(shapes && p.above == q.above && self.joint(p, q, RENDER_FLAGS, false)?, PARTS)?;
             // no stage waits for shapes alone
             for kinds in [2, 6] {
-                if m.waits(i..i + 1, kinds, true)? != n.waits(i..i + 1, kinds, true)? {
-                    return Err(LENGTH);
-                }
+                need(m.waits(i..i + 1, kinds, true)? == n.waits(i..i + 1, kinds, true)?, LENGTH)?;
             }
         }
         Ok(())
+    }
+
+    /// Where a pointer in each file leads.
+    fn both(&self, x: u32, y: u32) -> Result<(u32, u32), Why> {
+        self.a.ptr(x)?.zip(self.b.ptr(y)?).ok_or(UNKNOWN)
     }
 
     /// `itemdata`: pointers to {kind, article}, up to a NULL (`Ground_801C0800`).
@@ -451,19 +439,14 @@ impl<'a> Pair<'a> {
                 (None, None) => break,
                 _ => return Err(DATA),
             };
-            let (Some(s), Some(t)) = (a.ptr(p + 4)?, b.ptr(q + 4)?) else { return Err(DATA) };
+            let (s, t) = self.both(p + 4, q + 4)?;
             // the article's states are at 0xC, its model at 0x10
-            let (Some(u), Some(v)) = (a.ptr(s + 0xC)?, b.ptr(t + 0xC)?) else { return Err(DATA) };
-            let (Some(d), Some(e)) = (a.ptr(s + 0x10)?, b.ptr(t + 0x10)?) else { return Err(DATA) };
-            if !(self.equal(p, q, 4, &[]) && self.equal(s, t, 0x18, &[0xC, 0x10]) && self.equal(d, e, 0x10, &[0])) {
-                return Err(DATA);
-            }
+            let ((u, v), (d, e)) = (self.both(s + 0xC, t + 0xC)?, self.both(s + 0x10, t + 0x10)?);
+            need(self.equal(p, q, 4, &[]) && self.equal(s, t, 0x18, &[0xC, 0x10]) && self.equal(d, e, 0x10, &[0]), DATA)?;
             // a state: {the joints' animation, the meshes', parameters, script}
             let (mut m, mut n) = (Vec::new(), Vec::new());
             for k in (0..a.len(u, false) / 0x10).map(|k| 0x10 * k) {
-                if !(self.equal(u + k, v + k, 0xC, &[0, 4]) && self.follow(u + k + 0xC, v + k + 0xC, 4, &[], true)) {
-                    return Err(DATA);
-                }
+                need(self.equal(u + k, v + k, 0xC, &[0, 4]) && self.follow(u + k + 0xC, v + k + 0xC, 4, &[], true), DATA)?;
                 m.push([a.ptr(u + k)?, a.ptr(u + k + 4)?, None]);
                 n.push([b.ptr(v + k)?, b.ptr(v + k + 4)?, None]);
             }
@@ -476,63 +459,44 @@ impl<'a> Pair<'a> {
 
     /// `map_texg`, the particles' pictures. A match reads how many a group has, whether each is there and the palette
     /// flag (`psInitDataBankLocate`, `psEnableTexture`). Groups after the disc's are free.
-    fn particle_pictures(&self, x: u32, y: u32) -> Result<bool, Why> {
+    fn particle_pictures(&self, x: u32, y: u32) -> Check {
         let (a, b) = (self.a, self.b);
-        let groups = a.word(x)?;
-        if b.word(y)? < groups {
-            return Ok(false);
-        }
-        for g in (1..=groups).map(|g| 4 * g) {
+        need(a.word(x)? <= b.word(y)?, PARTICLES)?;
+        for g in (1..=a.word(x)?).map(|g| 4 * g) {
             let (p, q) = (a.word(x + g)?, b.word(y + g)?);
-            if p == 0 || q == 0 {
-                if p == q {
-                    continue;
-                }
-                return Ok(false);
+            need((p == 0) == (q == 0), PARTICLES)?;
+            if p == 0 {
+                continue;
             }
             // offsets from the bank. {pictures, format, palette format, width, height, palettes and flag, then a place for each}
             let (p, q) = (x.checked_add(p).ok_or(UNKNOWN)?, y.checked_add(q).ok_or(UNKNOWN)?);
-            let n = a.word(p)?;
-            if n != b.word(q)? || a.word(p + 0x14)? != b.word(q + 0x14)? {
-                return Ok(false);
-            }
-            for k in (0..n).map(|k| 0x18 + 4 * k) {
-                if (a.word(p + k)? == 0) != (b.word(q + k)? == 0) {
-                    return Ok(false);
-                }
+            need(a.word(p)? == b.word(q)? && a.word(p + 0x14)? == b.word(q + 0x14)?, PARTICLES)?;
+            for k in (0..a.word(p)?).map(|k| 0x18 + 4 * k) {
+                need((a.word(p + k)? == 0) == (b.word(q + k)? == 0), PARTICLES)?;
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     /// `map_head`'s points, which the game looks up by id: where fighters and items appear, the corners of the camera and
-    /// of the blast zones. `ma`, `mb`: the models.
-    fn points(&mut self, x: u32, y: u32, ma: &[u32], mb: &[u32]) -> Check {
+    /// of the blast zones. Each model whose first joint a record names sets that record's points (`Ground_801C34AC`).
+    fn points(&mut self, x: u32, y: u32) -> Check {
         let (a, b) = (self.a, self.b);
-        let count = a.word(x + 4)?;
-        if b.word(y + 4)? != count {
-            return Err(POINTS);
-        }
-        let (p, q) = (a.ptr(x)?, b.ptr(y)?);
+        let (count, models, (ma, mb)) = (a.word(x + 4)?, a.word(x + 0xC)?, self.both(x + 8, y + 8)?);
+        need(count == b.word(y + 4)?, POINTS)?;
         for r in (0..count).map(|r| 0xC * r) {
-            // {the first joint of the model they are on, {joint number, id} each, how many}
-            let (p, q) = (p.ok_or(UNKNOWN)? + r, q.ok_or(UNKNOWN)? + r);
-            let on = |f: &File, at: u32, models: &[u32]| -> Result<Option<usize>, Why> {
-                let root = f.ptr(at)?;
-                Ok(models.iter().position(|m| root.is_some() && f.ptr(*m) == Ok(root)))
-            };
-            let n = a.word(p + 8)?;
-            let (Some(k), Some(l), true) = (on(a, p, ma)?, on(b, q, mb)?, b.word(q + 8)? == n) else { return Err(POINTS) };
-            if k != l {
-                return Err(POINTS);
-            }
-            let m = Model::entry(a, ma[k], None)?;
-            let o = Model::entry(b, mb[k], Some(m.loops.len()))?;
-            let (Some(p), Some(q)) = (a.ptr(p + 4)?, b.ptr(q + 4)?) else { return Err(UNKNOWN) };
-            for i in (0..n).map(|i| 4 * i) {
-                let (p, q) = (a.word(p + i)?, b.word(q + i)?);
-                if p as u16 != q as u16 || !self.place(&m, (p >> 16) as usize, &o, (q >> 16) as usize, false)? {
-                    return Err(POINTS);
+            // {the joint, {joint number, id} for each point, how many}
+            let (p, q) = self.both(x, y)?;
+            let ((joint, other), (ids, theirs), n) = (self.both(p + r, q + r)?, self.both(p + r + 4, q + r + 4)?, a.word(p + r + 8)?);
+            let on = |f: &File, first: u32, joint: u32| (0..models).map(|k| 0x34 * k).filter(|k| f.ptr(first + k) == Ok(Some(joint))).collect::<Vec<_>>();
+            let on_these = on(a, ma, joint);
+            need(!on_these.is_empty() && on_these == on(b, mb, other) && n == b.word(q + r + 8)?, POINTS)?;
+            for k in on_these {
+                let m = Model::entry(a, ma + k, None)?;
+                let o = Model::entry(b, mb + k, Some(m.loops.len()))?;
+                for i in (0..n).map(|i| 4 * i) {
+                    let (p, q) = (a.word(ids + i)?, b.word(theirs + i)?);
+                    need(p as u16 == q as u16 && self.place(&m, (p >> 16) as usize, &o, (q >> 16) as usize, false)?, POINTS)?;
                 }
             }
         }
@@ -541,19 +505,11 @@ impl<'a> Pair<'a> {
 
     /// `map_head`: {points, how many, models, how many, splines, how many}, then lights and shadows.
     fn head(&mut self, x: u32, y: u32) -> Check {
-        let (a, b) = (self.a, self.b);
-        if !self.equal(x + 0xC, y + 0xC, 0xC, &[]) {
-            return Err(PARTS);
-        }
-        let count = a.word(x + 0xC)?;
-        let models = |f: &File, at: Option<u32>| -> Result<Vec<u32>, Why> {
-            let at = at.filter(|at| (*at as usize + 0x34 * count as usize) <= f.arc.data.len()).ok_or(UNKNOWN)?;
-            Ok((0..count).map(|k| at + 0x34 * k).collect())
-        };
-        let (ma, mb) = (models(a, a.ptr(x + 8)?)?, models(b, b.ptr(y + 8)?)?);
-        self.points(x, y, &ma, &mb)?;
-        for (k, (x, y)) in ma.into_iter().zip(mb).enumerate() {
-            self.model(k, x, y)?;
+        need(self.equal(x + 0xC, y + 0xC, 0xC, &[]), PARTS)?;
+        self.points(x, y)?;
+        let (p, q) = self.both(x + 8, y + 8)?;
+        for k in 0..self.a.word(x + 0xC)? {
+            self.model(k as usize, p + 0x34 * k, q + 0x34 * k)?;
         }
         Ok(())
     }
@@ -561,28 +517,20 @@ impl<'a> Pair<'a> {
     fn model(&mut self, k: usize, x: u32, y: u32) -> Check {
         let (a, b) = (self.a, self.b);
         // the ground that moves with a joint: {collision joint, ?, joint number} each, and how many
-        if !self.equal(x + 0x20, y + 0x20, 8, &[]) {
-            return Err(GROUND);
-        }
-        if self.row.is_none_or(|row| row.fog == Some(k)) && a.ptr(x + 0x1C)?.is_some() != b.ptr(y + 0x1C)?.is_some() {
-            return Err(DATA);
-        }
+        need(self.equal(x + 0x20, y + 0x20, 8, &[]), GROUND)?;
+        let fog = a.ptr(x + 0x1C)?.is_some() == b.ptr(y + 0x1C)?.is_some();
+        need(fog || self.row.is_some_and(|row| row.fog != Some(k)), DATA)?;
         let m = Model::entry(a, x, None)?;
         let n = Model::entry(b, y, Some(m.loops.len()))?;
         if let Some(row) = self.row {
             return self.named(k, row, x, &m, &n);
         }
         self.whole(&m, &n)?;
-        if (0..m.joints.len()).any(|i| m.in_order(i) && !n.in_order(i)) {
-            return Err(PARTS);
-        }
+        need((0..m.joints.len()).all(|i| n.in_order(i) || !m.in_order(i)), PARTS)?;
         // the entry's camera. One with a field of view is two words shorter
         let (c, d) = (a.ptr(x + 0x10)?, b.ptr(y + 0x10)?);
         let size = if c.is_some_and(|c| a.word(c + 4).is_ok_and(|w| w as u16 == 1)) { 0x38 } else { 0x40 };
-        if !self.equal(c, d, size, &[]) || !self.equal(x + 0x14, y + 0x14, 4, &[]) {
-            return Err(POINTS);
-        }
-        Ok(())
+        need(self.equal(c, d, size, &[]) && self.equal(x + 0x14, y + 0x14, 4, &[]), POINTS)
     }
 
     /// The joints of model `k` that the match reads, in a stage with a row. `x`: the model's entry in the disc's file.
@@ -593,29 +541,19 @@ impl<'a> Pair<'a> {
             ground.push(m.f.word(m.f.ptr(x + 0x20)?.ok_or(UNKNOWN)? + 6 * i + 2)? as u16 as usize);
         }
         for i in ground {
-            if !self.place(m, i, n, i, true)? {
-                return Err(PARTS);
-            }
+            need(self.place(m, i, n, i, true)?, PARTS)?;
         }
         let (p, q) = (m.emitters()?, n.emitters()?);
-        let mut same = p.len() == q.len();
+        need(p.len() == q.len(), PARTICLES)?;
         for (i, j) in p.into_iter().zip(q) {
-            same = same && self.place(m, i, n, j, false)?;
-        }
-        if !same {
-            return Err(PARTICLES);
+            need(self.place(m, i, n, j, false)?, PARTICLES)?;
         }
         let started = of(row.started);
         for i in of(row.wait) {
             let on_top = started.contains(&i);
-            if m.loops != n.loops || m.waits(m.under(i), 7, on_top)? != n.waits(n.under(i), 7, on_top)? {
-                return Err(LENGTH);
-            }
+            need(m.loops == n.loops && m.waits(m.under(i), 7, on_top)? == n.waits(n.under(i), 7, on_top)?, LENGTH)?;
         }
-        if of(row.needs).iter().any(|i| *i >= n.joints.len()) || started.iter().any(|i| !n.in_order(*i)) {
-            return Err(PARTS);
-        }
-        Ok(())
+        need(of(row.needs).iter().all(|i| *i < n.joints.len()) && started.iter().all(|i| n.in_order(*i)), PARTS)
     }
 }
 
@@ -638,9 +576,7 @@ fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
     let (a, b) = (parse(disc)?, parse(file)?);
     let (a, b) = (File::new(&a)?, File::new(&b)?);
     let find = |f: &File, name: &str| f.arc.roots.iter().find(|r| r.0 == name).map(|r| r.1);
-    if b.arc.roots.iter().any(|r| find(&a, &r.0).is_none()) {
-        return Err(UNKNOWN);
-    }
+    need(b.arc.roots.iter().all(|r| find(&a, &r.0).is_some()), UNKNOWN)?;
     let mut both = Pair { a: &a, b: &b, row, seen: HashSet::new() };
     for (name, x) in &a.arc.roots {
         let (name, x) = (name.as_str(), *x);
@@ -652,25 +588,22 @@ fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
             None => return Err(UNKNOWN),
         };
         let n = a.len(x, false);
-        let (same, why) = match name {
-            "map_head" => (both.head(x, y).map(|()| true)?, UNKNOWN),
-            "itemdata" => (both.items(x, y).map(|()| true)?, UNKNOWN),
-            // both are read by their size, and other blocks can follow without a start of their own
-            "coll_data" => (both.equal(x, y, 0x2C, &[]), GROUND),
-            "quake_model_set" => (both.equal(x, y, 0x10, &[]), DATA),
-            "grGroundParam" => (both.equal(x, y, n, &DRAWN_PARAMS), DATA),
+        match name {
+            "map_head" => both.head(x, y),
+            "itemdata" => both.items(x, y),
+            "map_texg" => both.particle_pictures(x, y),
+            "map_ptcl" => need(both.equal(x, y, n, &[]), PARTICLES),
+            // these two are read by their size, and other blocks can follow without a start of their own
+            "coll_data" => need(both.equal(x, y, 0x2C, &[]), GROUND),
+            "quake_model_set" => need(both.equal(x, y, 0x10, &[]), DATA),
+            "grGroundParam" => need(both.equal(x, y, n, &DRAWN_PARAMS), DATA),
             // a table of scripts
-            "ALDYakuAll" => (both.follow(x, y, n, &[], true), DATA),
-            "map_ptcl" => (both.equal(x, y, n, &[]), PARTICLES),
-            "map_texg" => (both.particle_pictures(x, y)?, PARTICLES),
+            "ALDYakuAll" => need(both.follow(x, y, n, &[], true), DATA),
             // the lights
-            "map_plit" => (true, UNKNOWN),
-            STAR if star => (Model::new(&b, Some(y), Vec::new(), Vec::new()).map(|_| true)?, UNKNOWN),
-            _ => (free || both.equal(x, y, n, &[]), DATA),
-        };
-        if !same {
-            return Err(why);
-        }
+            "map_plit" => Ok(()),
+            STAR if star => Model::new(&b, Some(y), Vec::new(), Vec::new()).map(|_| ()),
+            _ => need(free || both.equal(x, y, n, &[]), DATA),
+        }?;
     }
     Ok(())
 }
@@ -865,6 +798,7 @@ mod tests {
         assert_eq!(after(|s| s.put("ids", 4, 0x0001_0002)), Err(POINTS), "another joint");
         assert_eq!(after(|s| s.put("p1", 0x30, 0)), Err(POINTS), "the joint is elsewhere");
         assert_eq!(after(|s| s.lead("points", 0, "p1")), Err(POINTS), "a joint that is no model's first");
+        assert_eq!(after(|s| s.lead("models", 0x34, "p0")), Err(POINTS), "a joint that is two models' first");
         assert_eq!(after(|s| s.put("camera", 0x10, 5)), Err(POINTS));
     }
 
@@ -1016,7 +950,7 @@ mod tests {
     fn unknown_content_fails() {
         assert_eq!(after(|s| s.names.push(("extra", "script"))), Err(UNKNOWN));
         assert_eq!(after(|s| s.names.retain(|n| n.0 != "map_texg")), Err(UNKNOWN));
-        assert_eq!(after(|s| s.lead("mesh", 4, "mesh")), Err(UNKNOWN), "a list in a circle");
+        assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead("mesh", 4, "mesh")), Err(UNKNOWN), "a list in a circle");
         assert_eq!(after(|s| s.lead("m1", 0xC, "m1")), Err(UNKNOWN), "joints in a circle");
         for (at, to) in [(0x3C, "keys"), (0, "class")] {
             assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead("m2", at, to)), Err(UNKNOWN), "a joint with a {to}");

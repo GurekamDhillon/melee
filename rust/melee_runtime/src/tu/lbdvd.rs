@@ -335,6 +335,19 @@ pub unsafe extern "C" fn lbDvd_80017700(arg0: i32) {
     }
 }
 
+/// The scene's files leave less of heap 4 free than [`SPARE`]. True: the host has taken the stage's look out, so they
+/// are registered once more.
+pub static mut TOO_LARGE: Option<fn() -> bool> = None;
+const SPARE: u32 = 3 << 19;
+
+/// Whether the files that are registered fit in heap 4, where an allocation that does not is the end of the game.
+unsafe fn files_fit() -> bool {
+    let (mut used, capacity) = (0, ext::lbHeap_Capacity(4).saturating_sub(SPARE));
+    let files = (0..ENTRIES).map(|i| *entry_at(i)).filter(|e| e.state != 0 && e.load_score > 0 && e.heap == 4);
+    let mut sizes = files.map(|e| if e.size != 0 { e.size as u32 } else { ext::lbFile_8001634C(e.entry_num as i32) as u32 });
+    capacity == 0 || sizes.all(|n| n == 0 || lbSixBudget_Add(&mut used, capacity, n, SIZEOF_HSD_ARCHIVE as u32))
+}
+
 /// The engine's asset service: told every disc entry the preload cache registers (a hint, never sim-visible).
 pub static mut ASSET_HINT: Option<fn(i32, i32)> = None;
 
@@ -819,6 +832,12 @@ pub unsafe extern "C" fn lbDvd_80018254() {
             inline1();
             inline2();
             lbDvd_80017960();
+            // port: online or not, a look never takes the room of the match's other files
+            if six_budget_check == 0 && !files_fit() && TOO_LARGE.is_some_and(|left_out| left_out()) {
+                preloadCache.new_scene = preload_cache_scene;
+                ext::OSRestoreInterrupts(enabled);
+                return lbDvd_80018254();
+            }
         }
         _ => {}
     }

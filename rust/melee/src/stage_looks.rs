@@ -143,6 +143,8 @@ struct State {
     ready: Vec<Ready>,
     /// The last load, whether the worker's answer was there, and the names it put in the table.
     shown: Option<(Ask, bool, Vec<String>)>,
+    /// The match whose files leave no room for a look.
+    full: Option<u32>,
     /// The last match that was set up.
     last: Option<Ask>,
     /// The songs that are on. They need no table: the sound asks for a file when it starts one.
@@ -429,9 +431,13 @@ impl Game {
         let on: Vec<String> = looks.keys().cloned().chain(bag.disc.then(String::new)).collect();
         let id = turns.entry(ask.row).or_default().show(ask.no, &bag, &on, &|l| looks[l].1, &mut roll).to_string();
         let read = looks.get(&id).into_iter().flat_map(|l| &l.0).map(|(name, path)| {
-            let file = live_mods::read(&id, name, path, 64 << 20)?;
-            if ask.strict && check(&self.mods, name, path, disc).sha256 != file.sha256 {
-                return Err(format!("{name} is not the file that was checked"));
+            let mut file = live_mods::read(&id, name, path, 64 << 20)?;
+            if ask.strict {
+                if check(&self.mods, name, path, disc).sha256 != file.sha256 {
+                    return Err(format!("{name} is not the file that was checked"));
+                }
+                file.bytes = stage_check::join(name, &disc(name).ok_or("the disc has no such file")?, &file.bytes)?.into();
+                file.sha256 = melee_data::sysfiles::sha256(&file.bytes);
             }
             Ok((name.clone(), file))
         });
@@ -512,6 +518,7 @@ pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mou
         });
         melee_modes::tu::ext_hook::NEW_MATCH = Some(swaps::new_match);
         asset::STAGE_LOOK = Some(hint);
+        melee_runtime::tu::lbdvd::TOO_LARGE = Some(leave_out);
     }
 }
 
@@ -654,6 +661,19 @@ fn row(file: *const i8) -> Option<usize> {
     (0..RETAIL.len()).find(|&r| stem(r) == name)
 }
 
+/// The files of the match that is set up need more room than there is. True: it had a look, which it gets no more.
+fn leave_out() -> bool {
+    let _h = SysScope::enter();
+    let Some(g) = game() else { return false };
+    let mut s = g.lock();
+    let look = s.shown.as_ref().is_some_and(|s| !s.2.is_empty()) && s.full != Some(swaps::match_no());
+    if look {
+        s.full = Some(swaps::match_no());
+        eprintln!("stage looks: match {}: no room for a look, the disc's stage loads", swaps::match_no());
+    }
+    look
+}
+
 /// `StageSkin_ApplyForLoad`: phase 1 comes just before the preload cache takes the stage's files by name, maybe more
 /// than once; phase 2 just before the stage opens them. The cache's file and the table's must be the same one, so only
 /// phase 1 changes the table.
@@ -676,7 +696,7 @@ fn apply(file: *const i8, phase: i32) {
             swaps::new_match();
         }
         let ask = Ask { row, no: swaps::match_no(), strict: STRICT.load(Relaxed), low: false };
-        let (id, files, answered) = g.show(ask);
+        let (id, files, answered) = if g.lock().full == Some(ask.no) { (String::new(), Vec::new(), true) } else { g.show(ask) };
         let mut names = g.lock().shown.as_ref().map_or(Vec::new(), |s| s.2.clone());
         if let Err(e) = live_mods::put(&mut names, files, true) {
             return eprintln!("stage looks: {} stays as it is: {e}", stem(row));
@@ -907,14 +927,14 @@ mod tests {
         let t = Tmp::new("stage-online");
         let put = |post: u32, block: &str| {
             let (id, mut s) = (format!("nucleus-{post}-stage-grze"), Stage::new());
-            s.put(block, 8, 0xF00D);
+            s.put(block, 0xC, 0xF00D);
             t.put(&format!("{id}/mod.json"), &format!(r#"{{"kind":"stage","nucleus":{{"id":{post}}}}}"#));
             std::fs::create_dir_all(t.0.join(&id).join("files")).unwrap();
             let file = t.0.join(&id).join("files/GrZe.dat");
             std::fs::write(&file, s.dat()).unwrap();
             (id, file)
         };
-        let ((look, file), (ground, _)) = (put(1, "pixels"), put(2, "vertices"));
+        let ((look, file), (other, _)) = (put(1, "pixels"), put(2, "head"));
         let g = game_of(&t);
         let two = |strict| {
             let (mut turns, mut bags) = (HashMap::new(), BTreeMap::new());
@@ -927,14 +947,18 @@ mod tests {
         };
         let mut offline = two(false);
         offline.sort();
-        assert_eq!((two(true), offline), ([look.clone(), look.clone()], [look, ground]));
+        assert_eq!((two(true), offline), ([look.clone(), look.clone()], [look, other]));
+        // the disc's file with the look in it, and nothing of that in the folder
+        let load = |strict| g.pick(Ask { row: 4, no: 1, strict, low: false }, &mut HashMap::new(), &mut |_| Some(Stage::new().dat())).1.remove(0).1;
+        let (joined, own) = (load(true), std::fs::read(&file).unwrap());
+        assert_eq!((&joined.bytes[..], joined.sha256), (&stage_check::join("GrZe.dat", &Stage::new().dat(), &own).unwrap()[..], melee_data::sysfiles::sha256(&joined.bytes)));
         // online both sides play on the file that is mounted
         let mounted = Game::new(&t.0, None, None, 1 << 4, vec![]);
         let ask = |strict| mounted.pick(Ask { row: 4, no: 1, strict, low: false }, &mut HashMap::new(), &mut |_| Some(Stage::new().dat())).0;
         assert!(ask(true).is_empty() && !ask(false).is_empty());
         // another file in its place, which nobody can tell without reading it
         let when = std::fs::metadata(&file).unwrap().modified().unwrap();
-        put(1, "vertices");
+        put(1, "head");
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
         assert_eq!(two(true), ["", ""]);
     }
@@ -978,6 +1002,16 @@ mod tests {
         match_set_up();
         let second = load();
         assert_ne!(second, first);
+        // no room for it in this match: the disc's, also when the match starts again
+        match_set_up();
+        load();
+        assert_eq!([leave_out(), leave_out()], [true, false]);
+        for phase in [1, 2, 1] {
+            apply(c"/GrNBa.dat".as_ptr(), phase);
+            assert_eq!(swaps::entry("GrNBa.dat"), None);
+        }
+        match_set_up();
+        load();
         // the title's demo shows the look that waits and leaves it waiting
         match_set_up();
         set_run(false, true, true, Who::All);

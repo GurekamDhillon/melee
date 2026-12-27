@@ -4,10 +4,10 @@
 # in-memory link handoff). Two of our builds through mock_mm, loopback only, both hidden and muted, test identities
 # only (AAAA#001 / BBBB#002; no account, no user.json, no real server). Linux or Windows (Git Bash).
 #
-# A holds its lock-in 8 s after the link is up on every select (MELEE_SLIPPI_TEST_LOCK_HOLD_MS, loopback test hook),
+# A holds its lock-in 4.5 s after the link is up on every select (MELEE_SLIPPI_TEST_LOCK_HOLD_MS, loopback test hook),
 # so B, connected and locked in, has the select to itself: B sends quick chat Up, Up (0x88, "ggs") on game 1's select
 # (slippi_online_b_unranked_css_chat.txt) and again on game 2's (slippi_back_b_chat.txt), after the set's link was
-# handed over in memory. A lingers 5 s after each game, so B is back first and chats while A's select is up.
+# handed over in memory. A lingers 2.5 s after each game, so B is back first and chats while A's select is up.
 # Checks, each side: a bubble for 0x88 on both selects (A: B's message, player != A's; B: its own echo), both games
 # played (2 matches, the select for game 3 reached), game 2's select took the link in memory, no crash, no desync.
 # usage: menu_quick_chat.sh OUTDIR [--mm-port P]    (EXE=<melee exe>, GW_ISO_VANILLA from .env)
@@ -28,7 +28,7 @@ M="$repo/tools/rust-port/menus"
 rm -rf "$O"/*.csv "$O"/*.log
 py=python3; command -v $py >/dev/null 2>&1 || py=python
 $py -I "$here/mock_mm.py" --port $mmp > "$O/mm.log" 2>&1 < /dev/null & mm=$!
-sleep 2
+for _ in $(seq 100); do grep -q listening "$O/mm.log" && break; sleep 0.1; done
 side() { # side NAME CODE NPPORT SCRIPT BACKSCRIPT LINGER [env...]
   local s; s=$(echo $1 | tr AB ab)
   local n=$1 code=$2 np=$3 sc=$4 back=$5 linger=$6; shift 6
@@ -39,7 +39,7 @@ side() { # side NAME CODE NPPORT SCRIPT BACKSCRIPT LINGER [env...]
     MELEE_SLIPPI_NP_OUT="$O/$s.csv" MELEE_SLIPPI_NP_MAX_SECONDS=300 MELEE_SLIPPI_NP_PADGEN=7 \
     timeout 420 "$B" play --skip-intro --max-frames 4800 --slippi-menus on >> "$O/$s-menu.log" 2>&1 < /dev/null )
 }
-side A "AAAA#001" $((mmp + 1)) "$M/slippi_online_unranked_css_1start.txt" "$M/slippi_back_a.txt" 5000 MELEE_SLIPPI_TEST_LOCK_HOLD_MS=8000 & pa=$!
+side A "AAAA#001" $((mmp + 1)) "$M/slippi_online_unranked_css_1start.txt" "$M/slippi_back_a.txt" 2500 MELEE_SLIPPI_TEST_LOCK_HOLD_MS=4500 & pa=$!
 sleep 1
 side B "BBBB#002" $((mmp + 2)) "$M/slippi_online_b_unranked_css_chat.txt" "$M/slippi_back_b_chat.txt" 1500 & pb=$!
 wait $pa; ra=$?; wait $pb; rb=$?

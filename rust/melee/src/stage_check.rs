@@ -38,6 +38,8 @@ fn need(same: bool, why: Why) -> Check {
 const MAX_FILE: usize = 64 << 20;
 /// The most list items read in one file, several times what the largest stage needs. A list can run in a circle.
 const MAX_STEPS: usize = 1 << 22;
+/// The animation sets of a model that are read. The stages' code asks for none past them: the disc's have up to 22.
+const MAX_SETS: usize = 64;
 const JOBJ_INSTANCE: u32 = 1 << 12;
 /// `grGroundParam`: the shadow's strength (`lbshadow.c`) and the magnifier's nine colours (`ifmagnify.c`) are only drawn.
 const DRAWN_PARAMS: [u32; 10] = [4, 0xB8, 0xBC, 0xC0, 0xC4, 0xC8, 0xCC, 0xD0, 0xD4, 0xD8];
@@ -203,22 +205,19 @@ impl<'a> Model<'a> {
         Ok(Model { f, joints, loops })
     }
 
-    /// An entry of `map_head`. `disc`: how many animation sets the disc's one has. The game takes a set by its number and
-    /// does not check it against the table, so the file's tables must be as long.
-    fn entry(f: &'a File<'a>, at: u32, disc: Option<usize>) -> Result<Model<'a>, Why> {
-        let mut sets = Vec::new();
+    /// An entry of `map_head` with `least` animation sets or more. The game takes a set by its number and does not check
+    /// it against the table, so a shorter table is refused.
+    fn entry(f: &'a File<'a>, at: u32, least: usize) -> Result<Model<'a>, Why> {
+        let mut sets = vec![[None; 3]; MAX_SETS];
         for (t, k) in [4, 8, 0xC].into_iter().enumerate() {
             let Some(table) = f.ptr(at + k)? else { continue };
             let long = f.len(table, false) as usize / 4;
-            let n = disc.unwrap_or(long);
-            need(n <= long, PARTS)?;
-            sets.resize(n.max(sets.len()), [None; 3]);
-            for s in 0..n {
+            need(least <= long, PARTS)?;
+            for s in 0..long.min(MAX_SETS) {
                 sets[s][t] = f.ptr(table + 4 * s as u32)?;
             }
         }
-        // the disc's tables end with a NULL
-        sets.resize(disc.unwrap_or_else(|| sets.iter().rposition(|s| *s != [None; 3]).map_or(0, |s| s + 1)), [None; 3]);
+        sets.truncate(sets.iter().rposition(|s| *s != [None; 3]).map_or(0, |s| s + 1).max(least));
         let mut loops = vec![0; sets.len()];
         if let Some(at) = f.ptr(at + 0x28)? {
             loops.copy_from_slice(f.arc.data.get(at as usize..at as usize + sets.len()).ok_or(UNKNOWN)?);
@@ -286,17 +285,18 @@ impl<'a> Model<'a> {
         Ok(found)
     }
 
-    /// What a wait on these joints sees in every set: flags and end frame of the first animation it finds. `on_top`: also
-    /// for every set started on top of another one. A start by number leaves the older animations it has no record for.
-    fn waits(&self, joints: Range<usize>, kinds: u32, on_top: bool) -> Result<Vec<Option<(u32, u32)>>, Why> {
-        let sets = (0..self.loops.len()).map(|s| self.hangs(joints.clone(), s, kinds)).collect::<Result<Vec<_>, _>>()?;
-        let (alone, mut seen) = (vec![BTreeMap::new()], Vec::new());
-        for old in if on_top { &sets } else { &alone } {
-            for new in &sets {
+    /// What a wait on these joints sees in every set: flags and end frame of the first animation it finds, and whether it
+    /// loops. `on_top`: also for every set started on top of another one. A start by number leaves the older animations
+    /// it has no record for.
+    fn waits(&self, joints: Range<usize>, kinds: u32, on_top: bool) -> Result<Vec<Option<(u32, u32, [u8; 2])>>, Why> {
+        let sets = self.loops.iter().enumerate().map(|(s, l)| Ok((self.hangs(joints.clone(), s, kinds)?, *l))).collect::<Result<Vec<_>, _>>()?;
+        let (alone, mut seen) = (vec![(BTreeMap::new(), 0)], Vec::new());
+        for (old, k) in if on_top { &sets } else { &alone } {
+            for (new, l) in &sets {
                 let mut on = old.clone();
                 on.extend(new);
                 let first = on.into_values().flatten().next();
-                seen.push(first.map(|a| Ok((self.f.word(a)?, self.f.word(a + 4)?))).transpose()?);
+                seen.push(first.map(|a| Ok((self.f.word(a)?, self.f.word(a + 4)?, [*k, *l]))).transpose()?);
             }
         }
         Ok(seen)
@@ -397,20 +397,34 @@ impl<'a> Pair<'a> {
         Ok(same)
     }
 
+    /// An entry of `map_head` in both files. The game starts a set by its number if there is one, so where one file has
+    /// more of them, the other's are empty.
+    fn entries(&self, x: u32, y: u32) -> Result<(Model<'a>, Model<'a>), Why> {
+        let mut m = Model::entry(self.a, x, 0)?;
+        let n = Model::entry(self.b, y, m.loops.len())?;
+        m.loops.resize(n.loops.len(), 0);
+        for joint in &mut m.joints {
+            joint.sets.resize(n.loops.len(), [None; 3]);
+        }
+        Ok((m, n))
+    }
+
     /// Joint `i` of one model and `j` of the other are always in the same place: they and all joints above them are the
     /// same. So it is when neither model has the joint. `ground`: only its x and y count.
     fn place(&mut self, m: &Model, i: usize, n: &Model, j: usize, ground: bool) -> Result<bool, Why> {
-        let (mut i, mut j, mut same) = (m.joints.get(i), n.joints.get(j), m.loops == n.loops);
+        let (mut i, mut j, mut same) = (m.joints.get(i), n.joints.get(j), true);
         // `flat`: the ground is still at z = 0. `tilted`: its z can differ, so no joint further up may turn that into x or y
         let (mut flat, mut tilted) = (ground, false);
         while let (Some(p), Some(q)) = (i, j) {
+            // a set that moves it plays once in both files, or over and over in both
+            let loops = p.sets.iter().zip(m.loops.iter().zip(&n.loops)).all(|(s, (k, l))| s[0].is_none() || k == l);
             let w = |k: u32| m.f.word(p.at + k);
             let zero = |k: u32| (m.f.word(p.at + k).unwrap_or(1) | n.f.word(q.at + k).unwrap_or(1)) << 1 == 0;
             let fixed = p.moves(m.f)?.is_empty() && w(4)? & JOBJ_USE_QUATERNION == 0;
             let upright = fixed && zero(0x14) && zero(0x18);
             let unit = fixed && classical_scale_free(false, &[w(0x20)?, w(0x24)?, w(0x28)?]);
             flat = flat && fixed && zero(0x34);
-            same = same && (upright || !tilted) && self.joint(p, q, if unit { RENDER_FLAGS | JOBJ_CLASSICAL_SCALE } else { RENDER_FLAGS }, flat)?;
+            same = same && loops && (upright || !tilted) && self.joint(p, q, if unit { RENDER_FLAGS | JOBJ_CLASSICAL_SCALE } else { RENDER_FLAGS }, flat)?;
             tilted |= flat && !upright;
             flat &= upright;
             (i, j) = (p.above.map(|i| &m.joints[i]), q.above.map(|j| &n.joints[j]));
@@ -500,8 +514,7 @@ impl<'a> Pair<'a> {
             let on_these = on(a, ma, joint);
             need(!on_these.is_empty() && on_these == on(b, mb, other) && n == b.word(q + r + 8)?, POINTS)?;
             for k in on_these {
-                let m = Model::entry(a, ma + k, None)?;
-                let o = Model::entry(b, mb + k, Some(m.loops.len()))?;
+                let (m, o) = self.entries(ma + k, mb + k)?;
                 for i in (0..n).map(|i| 4 * i) {
                     let (p, q) = (a.word(ids + i)?, b.word(theirs + i)?);
                     need(p as u16 == q as u16 && self.place(&m, (p >> 16) as usize, &o, (q >> 16) as usize, false)?, POINTS)?;
@@ -528,8 +541,7 @@ impl<'a> Pair<'a> {
         need(self.equal(x + 0x20, y + 0x20, 8, &[]), GROUND)?;
         let fog = a.ptr(x + 0x1C)?.is_some() == b.ptr(y + 0x1C)?.is_some();
         need(fog || self.row.is_some_and(|row| row.fog != Some(k)), DATA)?;
-        let m = Model::entry(a, x, None)?;
-        let n = Model::entry(b, y, Some(m.loops.len()))?;
+        let (m, n) = self.entries(x, y)?;
         if let Some(row) = self.row {
             return self.named(k, row, x, &m, &n);
         }
@@ -559,7 +571,7 @@ impl<'a> Pair<'a> {
         let started = of(row.started);
         for i in of(row.wait) {
             let on_top = started.contains(&i);
-            need(m.loops == n.loops && m.waits(m.under(i), 7, on_top)? == n.waits(n.under(i), 7, on_top)?, LENGTH)?;
+            need(m.waits(m.under(i), 7, on_top)? == n.waits(n.under(i), 7, on_top)?, LENGTH)?;
         }
         need(of(row.needs).iter().all(|i| *i < n.joints.len()) && started.iter().all(|i| n.in_order(*i)), PARTS)
     }
@@ -901,6 +913,31 @@ mod tests {
             s.blocks.iter_mut().find(|b| b.0 == "anims").unwrap().1.truncate(4);
         };
         assert_eq!(answer(Some(&FREE), &disc, short), Err(PARTS));
+    }
+
+    #[test]
+    fn an_animation_the_disc_does_not_have_counts() {
+        assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead("anims", 4, "records")), Err(PARTS), "one more set");
+        // the disc's model has no animation at all. The game starts the first set of every model, if there is one
+        let mut disc = Stage::new();
+        disc.cut("models", 0x38);
+        disc.cut("models", 0x3C);
+        let moves = |s: &mut Stage| s.lead("models", 0x38, "anims");
+        let glows = |s: &mut Stage| {
+            s.lead("models", 0x3C, "mesh anims");
+            s.put("loops", 0, 0x0100_0000);
+        };
+        assert_eq!(answer(Some(&FREE), &disc, moves), Err(PARTS));
+        assert_eq!(answer(Some(&FREE), &disc, glows), Ok(()));
+        assert_eq!((answer(None, &disc, moves), answer(None, &disc, glows)), (Err(PARTS), Err(PARTS)));
+        // now without ground on it
+        disc.put("models", 0x58, 0);
+        let waits = Row { wait: &[(1, 0)], ..FREE };
+        assert_eq!(answer(Some(&FREE), &disc, moves), Ok(()));
+        assert_eq!(answer(Some(&waits), &disc, moves), Err(LENGTH));
+        assert_eq!(answer(Some(&waits), &disc, glows), Err(LENGTH));
+        disc.lead("record 2", 8, "start");
+        assert_eq!(answer(Some(&FREE), &disc, moves), Err(PARTICLES));
     }
 
     #[test]

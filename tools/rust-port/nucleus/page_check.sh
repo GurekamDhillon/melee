@@ -106,8 +106,8 @@ for c in "${checks[@]}"; do
     ;;
   norand)
     src="$repo/rust/melee_modes/src/tu"
-    n=$(ls "$src"/mnnucleus*.rs "$src/nucleus_page.rs" | wc -l)
-    grep -n "HSD_Rand" "$src"/mnnucleus*.rs "$src/nucleus_page.rs"
+    n=$(ls "$src"/mnnucleus*.rs "$src/nucleus_page.rs" "$src/menu_parts.rs" | wc -l)
+    grep -n "HSD_Rand" "$src"/mnnucleus*.rs "$src/nucleus_page.rs" "$src/menu_parts.rs"
     case $? in
     1) ok "no HSD_Rand in $n files" ;;
     0) bad "the page calls HSD_Rand" ;;

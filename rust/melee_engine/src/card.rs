@@ -396,8 +396,10 @@ pub(crate) fn clear_queue() {
 mod tests {
     use super::*;
     use core::ptr::null_mut;
-    use melee_runtime::tu::lbcardnew::{ext::hook, lbCardNew_AllocWorkArea, lbCardNew_CompleteNextTask, lb_8001BF04, lb_8001BFD8, LbCardResult_Busy};
-    use melee_types::lbCardNew_SnapshotEntry;
+    use melee_modes::tu::mnsnap::ext::lbCardNew_CompleteNextTask;
+    use melee_runtime::tu::lbcardnew::{ext::hook, lbCardNew_AllocWorkArea, lb_8001BF04, lb_8001BFD8, LbCardResult_Busy};
+    use melee_runtime::tu::{hsd_3B34 as jpeg, lbsnap};
+    use melee_types::{lbCardNew_SnapshotEntry, Unk80433380_0};
 
     /// What the Snapshots screen lists: the files with a number for a name, and only the game's own. The album then
     /// waits for a picture in a loop, with no frame in between: a damaged file ends that too.
@@ -422,5 +424,24 @@ mod tests {
         }
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(list.map(|e| (e.time, e.file_no))[..3], [(728000789, 3), (728000123, 0), (0, -1)], "the newest first");
+    }
+
+    /// A snapshot from a console or Dolphin has its header in the other byte order: not damaged, and its length is right.
+    #[test]
+    fn a_consoles_snapshot() {
+        let (mut image, mut file) = ([0u16; 16 * 16], [0u32; 1024]);
+        unsafe {
+            jpeg::ext::HSD_803B3344 = Some(jpeg::write_byte);
+            jpeg::ext::HSD_803B3398 = Some(jpeg::write_bulk);
+            lbsnap::ext::hook::DCFlushRange = Some(|_, _| ());
+            let snap = file.as_mut_ptr().cast::<Unk80433380_0>();
+            let len = jpeg::hsd_803B51C8(image.as_mut_ptr().cast(), 16, 16, (*snap).x38.as_mut_ptr(), 4000);
+            lbsnap::lbSnap_80433380.snap = snap;
+            for (x0, xC, shown) in [(4, len, 1), (4i32.swap_bytes(), len.swap_bytes(), 1), (0, len, 0)] {
+                ((*snap).x0, (*snap).xC) = (x0, xC);
+                assert_eq!(lbsnap::lbSnap_8001DE8C(image.as_mut_ptr().cast()), shown);
+                assert_eq!(lbsnap::lbSnap_GetSaveDataOffset(snap), 0x38 + len);
+            }
+        }
     }
 }

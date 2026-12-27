@@ -906,10 +906,6 @@ pub unsafe extern "C" fn lbCardNew_CompleteNextTask() -> i32 {
     core::hint::black_box(0x7665496Fu32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("lbCardNew_CompleteNextTask");
     ext::hsd_803AAA48();
-    // port: what the console's interrupts bring while the game waits here in a loop (the album, mnSnap_8025329C)
-    if state.tasks_remaining != 0 {
-        ext::wait_idle();
-    }
     let enabled = ext::OSDisableInterrupts();
     let mut result = if state.tasks_remaining != 0 { LbCardResult_Busy as i32 } else { state.saved_error };
     ext::OSRestoreInterrupts(enabled);
@@ -930,6 +926,7 @@ pub unsafe extern "C" fn lbCardNew_CompleteAllTasks(mut result: i32) -> i32 {
             if result != LbCardResult_Busy as i32 {
                 break;
             }
+            ext::wait_idle();
         }
     }
     result
@@ -954,7 +951,7 @@ pub unsafe extern "C" fn lb_8001A4CC_dontinline(filename: *const i8, file_entrie
     setTaskFilename(filename, file_entries);
 }
 
-/// Runs the queued tasks to completion (the `while (... == LbCardResult_Busy)` tails).
+/// Runs the queued tasks to completion (the `while (... == LbCardResult_Busy) wait_idle()` tails).
 unsafe fn finish(mut result: i32) -> i32 {
     if result == LbCardResult_Busy as i32 {
         loop {
@@ -962,6 +959,7 @@ unsafe fn finish(mut result: i32) -> i32 {
             if result != LbCardResult_Busy as i32 {
                 break;
             }
+            ext::wait_idle();
         }
     }
     result

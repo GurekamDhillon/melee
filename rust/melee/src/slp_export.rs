@@ -450,7 +450,8 @@ pub fn skins_of(slp: &[u8]) -> Vec<(u8, melee_engine::skins_host::SkinSource)> {
             (None, None) => None,
             _ => continue,
         };
-        if let (Some(p @ 1..=4), Some(m), Some(f), Some(sha)) = (port, m, f, sha) {
+        // ids from 1: a local skin (0) is never written, so never read
+        if let (Some(p @ 1..=4), Some(m @ 1..), Some(f @ 1..), Some(sha)) = (port, m, f, sha) {
             out.push((p as u8, SkinSource { nucleus_mod: m, nucleus_file: f, sha256: sha, partner }));
         }
     }
@@ -1182,6 +1183,10 @@ mod game_number_tests {
         // partner pair only with a partner
         let s = String::from_utf8_lossy(&k);
         assert_eq!(s.matches("partner_file").count(), 1);
+        // a local skin in a file is not this build's: not read
+        let mut k = Vec::new();
+        write_skins_key(&mut k, &[(1, melee_engine::skins_host::SkinSource::local([7; 32], None)), skins[1]]);
+        assert_eq!(skins_of(&file_with(&k).0), skins[1..]);
     }
 
     #[test]

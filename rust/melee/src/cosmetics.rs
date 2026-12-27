@@ -162,6 +162,11 @@ impl<'a> Archive<'a> {
             Ok((name(no)?, off))
         };
         let roots_v = (0..nroot).map(&mut entry).collect::<Result<Vec<_>, _>>()?;
+        // the game takes the last one of two (`archive.rs`), whoever looks for a name here the first
+        let mut names = std::collections::HashSet::new();
+        if let Some((twice, _)) = roots_v.iter().find(|r| !names.insert(&r.0)) {
+            return Err(format!("two symbols are called {twice}"));
+        }
         let externs = (nroot..nroot + nref).map(entry).collect::<Result<Vec<_>, _>>()?;
         Ok(Archive { data: body, relocs, roots: roots_v, externs, lax: false })
     }
@@ -719,7 +724,7 @@ mod tests {
         let mut b = melee_runtime::dat::DatBuilder::new();
         b.alloc(4, 4);
         b.public(&"x".repeat(1000), 0);
-        (0..99).for_each(|_| b.public("", 0));
+        (0..99).for_each(|i| b.public(&i.to_string(), 0));
         let mut file = b.finish();
         let taken = |f: &[u8]| (Archive::parse(f).is_ok(), melee_runtime::dat::DatArchive::parse(f).is_ok());
         assert_eq!(taken(&file), (true, true));

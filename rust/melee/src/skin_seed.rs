@@ -162,12 +162,15 @@ pub(crate) fn resolve_seed_list(mods: &Path, site: Result<ApprovedList, String>)
             let _ = crate::nucleus::queue::write_atomic(&cache, crate::skin_drawer::to_json(&l).as_bytes());
             Ok(l)
         }
-        Err(e) if e.contains("HTTP 404") => {
-            let cached = std::fs::read_to_string(&cache).ok().and_then(|t| ApprovedList::parse(&t).ok());
-            Ok(cached.unwrap_or_else(crate::skin_drawer::builtin))
-        }
+        Err(e) if e.contains("HTTP 404") => Ok(saved_list(mods)),
         Err(e) => Err(e),
     }
+}
+
+/// The site's last answer, else the bundled list.
+pub(crate) fn saved_list(mods: &Path) -> ApprovedList {
+    let saved = std::fs::read_to_string(mods.join(".skins").join("approved.json")).ok().and_then(|t| ApprovedList::parse(&t).ok());
+    saved.unwrap_or_else(crate::skin_drawer::builtin)
 }
 
 /// The launch's background run (on by default; `MELEE_SKIN_SEEDS=0` or `skin_seeds=0` disables): fetches the approved
@@ -191,7 +194,8 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
             seed_skins(
                 &mods.join(".skins").join("seeded.json"),
                 list,
-                &|s| on_disk.iter().any(|d| d.sha256 == s.sha256 && d.partner == s.partner),
+                // a local copy does not count: other players cannot be shown it
+                &|s| on_disk.iter().any(|d| !d.is_local() && d.sha256 == s.sha256 && d.partner == s.partner),
                 &mut |s| {
                     use crate::skin_store::FetchError as F;
                     st.fetch(s).map_err(|e| match e {

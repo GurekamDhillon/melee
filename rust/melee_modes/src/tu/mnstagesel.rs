@@ -4813,6 +4813,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnEnter(mut arg0: *mut c_void) {
         HSD_JObjSetTranslateX(jobj_8, 100.0_f32);
         lbAudioAx_80023F28(gmMainLib_8015ECB0());
     }
+    lists::setup(mnStageSel_804D6C9C); // port: the looks list
     // the in-scene set-flow screens (select_scene.rs): the scene's one render object for them, when the layer asks
     super::select_scene::sss_enter(mnStageSel_804D6C9C, core::ptr::null_mut());
 }
@@ -4862,6 +4863,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
     if (*sss_data).no_lras as i32 == 0
         && mn_8022F218() != 0
     {
+        lists::sss_end(); // port: before the camera goes
         sfxBack();
         lb_800145F4();
         // the camera goes: the in-scene screens' object first (it reads it)
@@ -4872,6 +4874,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
         gm_801A4B60();
         return;
     }
+    lists::sss_frame(); // port: an open looks list owns its pad
     if (mnStageSel_804D50A0 as i32) < 0 {
         mnStageSel_804D6CA0 = 0;
         mnStageSel_804D6CA0
@@ -4963,6 +4966,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnExit(
 ) {
     melee_core::ct!("mnStageSel_Scene_OnExit");
     super::select_scene::exit();
+    lists::sss_end(); // port
     if !mnStageSel_804D6C94.is_null() {
         lbArchive_80016EFC(mnStageSel_804D6C94);
         mnStageSel_804D6C94 = null_mut();
@@ -4983,6 +4987,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnExit(
     if (*sss).start_game != 0 {
         let mut cache: *mut PreloadedGameModeState = lbDvd_GetPreloadCacheScene();
         (*cache).game_cache.stkind = (*sss).vs.start.rules.stkind as StKind;
+        if let Some(f) = super::ext_hook::NEW_MATCH { f() } // port: a look for the stage may come next
         lbDvd_80018254();
     }
 }
@@ -5443,6 +5448,9 @@ unsafe fn proc_strip() {
         }
     }
 }
+
+#[path = "mnstagesel_looks.rs"]
+mod lists;
 
 #[cfg(test)]
 mod board_tests {

@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const MAX_ARCHIVE: u64 = 512 << 20;
-const MAX_MEMBER: usize = 64 << 20;
+pub(crate) const MAX_MEMBER: usize = 64 << 20;
 const MAX_ENTRIES: usize = 4096;
 
 // ---------------------------------------------------------------- ZIP
@@ -611,14 +611,19 @@ fn plan_vault(root: &Path, z: &Zip, meta: &Entry) -> Result<Vec<Write>, String> 
 
 // ---------------------------------------------------------------- pictures at run time
 
+/// Whether a slot's own pictures are on (`portrait_<slot>`).
+pub fn portrait_on(slot: &str) -> bool {
+    crate::cfg::text(&format!("portrait_{slot}")).is_none_or(|v| v != "off" && v != "0")
+}
+
 /// The pictures to show: (slot, kind) -> PNG path. The selected skin's own picture, else the costume's (unless
-/// `portrait_<slot>=off`).
+/// `portrait_<slot>=off`). With the looks list no skin stands in for a colour: only the costumes'.
 pub fn chosen_pictures(root: &Path) -> HashMap<(String, &'static str), PathBuf> {
     let skins = crate::cosmetics::list(root);
-    let pick = crate::cosmetics::chosen(&skins);
+    let pick = if crate::cosmetics_convert::looks() { HashMap::new() } else { crate::cosmetics::chosen(&skins) };
     let mut out = HashMap::new();
     for (slot, k, p) in slot_pictures(root) {
-        if crate::cfg::text(&format!("portrait_{slot}")).is_none_or(|v| v != "off" && v != "0") {
+        if portrait_on(&slot) {
             out.insert((slot, k), p);
         }
     }

@@ -40,8 +40,8 @@ pub struct State {
     nc: Option<crate::nucleus::Engine>,
     /// Which of the two browsers, this one or the menu page, the engine answers.
     turns: crate::nucleus_page_host::Turns,
-    /// The skin registry's state the engine was last told about.
-    told: Option<(bool, u64)>,
+    /// The skin registry's state the engine was last told about, and the live mods'.
+    told: Option<(bool, u64, u64)>,
     perf: Option<Perf>,
     /// `MELEE_NUCLEUS_PERF=1`, looked up once.
     perf_on: Option<bool>,
@@ -269,7 +269,7 @@ impl RetailPlay {
         // match or a rollback game and keeps them queued)
         use melee_engine::skins_host;
         let _ = skins_host::drain_pending();
-        let now = (skins_host::built(), skins_host::generation());
+        let now = (skins_host::built(), skins_host::generation(), crate::stage_looks::scans());
         if self.browser.told != Some(now) {
             let _s = melee_engine::arena::SysScope::enter();
             if let Some(skins) = skins_host::verdicts() {
@@ -287,8 +287,11 @@ impl RetailPlay {
         }
         for (k, px) in e.ready_pics(2) {
             page::offer_pic(k, &px);
-            if let Some(u) = u.as_mut() {
-                u.offer_pic(k, px);
+            // what a closed panel does not get, it asks for again
+            if let Some(u) = u.as_mut().filter(|_| covered) {
+                // its slots are smaller
+                let (w, h) = (mui::PIC_W as u32, mui::PIC_H as u32);
+                u.offer_pic(k, std::sync::Arc::new(crate::skin_art::fit(crate::nucleus::PIC_W, crate::nucleus::PIC_H, &px, w, h)));
             }
         }
         let Some(v) = e.view() else { return };
@@ -735,7 +738,7 @@ impl RetailPlay {
             let (mode, n) = g.as_mut()?;
             *n += 1;
             let m = *mode;
-            (!melee_engine::asset::hints_busy() || *n >= 30).then(|| (g.take(), m).1)
+            (!melee_engine::asset::hints_busy() && !crate::stage_looks::reading() || *n >= 30).then(|| (g.take(), m).1)
         });
         if let Some(mode) = due {
             if let Some(e) = self.e.as_mut() {
@@ -819,6 +822,7 @@ impl RetailPlay {
             Ok((n, scn)) => {
                 log(&format!("online select: both locked in, the match in this window (no relaunch; link taken in {:.1} ms)", t0.elapsed().as_secs_f64() * 1e3));
                 self.net = Some(n);
+                self.stage_look_rules(); // the hint below is for an online match
                 // the match's .slp (--slp): recorded live from the session's confirmed frames
                 crate::slp_export::arm_for_desync(Some(&self.iso));
                 // the Slippi online feed (served since the boot, live_out::serve_online) is fed by the exporter

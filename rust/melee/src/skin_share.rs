@@ -75,7 +75,7 @@ pub struct Entry {
     pub partner: String,
 }
 
-/// `<mods>/.skins/verdicts.json`.
+/// `<mods>/.skins/verdicts.json`, and `<mods>/.looks/stage-checks.json` (stage_check.rs, which has a rule of its own).
 #[derive(Default, Debug)]
 pub struct Cache {
     pub entries: std::collections::BTreeMap<String, Entry>,
@@ -83,11 +83,11 @@ pub struct Cache {
 
 impl Cache {
     /// The cache at `path`; empty when missing, unreadable, or written under another rule.
-    pub fn load(path: &Path) -> Cache {
+    pub fn load(path: &Path, rule: u32) -> Cache {
         let mut c = Cache::default();
         let Ok(b) = melee_core::inlimits::read_capped(path, 4 << 20) else { return c };
         let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { return c };
-        if !matches!(j.get("rule"), Some(Json::Num(n)) if *n == SHARE_RULE as f64) {
+        if !matches!(j.get("rule"), Some(Json::Num(n)) if *n == rule as f64) {
             return c;
         }
         if let Some(Json::Obj(es)) = j.get("entries") {
@@ -102,14 +102,14 @@ impl Cache {
     }
 
     /// Write-then-rename (a failed write leaves the old cache, which is only a cache).
-    pub fn save(&self, path: &Path) {
+    pub fn save(&self, path: &Path, rule: u32) {
         let esc = |s: &str| s.chars().flat_map(|ch| match ch {
             '"' => vec!['\\', '"'],
             '\\' => vec!['\\', '\\'],
             c if (c as u32) < 0x20 => vec![' '],
             c => vec![c],
         }).collect::<String>();
-        let mut t = format!("{{\"rule\": {SHARE_RULE}, \"entries\": {{");
+        let mut t = format!("{{\"rule\": {rule}, \"entries\": {{");
         for (i, (k, e)) in self.entries.iter().enumerate() {
             t += &format!(
                 "{}\n  \"{k}\": {{\"ok\": {}, \"note\": \"{}\", \"slot\": \"{}\", \"partner\": \"{}\"}}",
@@ -131,11 +131,18 @@ impl Cache {
     }
 }
 
+/// Held from reading the verdicts to writing them: an installer's thread and the netplay check judge at the same time.
+static VERDICTS: melee_engine::arena::SysStatic<()> = melee_engine::arena::SysStatic::new(|| ());
+
 /// The judge skins_host runs at build: one verdict per sourced row (main file, and the partner file when there is
 /// one: both must pass). Cached verdicts are reused; new ones are written back when `cache` is given. Logs one line
 /// per local-only row.
 pub fn judge(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<bool> {
-    let mut c = cache.map(Cache::load).unwrap_or_default();
+    VERDICTS.with(|_| judge_locked(rows, cache, vanilla))
+}
+
+fn judge_locked(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<bool> {
+    let mut c = cache.map(|p| Cache::load(p, SHARE_RULE)).unwrap_or_default();
     let mut dirty = false;
     let out = rows
         .iter()
@@ -162,7 +169,7 @@ pub fn judge(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&s
         })
         .collect();
     if let (true, Some(p)) = (dirty, cache) {
-        c.save(p);
+        c.save(p, SHARE_RULE);
     }
     out
 }
@@ -238,7 +245,7 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
         return false;
     }
     let cache_path = mods_dir.join(".skins").join("verdicts.json");
-    let cache = Cache::load(&cache_path);
+    let cache = VERDICTS.with(|_| Cache::load(&cache_path, SHARE_RULE));
     let payload = mod_dir.join("files");
     let mut missing = Vec::new();
     for (idx, c) in costumes.iter().enumerate() {
@@ -248,25 +255,18 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
             Some(Json::Num(n)) if *n >= 0.0 && *n <= 32.0 && n.fract() == 0.0 => *n as i32,
             _ => return false,
         };
-        let Some(src) = c.get("source") else { return false };
-        let num = |k: &str| match src.get(k) {
-            Some(Json::Num(x)) if *x >= 1.0 && x.fract() == 0.0 => Some(*x as i64),
-            _ => None,
-        };
-        let hex_field = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
-        let (Some(nm), Some(nf), Some(sha)) = (num("nucleus_mod"), num("nucleus_file"), hex_field("sha256")) else { return false };
-        let p_obj = c.get("partner");
-        let partner = match (partner_fk >= 0, p_obj, num("partner_file"), hex_field("partner_sha256")) {
-            (false, None, None, None) => (None, None),
-            (true, Some(po), Some(pf), Some(ps)) => {
+        let Some(source) = crate::skin_store::costume_source(c) else { return false };
+        let pfile = match (partner_fk >= 0, c.get("partner"), source.partner) {
+            (false, None, None) => None,
+            (true, Some(po), Some(_)) => {
                 let Some(prel) = po.get("file").and_then(Json::str).filter(|p| safe_rel(p)) else { return false };
-                (Some(melee_engine::skins_host::PartnerSource { nucleus_file: pf, sha256: ps }), Some(payload.join(prel)))
+                Some(payload.join(prel))
             }
             _ => return false,
         };
         let Some(slot) = slot_file(fk, like) else { return false };
-        let sha_hex = hex32(&sha);
-        let partner_hex = partner.0.map(|p| hex32(&p.sha256)).unwrap_or_default();
+        let sha_hex = source.hex();
+        let partner_hex = source.partner.map(|p| hex32(&p.sha256)).unwrap_or_default();
         if let Some(e) = cache.entries.get(&sha_hex).filter(|e| e.slot == slot && e.partner == partner_hex) {
             if !e.ok {
                 return false;
@@ -279,8 +279,8 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
             like,
             file: payload.join(rel),
             partner_fk,
-            pfile: partner.1,
-            source: SkinSource { nucleus_mod: nm, nucleus_file: nf, sha256: sha, partner: partner.0 },
+            pfile,
+            source,
         });
     }
     if missing.is_empty() {
@@ -386,7 +386,7 @@ mod tests {
         // no disc: local only, and not cached
         let cache = d.join(".skins/verdicts.json");
         assert_eq!(judge(&[row(d.join("s.dat"), &s)], Some(&cache), &mut |_: &str| None), vec![false]);
-        assert!(Cache::load(&cache).entries.is_empty());
+        assert!(Cache::load(&cache, SHARE_RULE).entries.is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -410,15 +410,38 @@ mod tests {
         // a cache under another rule (here claiming the opposite verdict) is ignored and rewritten
         let t = format!("{{\"rule\": 2, \"entries\": {{\"{}\": {{\"ok\": false, \"note\": \"old\", \"slot\": \"PlFxNr.dat\", \"partner\": \"\"}}}}}}", r.source.hex());
         std::fs::write(&cache, t).unwrap();
-        assert!(Cache::load(&cache).entries.is_empty());
+        assert!(Cache::load(&cache, SHARE_RULE).entries.is_empty());
         assert_eq!(judge(&[r.clone()], Some(&cache), &mut van), vec![true]);
         assert_eq!(calls.get(), 2);
-        assert!(Cache::load(&cache).entries.get(&r.source.hex()).is_some_and(|e| e.ok));
+        assert!(Cache::load(&cache, SHARE_RULE).entries.get(&r.source.hex()).is_some_and(|e| e.ok));
         // the same hash judged against another colour is recomputed
         let mut other = r.clone();
         other.like = 1;
         judge(&[other], Some(&cache), &mut van);
         assert_eq!(calls.get(), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn two_judges_lose_no_verdict() {
+        let d = tmp("two");
+        let cache = d.join(".skins/verdicts.json");
+        std::thread::scope(|t| {
+            for tex in [1, 2] {
+                let (d, cache) = (&d, &cache);
+                t.spawn(move || {
+                    let (v, s, f) = (dat(1.0, 0), dat(1.0, tex), d.join(format!("{tex}.dat")));
+                    std::fs::write(&f, &s).unwrap();
+                    // slow, so that the other one starts before this one saves
+                    let mut van = |_: &str| {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        Some(v.clone())
+                    };
+                    assert_eq!(judge(&[row(f, &s)], Some(cache), &mut van), [true]);
+                });
+            }
+        });
+        assert_eq!(Cache::load(&cache, SHARE_RULE).entries.len(), 2);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -457,32 +480,32 @@ mod tests {
         let d = tmp("mod_share");
         let s = dat(1.0, 0x22);
         let sha = hex32(&melee_data::sysfiles::sha256(&s));
-        let mk_mod = |id: &str, with_source: bool| {
+        let mk_mod = |id: &str, ids: Option<(i64, i64)>| {
             let md = d.join(id);
             std::fs::create_dir_all(md.join("files/skins/abc")).unwrap();
             std::fs::write(md.join("files/skins/abc/skin.dat"), &s).unwrap();
-            let src = if with_source {
-                format!(", \"source\": {{\"nucleus_mod\": 1, \"nucleus_file\": 2, \"sha256\": \"{sha}\"}}")
-            } else {
-                String::new()
-            };
+            let src = ids.map_or(String::new(), |(m, f)| format!(", \"source\": {{\"nucleus_mod\": {m}, \"nucleus_file\": {f}, \"sha256\": \"{sha}\"}}"));
             let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"skins/abc/skin.dat\", \"like\": 0{src}}}]}}}}");
             std::fs::write(md.join("mod.json"), mj).unwrap();
         };
-        mk_mod("s_ok", true);
-        mk_mod("s_unsourced", false);
+        mk_mod("s_ok", Some((1, 2)));
+        mk_mod("s_unsourced", None);
+        mk_mod("s_local", Some((0, 0)));
+        mk_mod("s_half", Some((0, 2)));
         // uncached without iso -> fail-closed
         assert!(!mod_is_shareable(&d, "s_ok", None));
         // cached ok: true -> true
         let mut cache = Cache::default();
         cache.entries.insert(sha.clone(), Entry { ok: true, note: "3 joints match".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
-        cache.save(&d.join(".skins/verdicts.json"));
+        cache.save(&d.join(".skins/verdicts.json"), SHARE_RULE);
         assert!(mod_is_shareable(&d, "s_ok", None));
-        // unsourced -> false even with cache
-        assert!(!mod_is_shareable(&d, "s_unsourced", None));
+        // a local skin is judged as any other
+        assert!(mod_is_shareable(&d, "s_local", None));
+        // unsourced, or half local -> false even with cache
+        assert!(!mod_is_shareable(&d, "s_unsourced", None) && !mod_is_shareable(&d, "s_half", None));
         // cached ok: false -> false
         cache.entries.insert(sha, Entry { ok: false, note: "rest pose".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
-        cache.save(&d.join(".skins/verdicts.json"));
+        cache.save(&d.join(".skins/verdicts.json"), SHARE_RULE);
         assert!(!mod_is_shareable(&d, "s_ok", None));
         let _ = std::fs::remove_dir_all(&d);
     }

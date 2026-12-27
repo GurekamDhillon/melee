@@ -360,7 +360,7 @@ impl View {
             self.want = want;
             self.lit = false;
             set_card_image(part(PICTURE), self.neutral);
-            (h.want)(want);
+            (h.want)(&[want]);
         }
         if let Some((key, px)) = (h.pic)() {
             if !self.lit && self.page.accepts_pic(key) {
@@ -708,7 +708,7 @@ mod tests {
         use super::super::nucleus_page::{Row, State, Status};
         let mut p = Page::new(PageQuery::default());
         let mut show = |why: &'static str, st: Option<(State, &str)>| {
-            let row = Row { id: 1, title: "T".into(), author: "Somebody".into(), kind: "Captain Falcon".into(), downloads: 12345, pic: 0, why };
+            let row = Row { id: 1, title: "T".into(), author: "Somebody".into(), kind: "Captain Falcon".into(), downloads: 12345, why, ..Row::default() };
             let states = st.map(|(state, note)| (1, Status { state, note: note.into() })).into_iter().collect::<std::collections::HashMap<_, _>>();
             p.take(Feed { query: Some(p.query.clone()), rows: vec![row].into(), net: Net::Ready, states: states.into() });
             let s = wrap(&p.status());

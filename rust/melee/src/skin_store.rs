@@ -417,36 +417,38 @@ fn installed_hashes(mods: &Path) -> std::collections::HashSet<String> {
 /// disk before the registry is built (the online match's setup, skin_exchange.rs). The registry still checks each one's
 /// bytes when it is built; a row that fails is not shown.
 pub fn installed_sources(mods: &Path) -> Vec<SkinSource> {
-    use melee_engine::skins_host::PartnerSource;
-    let mut v = Vec::new();
-    for e in std::fs::read_dir(mods).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let Ok(b) = melee_core::inlimits::read_capped(&e.path().join("mod.json"), 1 << 20) else { continue };
-        let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { continue };
-        let Some(Json::Arr(c)) = j.get("skin").and_then(|k| k.get("costumes")) else { continue };
-        for c in c {
-            let Some(src) = c.get("source") else { continue };
-            let n = |k: &str| match src.get(k) {
-                Some(Json::Num(x)) if *x >= 1.0 && x.fract() == 0.0 => Some(*x as i64),
-                _ => None,
-            };
-            let h = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
-            let (Some(m), Some(f), Some(sha)) = (n("nucleus_mod"), n("nucleus_file"), h("sha256")) else { continue };
-            let partner = match (n("partner_file"), h("partner_sha256")) {
-                (Some(pf), Some(ps)) => Some(PartnerSource { nucleus_file: pf, sha256: ps }),
-                _ => None,
-            };
-            v.push(SkinSource { nucleus_mod: m, nucleus_file: f, sha256: sha, partner });
-        }
-    }
-    v
+    let dirs = std::fs::read_dir(mods).into_iter().flatten().flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.'));
+    dirs.flat_map(|e| costume_sources(&e.path())).flatten().collect()
+}
+
+/// The `source` of each costume in the skin mod at `dir` (None: a costume without a well-formed one).
+pub(crate) fn costume_sources(dir: &Path) -> Vec<Option<SkinSource>> {
+    let Ok(b) = melee_core::inlimits::read_capped(&dir.join("mod.json"), 1 << 20) else { return Vec::new() };
+    let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { return Vec::new() };
+    let Some(Json::Arr(c)) = j.get("skin").and_then(|k| k.get("costumes")) else { return Vec::new() };
+    c.iter().map(costume_source).collect()
+}
+
+/// A mod.json costume's `source`, by the registry's rules: [`SkinSource::ids_ok`], and the partner's file and hash both
+/// or neither.
+pub(crate) fn costume_source(costume: &Json) -> Option<SkinSource> {
+    let src = costume.get("source")?;
+    let n = |k: &str| match src.get(k) {
+        Some(Json::Num(x)) if *x >= 0.0 && x.fract() == 0.0 => Some(*x as i64),
+        _ => None,
+    };
+    let h = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
+    let partner = match (n("partner_file"), h("partner_sha256")) {
+        (Some(nucleus_file), Some(sha256)) => Some(melee_engine::skins_host::PartnerSource { nucleus_file, sha256 }),
+        (None, None) => None,
+        _ => return None,
+    };
+    Some(SkinSource { nucleus_mod: n("nucleus_mod")?, nucleus_file: n("nucleus_file")?, sha256: h("sha256")?, partner }).filter(SkinSource::ids_ok)
 }
 
 /// The mod id a skin installs as.
 pub fn mod_id(src: &SkinSource) -> String {
-    format!("skins-nucleus-{}", install_key(src))
+    format!("skins-{}-{}", if src.is_local() { "local" } else { "nucleus" }, install_key(src))
 }
 
 /// The 16 hex digits an install is keyed on (its mod folder and its payload folder): the main file's SHA-256 alone,
@@ -572,9 +574,17 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     use crate::nucleus::install;
     // the seeds, the quick vault, the Nucleus page and another game may want the same skin at once: the second one waits
     // here, and then finds it done
-    let _lock = install::lock(mods);
+    let lock = install::lock(mods);
+    // on before it is there: stopped in between, it is made again, never left off
+    install::enabled_edit(mods, &[id.clone()], &[]).map_err(|e| install::io_reason(&e))?;
     install::put_dir(mods, &id, &files, gate)?;
-    install::enabled_edit(mods, &[id], &[]).map_err(|e| install::io_reason(&e))?;
+    drop(lock);
+    // the same skin from Nucleus and as a local slot (cosmetics_convert.rs), whichever came last: the local one goes at
+    // the next launch
+    let [site, local] = ["nucleus", "local"].map(|from| format!("skins-{from}-{key}"));
+    if mods.join(site).is_dir() && mods.join(&local).is_dir() {
+        let _ = crate::nucleus::installed::mark_removed(mods, &[local]);
+    }
     Ok((dir, fk as i32, like as i32))
 }
 
@@ -765,7 +775,7 @@ fn usage() -> std::process::ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::sync::{Arc, Mutex};
@@ -820,7 +830,7 @@ mod tests {
     fn costume(col: &str, tex: u8) -> Vec<u8> {
         costume_of("Fox", col, tex)
     }
-    fn costume_of(tok: &str, col: &str, tex: u8) -> Vec<u8> {
+    pub(crate) fn costume_of(tok: &str, col: &str, tex: u8) -> Vec<u8> {
         let mut body = vec![0u8; 0x40];
         body[4..8].copy_from_slice(&1u32.to_be_bytes());
         body.extend_from_slice(&[tex; 16]);
@@ -1039,7 +1049,7 @@ mod tests {
         let mut reg = melee_engine::skins_host::Reg::default();
         let took = melee_engine::skins_host::read_text(&mut reg, &mod_id(&s), &mods.join(mod_id(&s)).join("files"), j.as_bytes(), &RegT);
         assert_eq!(took, 1, "{:?}", reg.log);
-        assert_eq!((reg.c[0].csp.as_str(), reg.c[0].stock.as_str()), (format!("skins/{key}/csp.gxtex").as_str(), format!("skins/{key}/stock.gxtex").as_str()));
+        assert_eq!((&reg.c[0].csp.as_ref().unwrap().1, &reg.c[0].stock.as_ref().unwrap().1), (&c, &k));
         // the cached provenance keeps the addresses: a second install asks the API nothing more
         let api = mock.count("/api/public/v1/mods/5040");
         st.install(&s).unwrap();
@@ -1224,6 +1234,7 @@ mod tests {
 
     #[test]
     fn install_key_covers_both_halves() {
+        assert_eq!(mod_id(&SkinSource::local([0xAB; 32], None)), "skins-local-abababababababab");
         let mock = Mock::start();
         let st = store("ic_key", &mock);
         let mods = st.mods.clone().unwrap();

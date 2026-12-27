@@ -144,11 +144,11 @@ struct Plates {
     hilite: (*mut HSD_Joint, *mut HSD_DObjDesc),
 }
 
-fn keep<T>(v: T) -> *mut T {
+pub(super) fn keep<T>(v: T) -> *mut T {
     Box::leak(Box::new(v))
 }
 
-fn joint(flags: u32, x: f32, y: f32, z: f32) -> HSD_Joint {
+pub(super) fn joint(flags: u32, x: f32, y: f32, z: f32) -> HSD_Joint {
     let mut j = HSD_Joint::zeroed();
     j.flags = flags;
     j.scale = Vec3 { x: 1.0, y: 1.0, z: 1.0 };
@@ -157,7 +157,7 @@ fn joint(flags: u32, x: f32, y: f32, z: f32) -> HSD_Joint {
 }
 
 /// A mesh of quads. `attr`: what each vertex holds after its position, as GX attribute, count and type.
-fn quads(attr: (u32, u32, u32), list: Vec<u8>) -> *mut HSD_DObjDesc {
+pub(super) fn quads(attr: (u32, u32, u32), list: Vec<u8>) -> *mut HSD_DObjDesc {
     let vtx = |attr: u32, cnt: u32, ty: u32| {
         let mut v = HSD_VtxDescList::zeroed();
         (v.attr, v.attr_type, v.comp_cnt, v.comp_type) = (attr as _, 1, cnt as _, ty as _);
@@ -190,14 +190,18 @@ fn table_list(at: [f32; 4]) -> Vec<u8> {
     dl
 }
 
-/// The row highlight, in Event Match's colour.
-fn hilite_list(x0: f32, x1: f32) -> Vec<u8> {
+/// Event Match's row highlight.
+pub(super) const HILITE_COLOR: [u8; 4] = [255, 178, 0, 117];
+
+/// A plain quad: left, bottom, right and top.
+pub(super) fn tint_list(at: [f32; 4], color: [u8; 4]) -> Vec<u8> {
+    let [x0, y0, x1, y1] = at;
     let mut dl = vec![0x80, 0, 4];
-    for (x, y) in [(x0, -0.52), (x1, -0.52), (x1, 0.62), (x0, 0.62f32)] {
+    for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
         for f in [x, y, 0.0] {
             dl.extend_from_slice(&f32::to_be_bytes(f));
         }
-        dl.extend_from_slice(&[255, 178, 0, 117]);
+        dl.extend_from_slice(&color);
     }
     dl
 }
@@ -206,7 +210,7 @@ unsafe fn build_plates(slot: *mut *mut HSD_GObj, table: [f32; 4]) {
     static mut MADE: BTreeMap<u32, Plates> = BTreeMap::new();
     let p = MADE.entry(table[2].to_bits()).or_insert_with(|| {
         const XLU: u32 = JOBJ_XLU as u32 | 8;
-        let hilite = quads((11, 1, 5), hilite_list(table[0] + EDGE - 0.1, table[2] - EDGE + 0.1));
+        let hilite = quads((11, 1, 5), tint_list([table[0] + EDGE - 0.1, -0.52, table[2] - EDGE + 0.1, 0.62], HILITE_COLOR));
         let table = quads((13, 1, 4), table_list(table));
         let h = keep(joint(XLU, 0.0, ROW_Y, Z + 0.1));
         let mut t = joint(XLU, 0.0, 0.0, Z);
@@ -251,6 +255,6 @@ mod tests {
         let t = table_list(TABLE);
         assert_eq!((t[0], t[2] as usize, t.len()), (0x80, 12, 3 + 12 * 20));
         assert_eq!((floats(&t, 3), floats(&t, 3 + 9 * 20)), (TABLE[0], TABLE[2]));
-        assert_eq!(hilite_list(0.0, 1.0).len(), 3 + 4 * 16);
+        assert_eq!(tint_list([0.0, 0.0, 1.0, 1.0], HILITE_COLOR).len(), 3 + 4 * 16);
     }
 }

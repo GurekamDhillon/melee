@@ -391,6 +391,7 @@ pub fn uninstall() {
 }
 
 pub fn install(mut s: Scenario) {
+    crate::swaps::new_match();
     resolve_pending(&mut s);
     install_geno();
     if s.onep_mode >= 0 {

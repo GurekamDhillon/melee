@@ -168,6 +168,10 @@ impl Gcm {
     /// (case-insensitive); a bare name that is not at the root falls back to the first file of that name
     /// anywhere (how the port's `Disc::read` has always matched). -1 when there is none.
     pub fn entry_for_path(&self, path: &str) -> i32 {
+        // the game's own disc is the one with an overlay
+        if let Some(e) = self.overlay.as_ref().and_then(|_| crate::swaps::entry(path)) {
+            return e;
+        }
         let n = self.entry_for_path_disc(path);
         if n >= 0 {
             if let Some(o) = &self.overlay {
@@ -190,6 +194,10 @@ impl Gcm {
                 self.added.borrow_mut().insert(key, e);
                 self.replaced.borrow_mut().insert(e, b.into());
                 return e;
+            }
+            if let Some(retail) = crate::skins_host::stand_in(path) {
+                eprintln!("skins: {path} is gone from the mods folder: {retail} in its place");
+                return self.entry_for_path_disc(&retail);
             }
         }
         n
@@ -237,9 +245,14 @@ impl Gcm {
         -1
     }
 
+    /// The bytes of an entry that is not the disc's.
+    fn mod_file(&self, entry: i32) -> Option<std::sync::Arc<[u8]>> {
+        self.replaced.borrow().get(&entry).cloned().or_else(|| crate::swaps::bytes(entry))
+    }
+
     /// Length in bytes of file entry `entry` (None for a directory or an out-of-range entry).
     pub fn entry_len(&self, entry: i32) -> Option<u32> {
-        if let Some(b) = self.replaced.borrow().get(&entry) {
+        if let Some(b) = self.mod_file(entry) {
             return Some(b.len() as u32);
         }
         let i = usize::try_from(entry).ok().filter(|&i| i >= 1 && i < self.count() && !self.is_dir(i))?;
@@ -249,7 +262,7 @@ impl Gcm {
     /// `len` bytes at `offset` inside file entry `entry`.
     pub fn read_entry(&mut self, entry: i32, offset: u32, len: usize) -> Result<Vec<u8>, String> {
         let flen = self.entry_len(entry).ok_or(format!("DVD entry {entry}: not a file"))?;
-        if let Some(b) = self.replaced.borrow().get(&entry) {
+        if let Some(b) = self.mod_file(entry) {
             let (o, l) = (offset as usize, len);
             return b.get(o..o + l).map(|s| s.to_vec()).ok_or(format!("DVD entry {entry}: read {offset:#x}+{len:#x} past the end of the mod file"));
         }

@@ -769,7 +769,8 @@ impl Overlay {
             toggle("chat_css_show", "Chat on the select", true, true, "Show chat on the online character select."),
             choice("chat_pad_layout", "Pad keyboard", &[("Wheel", "0"), ("Grid", "1")], "0", true, "The keyboard that Z and D-pad Up open first."),
         ];
-        let skins = crate::cosmetics::list(&crate::cosmetics::dir());
+        // the looks lists on the character select have them
+        let skins = if crate::cosmetics_convert::looks() { Vec::new() } else { crate::cosmetics::list(&crate::cosmetics::dir()) };
         let pick = crate::cosmetics::chosen(&skins);
         let mut slots: Vec<String> = skins.iter().map(|s| s.slot.clone()).collect();
         slots.dedup();

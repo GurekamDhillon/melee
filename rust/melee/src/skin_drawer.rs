@@ -135,27 +135,6 @@ impl Jobs {
     }
 }
 
-/// The retail colour's word (the menu font's ASCII), from the fighter's colour code.
-fn colour_word(ck: i32, like: i32) -> &'static str {
-    let fk = skins_host::ck_to_fk(ck);
-    let code = usize::try_from(fk).ok().and_then(|f| crate::nucleus::catalog::FIGHTERS.get(f)).and_then(|f| f.colours.split(',').nth(usize::try_from(like).ok()?));
-    match code.unwrap_or("") {
-        "Nr" => "Default",
-        "Re" => "Red",
-        "Bu" => "Blue",
-        "Gr" => "Green",
-        "Ye" => "Yellow",
-        "Wh" => "White",
-        "Bk" => "Black",
-        "Pi" => "Pink",
-        "Aq" => "Aqua",
-        "La" => "Purple",
-        "Or" => "Orange",
-        "Gy" => "Grey",
-        _ => "",
-    }
-}
-
 /// A row's title for the drawer: printable ASCII only (the menu font), runs of spaces collapsed; the drawer fits it
 /// (nucleus_drawer::label).
 pub fn row_title(title: &str) -> String {
@@ -165,8 +144,12 @@ pub fn row_title(title: &str) -> String {
 
 /// A row's colour word: none for the default colour (the title alone reads as the skin's default look).
 fn row_colour(ck: i32, like: i32) -> String {
-    let w = colour_word(ck, like);
-    if w == "Default" { String::new() } else { w.to_string() }
+    let w = crate::nucleus::catalog::colour_word(skins_host::ck_to_fk(ck) as usize, like as usize);
+    match w {
+        "Default" => String::new(),
+        "Lavender" => "Purple".into(), // what the drawer has always said
+        _ => w.into(),
+    }
 }
 
 /// Whether an approved entry can install at all: a fighter whose costume needs its partner's (Ice Climbers -> Nana,
@@ -270,7 +253,8 @@ fn entry_of(st: &mut St, key: u64) -> Option<ApprovedEntry> {
 }
 
 pub fn online() -> bool {
-    melee_modes::tu::slippi_css::rollback_is_live() || melee_modes::tu::slippi_css::active()
+    use melee_modes::tu::slippi_css as css;
+    css::rollback_is_live() || css::active() || css::on_sss()
 }
 
 /// The game thread, the drawer's rows for `ck`.

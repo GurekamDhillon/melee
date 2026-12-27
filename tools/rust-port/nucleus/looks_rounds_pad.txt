@@ -1,0 +1,36 @@
+# One round of the looks list (page_check.sh looks; both hands on their portraits on the VS select): A opens both lists; A, down, A,
+# up, B; Start, Battlefield, a short match, L+R+A+Start; Start through the results; the hands back on their portraits.
+# Lines: frames buttons x y; "until SCENE": 2 a match, 8 the character select.
+3 0100 0 0
+17 0000 0 0
+40 0000 0 0
+3 0100 0 0
+17 0000 0 0
+60 0000 0 0
+3 0004 0 0
+17 0000 0 0
+3 0100 0 0
+17 0000 0 0
+40 0000 0 0
+3 0008 0 0
+17 0000 0 0
+3 0200 0 0
+17 0000 0 0
+40 0000 0 0
+3 1000 0 0
+17 0000 0 0
+120 0000 0 0
+3 0000 25 127
+15 0000 0 0
+3 0100 0 0
+until 2 0000 1 60
+330 0000 0 0
+3 1000 0 0
+17 0000 0 0
+45 1160 0 0
+until 8 1000 3 40
+60 0000 0 0
+9 0000 0 100
+10 0000 0 0
+5 0000 100 0
+20 0000 0 0

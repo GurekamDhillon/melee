@@ -1,10 +1,14 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
+use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
-use melee_data::modreg::ModSet;
+use crate::cosmetics::Archive;
+use crate::stage_check::same_graph;
+use crate::live_mods::{self, Kind};
+use crate::stage_looks;
+use melee_data::modreg::{Mod, ModSet};
 use melee_engine::skins_host::Verdict;
 use melee_modes::tu::nucleus_page::{State, Status};
 use std::io;
@@ -32,8 +36,10 @@ pub struct Installed {
     pub on: bool,
     /// The game does not take it although it is on, and why, or "".
     pub refused: Option<String>,
-    /// A skin other players cannot be shown.
+    /// Not used online: a skin other players cannot be shown, a stage's look that changes more than looks.
     pub offline: bool,
+    /// For one that needs no launch and is on: when it shows, or why not online.
+    pub note: String,
     pub removing: bool,
 }
 
@@ -49,8 +55,9 @@ fn post_of(dir: &Path, j: Option<&Json>) -> Option<i64> {
     loose.or_else(skin).or_else(zip).filter(|&p| p > 0)
 }
 
-pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
+pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
     let set = ModSet::load(mods, false);
+    let mut disc = stage_looks::disc_of(set.mods.iter().any(|m| live_mods::kind(m) == Some(Kind::Stage)).then_some(iso));
     let pending = pending(mods);
     let mut out: Vec<Installed> = Vec::new();
     for (i, m) in set.mods.iter().enumerate() {
@@ -60,10 +67,14 @@ pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
         let kind = m.kind_str();
         let verdict = loaded.skins.iter().find(|s| s.0.eq_ignore_ascii_case(&id)).map(|s| s.1);
         let boot = has(&loaded.boot, &id);
+        let live = live_mods::kind(m);
+        let offline = if live == Some(Kind::Stage) { stage_looks::why_not(mods, m, &mut disc) } else { None };
         // a skin counts only with a row in the game's registry, mounted or not
         let taken = verdict.is_some_and(|v| v != Verdict::Refused);
+        let hidden = live_mods::hidden(m);
         let refused = match () {
             _ if m.enabled_boot && !set.order.contains(&i) => Some(format!("It {}.", m.status_str().replace(" (", ", ").replace(')', ""))), // the menu font has no brackets
+            _ if hidden => Some(live_mods::HIDDEN.into()),
             _ if kind == "skin" && !taken && (boot || verdict.is_some()) => Some(String::new()),
             _ => None,
         };
@@ -76,18 +87,28 @@ pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
                 "stage" => "Stage skin",
                 _ => "Mod",
             },
-            now: if kind == "skin" { taken } else { boot },
+            now: if kind == "skin" { taken } else { boot || live.is_some() && set.order.contains(&i) && !hidden },
             on: m.enabled_boot,
             refused,
-            offline: verdict == Some(Verdict::Offline),
+            offline: verdict == Some(Verdict::Offline) || offline.is_some(),
+            note: match offline {
+                Some(why) => format!("Offline only: {why}."),
+                None => live.map(live_mods::when).unwrap_or_default().into(),
+            },
             // turned on again since, by another menu: then it stays
             removing: has(&pending, &id) && !m.enabled_boot,
             ids: vec![id],
         };
         match out.iter_mut().find(|o| o.post == one.post) {
             Some(o) => {
+                // a post is live only if every part of it is
+                let waits = |m: &Installed| m.on && !m.now && m.refused.is_none();
+                let wait = waits(o) || waits(&one);
+                if o.note != one.note {
+                    o.note = o.refused.clone().or(one.refused.clone()).unwrap_or_default();
+                }
                 o.refused = o.refused.take().and(one.refused);
-                o.now |= one.now;
+                o.now = (o.now || one.now) && !wait;
                 o.on |= one.on;
                 o.offline |= one.offline;
                 o.removing |= one.removing;
@@ -117,7 +138,8 @@ pub fn status(q: Option<&queue::Item>, m: Option<&Installed>) -> Option<Status> 
         _ => return None,
     };
     let failed = q.map(|t| t.reason.clone()).filter(|r| !r.is_empty());
-    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).unwrap_or_default() })
+    let when = m.filter(|_| matches!(state, State::On | State::Offline)).map(|m| m.note.clone());
+    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).or(when).unwrap_or_default() })
 }
 
 /// On or off from the next launch. Ok: something to tell the player, or "".
@@ -164,6 +186,44 @@ pub fn switch(set: &mut ModSet, id: &str, on: bool) -> Option<Result<(), String>
     }
     *set = new;
     Some(Ok(()))
+}
+
+/// The match starts and ends with the animations of these models in IfAll (Ready, Go, Game): the fighters take input when
+/// they are over (`if_802F73C4`). The rest of the file is only drawn.
+fn same_countdown(disc: &[u8], file: &[u8]) -> bool {
+    let (Ok(a), Ok(b)) = (Archive::parse(disc), Archive::parse(file)) else { return false };
+    let at = |x: &Archive| x.roots.iter().find(|r| r.0 == "ScInfCnt_scene_models").map(|r| r.1);
+    matches!((at(&a), at(&b)), (Some(i), Some(j)) if same_graph(&a, i, &b, j))
+}
+
+/// Why this run cannot play on Slippi, for the select's panel. Both games have to run on the same data, and only what was
+/// mounted at boot can change it. None: every mounted mod only shows or sounds. Reads and hashes files: never on the
+/// game thread.
+pub fn slippi_block(mods: &Path, boot: &[String], iso: Option<&str>) -> Option<String> {
+    let set = ModSet::load(mods, false);
+    let mut disc = stage_looks::disc_of(iso);
+    let mut harmless = |m: &Mod| {
+        let mut files = Vec::new();
+        list_files(&m.payload, "", 0, &mut files);
+        let scripted = !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists();
+        !scripted
+            && match m.kind_str().as_str() {
+                "stage" => stage_looks::mod_is_looks_only(mods, &m.id_str(), iso),
+                "skin" => files.iter().all(|f| f == "mod.json" || f.starts_with("skins/")),
+                _ => files.iter().all(|f| match f.strip_prefix("IfAll.") {
+                    Some(_) => std::fs::read(m.payload.join(f)).is_ok_and(|b| disc(f).is_some_and(|d| same_countdown(&d, &b))),
+                    None => f == "mod.json" || f.starts_with('.') || catalog::shows_or_sounds(f),
+                }),
+            }
+    };
+    // one whose folder is gone is still mounted
+    let found = boot.iter().map(|id| set.find(id.as_bytes()).map(|i| &set.mods[i]));
+    let mut blocking = found.filter(|m| !m.is_some_and(&mut harmless)).peekable();
+    blocking.peek()?;
+    Some(match blocking.flatten().find(|m| m.enabled_boot) {
+        Some(m) => format!("Turn off {} to play on Slippi.", melee_modes::tu::nucleus_page::fit(&String::from_utf8_lossy(&m.name), 24)),
+        None => "Restart the game to play on Slippi.".into(),
+    })
 }
 
 // ---- removals
@@ -295,7 +355,7 @@ pub fn at_launch(mods: &Path) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A mods folder that goes away with the test.
@@ -320,7 +380,7 @@ pub(super) mod tests {
             std::fs::read_dir(self.0.join(".removed")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()
         }
         fn one(&self, post: i64) -> Installed {
-            scan(&self.0, &Loaded::default()).into_iter().find(|m| m.post == post).expect("listed")
+            scan(&self.0, &Loaded::default(), "").into_iter().find(|m| m.post == post).expect("listed")
         }
     }
     impl Drop for Tmp {
@@ -367,7 +427,7 @@ pub(super) mod tests {
             t.put(dot, "{}");
         }
         let l = Loaded { boot: ids(&["NUCLEUS-7-audio", "skins-nucleus-a", "skins-nucleus-b"]), skins: vec![("skins-nucleus-a".into(), Verdict::Refused), ("skins-nucleus-b".into(), Verdict::Offline)] };
-        let v = scan(&t.0, &l);
+        let v = scan(&t.0, &l, "");
         let get = |p: i64| v.iter().find(|m| m.post == p).unwrap();
         assert_eq!((v.len(), get(7).name.as_str(), get(7).author.as_str(), get(7).now, get(7).on), (5, "Slow Waltz", "Bo", true, true));
         assert_eq!((get(8).ids.len(), get(8).now, get(8).refused.is_none(), get(8).offline), (2, true, true, true));
@@ -375,12 +435,101 @@ pub(super) mod tests {
         assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into() });
         let hand: Vec<_> = v.iter().filter(|m| m.post < 0).collect();
         assert!(hand.len() == 2 && hand[0].post != hand[1].post && hand[0].name == "by-hand" && !hand[0].now);
-        assert!(scan(&t.0, &l) == v);
+        assert!(scan(&t.0, &l, "") == v);
         // mounted, but no skin of it is in the game
         for skins in [vec![("skins-nucleus-a".to_string(), Verdict::Refused)], vec![]] {
-            let v = scan(&t.0, &Loaded { skins, ..l.clone() });
+            let v = scan(&t.0, &Loaded { skins, ..l.clone() }, "");
             assert!(v.iter().any(|m| m.post == 8 && m.refused.is_some() && !m.now));
         }
+    }
+
+    #[test]
+    fn only_looks_go_on_slippi() {
+        use crate::stage_check::tests::Stage;
+        let t = Tmp::new("slippi");
+        let block = |id: &str| slippi_block(&t.0, &ids(&[id]), None);
+        let name = |id: &str| Some(format!("Turn off {id} to play on Slippi."));
+        t.put("skin/mod.json", r#"{"kind":"skin"}"#);
+        t.put("skin/files/skins/a/skin.dat", "x");
+        t.put("song/files/audio/hyaku.hps", "x");
+        t.put("menu/files/MnSlChr.usd", "x");
+        t.put("menu/files/readme.txt", "x");
+        t.put("menu/files/GmPause.usd", "x");
+        assert_eq!([block("skin"), block("song"), block("menu")], [None, None, None]);
+        // a stage that passes, by what the check remembers; one it never saw
+        t.put("stage/mod.json", r#"{"kind":"stage"}"#);
+        std::fs::create_dir_all(t.0.join("stage/files")).unwrap();
+        std::fs::write(t.0.join("stage/files/GrZe.dat"), Stage::new().dat()).unwrap();
+        assert_eq!(block("stage"), name("stage"));
+        crate::stage_check::verdict(&t.0, "GrZe.dat", &t.0.join("stage/files/GrZe.dat"), &mut |_| Some(Stage::new().dat()));
+        assert_eq!(block("stage"), None);
+        // game data, whoever put it there
+        t.put("nucleus-3-fx/files/EfFxData.dat", "x");
+        t.put("nucleus-3-fx/mod.json", r#"{"name":"Blue Lasers"}"#);
+        t.put("zip/mod.json", "{}");
+        t.put("zip/.nucleus-bundle", "post:9");
+        t.put("zip/PlFx.dat", "x");
+        t.put("script/mod.json", r#"{"kind":"skin","script_overrides":[{"fighter":"fox","clip":{"row":1},"file":"a.txt"}]}"#);
+        t.put("costume/mod.json", r#"{"kind":"skin"}"#);
+        t.put("costume/files/PlFxNr.dat", "x");
+        assert_eq!(block("nucleus-3-fx"), name("Blue Lasers"));
+        assert_eq!([block("zip"), block("script"), block("costume")], ["zip", "script", "costume"].map(name));
+        // off, or its folder gone, but still in use; and one that is on is named first
+        t.put("enabled.txt", "skin\nzip\n");
+        assert_eq!([block("nucleus-3-fx"), block("gone")], [(); 2].map(|_| Some("Restart the game to play on Slippi.".into())));
+        assert_eq!(slippi_block(&t.0, &ids(&["nucleus-3-fx", "skin", "zip"]), None), name("zip"));
+        // on, but not mounted: this run does not use it
+        assert_eq!(slippi_block(&t.0, &[], None), None);
+    }
+
+    #[test]
+    fn the_countdown_is_the_discs() {
+        let file = |count: u8, percent: u8| {
+            let mut b = melee_runtime::dat::DatBuilder::new();
+            for (name, v) in [("ScInfCnt_scene_models", count), ("ScInfDmg_scene_data", percent)] {
+                let (at, to) = (b.alloc(8, 4), b.alloc(0x10, 4));
+                b.put_ptr(at, to);
+                b.put_u8(to + 5, v);
+                b.public(name, at);
+            }
+            b.finish()
+        };
+        assert!(same_countdown(&file(1, 1), &file(1, 2)));
+        assert!(!same_countdown(&file(1, 1), &file(2, 1)) && !same_countdown(&file(1, 1), b"x"));
+    }
+
+    /// A stage's look needs no launch: it is on when it is ticked.
+    #[test]
+    fn a_live_mod_never_says_next_launch() {
+        let t = Tmp::new("look-state");
+        t.put("nucleus-7-stage-grnba/mod.json", r#"{"kind":"stage","nucleus":{"id":7}}"#);
+        t.put("nucleus-7-stage-grnba/files/GrNBa.dat", "x");
+        let id = ids(&["nucleus-7-stage-grnba"]);
+        // nothing vouches for this file: offline only
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Offline, note: "Offline only: the game could not check it.".into() });
+        let checked = Installed { offline: false, note: live_mods::when(Kind::Stage).into(), ..t.one(7) };
+        assert_eq!(status(None, Some(&checked)).unwrap(), Status { state: State::On, note: live_mods::when(Kind::Stage).into() });
+        set_on(&t.0, &id, false).unwrap();
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Off, note: String::new() });
+        for (n, group, file, kind) in [(8, "audio", "audio/x.hps", Kind::Song), (9, "fx", "EfFxData.dat", Kind::Bank), (10, "menu", "MnSlChr.usd", Kind::Menu)] {
+            t.put(&format!("nucleus-{n}-{group}/files/{file}"), "x");
+            t.put(&format!("nucleus-{n}-{group}/mod.json"), &format!(r#"{{"nucleus":{{"id":{n}}}}}"#));
+            set_on(&t.0, &ids(&[&format!("nucleus-{n}-{group}")]), true).unwrap();
+            assert_eq!(status(None, Some(&t.one(n))).unwrap(), Status { state: State::On, note: live_mods::when(kind).into() });
+        }
+    }
+
+    #[test]
+    fn a_post_is_live_only_if_every_part_is() {
+        let t = Tmp::new("parts");
+        for (part, file) in [("audio", "audio/x.hps"), ("menu", "MnSlChr.usd")] {
+            t.put(&format!("nucleus-7-{part}/mod.json"), r#"{"nucleus":{"id":7}}"#);
+            t.put(&format!("nucleus-7-{part}/files/{file}"), "x");
+        }
+        let s = || status(None, Some(&t.one(7))).unwrap();
+        assert_eq!(s(), Status { state: State::On, note: String::new() });
+        t.put("nucleus-7-audio/files/audio/us/fox.ssm", "x");
+        assert_eq!(s().state, State::OnNext);
     }
 
     #[test]

@@ -20,7 +20,7 @@ use melee_types::{_GXColor, _GXColorS10};
 // (about 3% of a rendered replay's game thread). Nothing here depends on iteration order.
 type HashMap<K, V> = std::collections::HashMap<K, V, rustc_hash::FxBuildHasher>;
 type HashSet<K> = std::collections::HashSet<K, rustc_hash::FxBuildHasher>;
-use crate::arena::SysScope;
+use crate::arena::{SysScope, SysStatic};
 
 #[derive(Default)]
 struct Objs {
@@ -272,19 +272,27 @@ fn col(c: _GXColor) -> GxColor {
 }
 
 /// How many bytes of game memory at `p` the GPU path may read: to the end of the archive image or heap block holding it.
-/// Host-owned data the draw callbacks hand to GX outside the archives and the arena (the main.dol SIS font atlas).
-static HOST_RANGES: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
+/// Host-owned data the draw callbacks hand to GX outside the archives and the arena (the main.dol SIS font atlas, the
+/// files of part looks).
+static HOST_RANGES: SysStatic<Vec<(usize, usize)>> = SysStatic::new(Vec::new);
 
-/// Let `GXInitTexObj` and friends read `len` bytes at `p` (memory that lives for the rest of the run).
-pub fn register_host_range(p: *const u8, len: usize) { let _sys = SysScope::enter();
-    HOST_RANGES.lock().unwrap().push((p as usize, len));
+/// Let `GXInitTexObj` and friends read `len` bytes at `p`, until [`unregister_host_range`].
+pub fn register_host_range(p: *const u8, len: usize) {
+    HOST_RANGES.with(|r| r.push((p as usize, len)));
+}
+/// Undo one [`register_host_range`], and drop the copies made of that memory. On the game thread, before it is freed.
+pub fn unregister_host_range(p: *const u8, len: usize) {
+    let range = (p as usize, len);
+    HOST_RANGES.with(|r| r.iter().position(|&x| x == range).map(|i| r.swap_remove(i)));
+    forget_range(range.0, range.0 + len);
+}
+fn host_range(p: usize) -> Option<(usize, usize)> {
+    HOST_RANGES.with(|r| r.iter().copied().find(|&(b, n)| p >= b && p < b + n))
 }
 
 unsafe fn extent(p: usize, cap: usize) -> usize {
-    for &(b, n) in HOST_RANGES.lock().unwrap().iter() {
-        if p >= b && p < b + n {
-            return (b + n - p).min(cap);
-        }
+    if let Some((b, n)) = host_range(p) {
+        return (b + n - p).min(cap);
     }
     let h = crate::host::Host::get();
     for im in h.archives.values().chain(h.retired.iter()) {
@@ -381,10 +389,8 @@ unsafe fn data_at_ex(p: *const c_void, want: usize, trust: bool) -> Option<GxDat
 
 /// The archive image or host range holding `p`: `(base, len)` (heap memory: None, it is copied per pointer).
 unsafe fn block_of(p: usize) -> Option<(usize, usize)> {
-    for &(b, n) in HOST_RANGES.lock().unwrap().iter() {
-        if p >= b && p < b + n {
-            return Some((b, n));
-        }
+    if let Some(r) = host_range(p) {
+        return Some(r);
     }
     let h = crate::host::Host::get();
     for im in h.archives.values().chain(h.retired.iter()) {

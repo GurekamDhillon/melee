@@ -1836,7 +1836,13 @@ pub fn play(args: &[String]) -> ExitCode {
             }
         }
         if !netplay && slippi_scn.is_none() && (get("--slippi-mm").is_some() || get("--slippi-peer").is_some()) {
-            match crate::play_net::NetDriver::connect_slippi(args) {
+            // the online select's question, about the mods this run will mount
+            let block = crate::mods::Mods::from_args(args).map(|m| {
+                let m = m?;
+                let ids: Vec<String> = m.active.iter().map(|m| m.id.clone()).collect();
+                crate::nucleus::installed::slippi_block(&m.dir, &ids, crate::iso_path(args).ok().as_deref())
+            });
+            match block.and_then(|why| why.map_or(Ok(()), Err)).and_then(|()| crate::play_net::NetDriver::connect_slippi(args)) {
                 Ok((n, scn)) => {
                     seed = Some(n.agreed.seed);
                     slippi_scn = Some(scn);
@@ -1925,6 +1931,8 @@ pub fn play(args: &[String]) -> ExitCode {
             std::env::set_var("MELEE_RETAIL_FIRST", (melee_types::GM_VS as u8).to_string());
             std::env::set_var("MELEE_CARD", "0");
             np_scene = None;
+            // the two machines have different skins, and both run both players' presses
+            melee_modes::tu::looks::SHARED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         if let Some(sc) = &np_scene {
             // a netplay replay may name a Geno define (ck >= 34): its mods resolve the scene's fighters
@@ -1934,7 +1942,8 @@ pub fn play(args: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             }
-            match crate::play_net::scenario_of_scene(sc) {
+            let scenario = if netplay { crate::play_net::scenario_of_scene(sc) } else { crate::play_net::scenario_of_replay(sc) };
+            match scenario {
                 Ok(s) => {
                     let who: Vec<String> = s.players.iter().enumerate().filter_map(|(i, p)| p.map(|p| {
                         format!("P{} ck {} {}", i + 1, p.ckind, if p.slot_type == 1 { format!("CPU {}", p.cpu_level) } else { "human".into() })

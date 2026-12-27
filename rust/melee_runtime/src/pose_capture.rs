@@ -246,7 +246,7 @@ pub unsafe fn envelope(id: u32, view: *const [f32; 4], loaded: *const [f32; 4], 
     let _t = Timed::start();
     let b = b();
     let v = *view;
-    let single = (*e).weight >= 1.0 - f32::EPSILON;
+    let single = (*e).weight >= 1.0;
     let start = b.f.bones.len() as u32;
     let mut sum = [[0.0f32; 4]; 3];
     while !e.is_null() {

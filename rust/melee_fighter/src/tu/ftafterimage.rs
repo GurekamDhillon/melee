@@ -17,6 +17,9 @@ use melee_runtime::lbvector as lbv;
 
 pub type G = *mut HSD_GObj;
 
+/// (port, fighter) -> its trail's colours (melee_engine::part_looks). None: the disc's.
+pub static mut PART_TRAIL: Option<fn(i32, i32) -> Option<[u8; 9]>> = None;
+
 #[inline(always)]
 fn fp<'a>(g: G) -> &'a mut Fighter {
     unsafe { &mut *((*g).user_data as *mut Fighter) }
@@ -294,7 +297,14 @@ pub fn ftCo_800C2600(g: G, arg1: u32) {
         }
     }
     assert!(!params.is_null(), "ftCo_800C2600: no trail params (the C reads through NULL)");
-    let verts = afterimage_strip(f, unsafe { &*params });
+    let mut params = unsafe { *params };
+    // port: a fighter's own trail can have other colours (x8 to x10); only the drawing sees them
+    if f.x2101_bits_8() == 0 {
+        if let Some(c) = unsafe { PART_TRAIL }.and_then(|t| t(f.player_idx as i32, f.kind as i32)) {
+            [params.x8, params.x9, params.xA, params.xB, params.xC, params.xD, params.xE, params.xF, params.x10] = c;
+        }
+    }
+    let verts = afterimage_strip(f, &params);
 
     GXClearVtxDesc();
     GXSetVtxAttrFmt(GX_VTXFMT0 as i32, GX_VA_POS as i32, GX_TEX_ST as i32, GX_RGBA6 as i32, 0);

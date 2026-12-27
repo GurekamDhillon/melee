@@ -63,6 +63,11 @@ pub fn active() -> bool {
     LAYER.get().is_some_and(Option::is_some)
 }
 
+/// The layer answers for this file.
+pub fn owns(name: &str) -> bool {
+    LAYER.get().and_then(Option::as_ref).is_some_and(|s| s.get(name).is_some())
+}
+
 /// Build the layer once (first call wins) and return it. Logs one line per file; never logs a disc path.
 pub fn load(args: &[String], iso: Option<&str>) -> Option<Arc<SysFiles>> {
     LAYER

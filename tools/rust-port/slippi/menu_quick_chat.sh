@@ -10,6 +10,7 @@
 # handed over in memory. A lingers 2.5 s after each game, so B is back first and chats while A's select is up.
 # Checks, each side: a bubble for 0x88 on both selects (A: B's message, player != A's; B: its own echo), both games
 # played (2 matches, the select for game 3 reached), game 2's select took the link in memory, no crash, no desync.
+# (These times are the game's: with MELEE_SPEED=4 a quarter of them.)
 # usage: menu_quick_chat.sh OUTDIR [--mm-port P]    (EXE=<melee exe>, GW_ISO_VANILLA from .env)
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
@@ -39,9 +40,10 @@ side() { # side NAME CODE NPPORT SCRIPT BACKSCRIPT LINGER [env...]
     MELEE_SLIPPI_NP_OUT="$O/$s.csv" MELEE_SLIPPI_NP_MAX_SECONDS=300 MELEE_SLIPPI_NP_PADGEN=7 \
     timeout 420 "$B" play --skip-intro --max-frames 4800 --slippi-menus on >> "$O/$s-menu.log" 2>&1 < /dev/null )
 }
-side A "AAAA#001" $((mmp + 1)) "$M/slippi_online_unranked_css_1start.txt" "$M/slippi_back_a.txt" 2500 MELEE_SLIPPI_TEST_LOCK_HOLD_MS=4500 & pa=$!
+x=${MELEE_SPEED:-1}
+side A "AAAA#001" $((mmp + 1)) "$M/slippi_online_unranked_css_1start.txt" "$M/slippi_back_a.txt" $((2500 / x)) MELEE_SLIPPI_TEST_LOCK_HOLD_MS=$((4500 / x)) & pa=$!
 sleep 1
-side B "BBBB#002" $((mmp + 2)) "$M/slippi_online_b_unranked_css_chat.txt" "$M/slippi_back_b_chat.txt" 1500 & pb=$!
+side B "BBBB#002" $((mmp + 2)) "$M/slippi_online_b_unranked_css_chat.txt" "$M/slippi_back_b_chat.txt" $((1500 / x)) & pb=$!
 wait $pa; ra=$?; wait $pb; rb=$?
 kill $mm 2>/dev/null; wait $mm 2>/dev/null
 fail=0; bad() { echo "FAIL: $*"; fail=1; }

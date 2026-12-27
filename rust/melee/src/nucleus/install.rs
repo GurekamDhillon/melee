@@ -1139,7 +1139,7 @@ pub mod tests {
         };
         let mut logs = Vec::new();
         let r = install_marths(&t.0, 1, vec![changed(true)], &mut |l| logs.push(l)).unwrap();
-        assert_eq!((r.msg.as_str(), r.note.as_str(), r.good, r.bad), ("Installed 1 mod. Choose it on the Effects page. Its attack data is left out.", "Its attack data is left out.", 1, 0));
+        assert_eq!((r.msg.as_str(), r.note.as_str(), r.good, r.bad), ("Installed 1 mod. Choose it on the character select. Its attack data is left out.", "Its attack data is left out.", 1, 0));
         assert!(logs.iter().any(|l| l.contains("Its attack data is left out.")));
         // a second post for the same part: both stay on, and the attack data made no difference to the file
         assert_eq!(install_marths(&t.0, 2, vec![changed(false)], &mut |_| {}).unwrap().note, "");

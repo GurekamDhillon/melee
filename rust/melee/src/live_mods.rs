@@ -80,7 +80,7 @@ pub fn when(k: Kind) -> &'static str {
         Kind::Song => "On from the next song.",
         Kind::Bank => "On from the next match, offline only.",
         Kind::Menu => "On the next time that screen opens.",
-        Kind::Part => "Choose it on the Effects page.",
+        Kind::Part => "Choose it on the character select.",
     }
 }
 

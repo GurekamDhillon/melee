@@ -1,4 +1,4 @@
-# The Nucleus page's walk (MELEE_NUCLEUS_PAGE=1 MELEE_NUCLEUS_PAGE_FAKE=1): title, main menu, NUCLEUS, down 12,
+# The Nucleus page's walk (MELEE_NUCLEUS_PAGE=1, fixture.py for the data): title, main menu, NUCLEUS, down 12,
 # right, left, R, L, a pause for the C-stick tilt (MELEE_MENU_CSTICK, a pad script has no C-stick), A, B; then NUCLEUS
 # and B on the first frame the menu listens again, and up one row. Lines: frames buttons x y.
 until 1 1000 3 40

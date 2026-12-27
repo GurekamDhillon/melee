@@ -10,8 +10,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 | Variable | Use |
 |---|---|
 | `MELEE_NUCLEUS_PAGE=1` | the row and the page |
-| `MELEE_NUCLEUS_PAGE_FAKE=1` | made-up rows, no engine and no network (pictures, pad scripts) |
-| `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address and a fresh folder, never the real site |
+| `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address (`tools/rust-port/nucleus/fixture.py` is a made-up site) and a fresh folder, never the real site |
 | `MELEE_NUCLEUS_PERF=1` | pump and frame times in the log, every 600 frames |
 
 ## How it fits together

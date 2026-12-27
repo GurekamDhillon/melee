@@ -17,8 +17,9 @@ pub const FIGHTERS: [&str; 27] = [
 pub const CAN_INSTALL: &str = "Can be installed";
 
 /// The page's categories (L / R, wraps).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Tab {
+    #[default]
     All,
     Fighters,
     Stages,
@@ -27,11 +28,13 @@ pub enum Tab {
     Music,
 }
 
-const TABS: [Tab; 6] = [Tab::All, Tab::Fighters, Tab::Stages, Tab::Effects, Tab::Menus, Tab::Music];
+pub const TABS: [(Tab, &str); 6] =
+    [(Tab::All, "All"), (Tab::Fighters, "Fighters"), (Tab::Stages, "Stages"), (Tab::Effects, "Effects"), (Tab::Menus, "Menus"), (Tab::Music, "Music")];
 
 /// In the engine's SORT_* order.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub enum Sort {
+    #[default]
     Updated,
     Newest,
     Downloads,
@@ -40,7 +43,7 @@ pub enum Sort {
 }
 
 /// What the page asks the host for.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct PageQuery {
     pub tab: Tab,
     pub sort: Sort,
@@ -51,10 +54,6 @@ pub struct PageQuery {
 }
 
 impl PageQuery {
-    pub fn new() -> PageQuery {
-        PageQuery { tab: Tab::All, sort: Sort::Updated, fighter: None, can_install: false, text: String::new() }
-    }
-
     /// Whether the fighter filter means something on this category.
     pub fn takes_fighter(&self) -> bool {
         !matches!(self.tab, Tab::Stages | Tab::Menus | Tab::Music)
@@ -86,13 +85,7 @@ impl PageQuery {
 
     /// Back to no filters and the default order, on the same category.
     pub fn clear(&mut self) {
-        *self = PageQuery { tab: self.tab, ..PageQuery::new() };
-    }
-}
-
-impl Default for PageQuery {
-    fn default() -> PageQuery {
-        PageQuery::new()
+        *self = PageQuery { tab: self.tab, ..PageQuery::default() };
     }
 }
 
@@ -197,8 +190,8 @@ impl Page {
 
     /// The next category.
     pub fn turn(&mut self, dir: i32) {
-        let at = TABS.iter().position(|&t| t == self.query.tab).unwrap_or(0);
-        let tab = TABS[(at as i32 + dir).rem_euclid(TABS.len() as i32) as usize];
+        let at = TABS.iter().position(|t| t.0 == self.query.tab).unwrap_or(0);
+        let tab = TABS[(at as i32 + dir).rem_euclid(TABS.len() as i32) as usize].0;
         self.set_query(PageQuery { tab, ..self.query.clone() });
     }
 
@@ -348,7 +341,7 @@ mod tests {
 
     fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32 } }
     fn feed(p: &Page, ids: std::ops::RangeInclusive<i64>) -> Feed { Feed { query: Some(p.query.clone()), rows: ids.map(row).collect::<Vec<_>>().into(), net: Net::Ready } }
-    fn page() -> Page { Page::new(PageQuery::new()) }
+    fn page() -> Page { Page::new(PageQuery::default()) }
 
     #[test]
     fn moves_scrolls_and_stops_at_the_ends() {
@@ -404,7 +397,7 @@ mod tests {
 
     #[test]
     fn queries() {
-        let mut q = PageQuery { fighter: Some(1), ..PageQuery::new() };
+        let mut q = PageQuery { fighter: Some(1), ..PageQuery::default() };
         assert_eq!((q.used_fighter(), q.narrowed()), (Some(1), true));
         q.tab = Tab::Stages; // a fighter means nothing here
         assert_eq!((q.used_fighter(), q.narrowed()), (None, false));
@@ -412,7 +405,7 @@ mod tests {
         q.can_install = true;
         q.sort = Sort::Title;
         q.clear();
-        assert_eq!(q, PageQuery { tab: Tab::Stages, ..PageQuery::new() });
+        assert_eq!(q, PageQuery { tab: Tab::Stages, ..PageQuery::default() });
     }
 
     #[test]
@@ -428,7 +421,7 @@ mod tests {
         assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
         p.take(none(&p, Net::Ready));
         assert_eq!(p.status(), "Nothing here yet.");
-        p.set_query(PageQuery { text: "zzz".into(), ..PageQuery::new() });
+        p.set_query(PageQuery { text: "zzz".into(), ..PageQuery::default() });
         p.take(none(&p, Net::Ready));
         assert_eq!(p.status(), "No mods match. Press Y to change the filters.");
         p.take(none(&p, Net::Unreachable)); // the saved list was searched
@@ -480,7 +473,7 @@ mod tests {
 
     #[test]
     fn the_filter_lines() {
-        let mut q = PageQuery::new();
+        let mut q = PageQuery::default();
         assert!(q.filters(20).is_empty());
         q.sort = Sort::Title;
         assert!(q.filters(20).is_empty());

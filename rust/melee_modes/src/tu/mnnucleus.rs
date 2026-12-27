@@ -20,16 +20,15 @@ use super::mnevent::ext::{
     HSD_JObjClearFlagsAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll, HSD_JObjSetFlagsAll,
 };
 use super::mnmain::{line_sis, mn_804A04F0, mn_804D6BB4, mn_804D6BB8, mn_804D6BC8, MenMainPanel_Top};
-use super::nucleus_card::{card_joint, card_joint_shape, set_card_image, Shape};
-use super::nucleus_page::{fit, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Row, Tab, LINES, PIC_H, PIC_W};
-use core::ptr::{addr_of_mut, null, null_mut};
+use super::nucleus_card::{card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
+use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, LINES, PIC_H, PIC_W, TABS};
+use core::ptr::{addr_of, addr_of_mut, null, null_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc, HSD_GObj_JObjKind};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0};
 use melee_runtime::tu::hsd_3A76::HSD_SisLib_8040CB00;
 use melee_runtime::tu::sislib::{HSD_SisLib_803A5ACC, HSD_SisLib_803A5CC4, HSD_SisLib_803A6368, HSD_SisLib_804D7978};
 use melee_types::*;
-use std::sync::Arc;
 use std::vec::Vec;
 
 /// The page's `cur_menu`: a kind the retail menu never enters (row 10 of `mn_803EB6B0` is empty).
@@ -90,8 +89,6 @@ pub(super) const GOLD: GXColor = GXColor { r: 0xff, g: 0xc8, b: 0x28, a: 0xff };
 pub(super) const DIM: GXColor = GXColor { r: 0x86, g: 0x8a, b: 0xa8, a: 0xff };
 pub(super) const WHITE: GXColor = GXColor { r: 0xff, g: 0xff, b: 0xff, a: 0xff };
 pub(super) const BLACK: GXColor = GXColor { r: 0, g: 0, b: 0, a: 0xff };
-pub(super) const TABS: [(Tab, &str); 6] =
-    [(Tab::All, "All"), (Tab::Fighters, "Fighters"), (Tab::Stages, "Stages"), (Tab::Effects, "Effects"), (Tab::Menus, "Menus"), (Tab::Music, "Music")];
 /// How long the page waits before it says "Loading mods...".
 const WAIT_FRAMES: u32 = 20;
 /// `gm_GetButtonsTriggered`'s Z (the menu's own input bits have none).
@@ -272,8 +269,29 @@ struct View {
     turn: f32,
     /// A was pressed: the refusal line, until the next input.
     refused: bool,
-    /// The page is left: how many of its texts outlived it, and the frames spent waiting for its objects to go.
-    left: Option<(usize, u32)>,
+    left: Option<Left>,
+}
+
+/// A screen that was left: how many of its texts outlived it, and the frames spent waiting for its objects to go.
+pub(super) struct Left {
+    pub texts: usize,
+    pub frames: u32,
+}
+
+/// Once the engine has destroyed the objects of a screen that was left (or after a second), drop its `view` and report.
+pub(super) unsafe fn drop_left<V>(name: &str, view: &mut Option<V>, left: fn(&mut V) -> &mut Option<Left>, gobjs: &[*mut HSD_GObj], now: bool) {
+    let Some(l) = view.as_mut().and_then(|v| left(v).as_mut()) else { return };
+    l.frames += 1;
+    let live = gobjs.iter().filter(|g| !g.is_null()).count();
+    if live == 0 || l.frames > 60 || now {
+        let texts = l.texts;
+        eprintln!("nucleus {name}: closed, gobjs {live}, texts {texts}");
+        let gone = view.take();
+        if live != 0 || texts != 0 {
+            // something of ours is still there and may still draw: it keeps the pictures and the line buffer
+            core::mem::forget(gone);
+        }
+    }
 }
 
 static mut VIEW: Option<View> = None;
@@ -283,16 +301,6 @@ static UP: AtomicBool = AtomicBool::new(false);
 static mut LAST: Option<PageQuery> = None;
 /// The list, while one of its two pages has the screen; the host is still open.
 static mut AWAY: Option<Page> = None;
-
-/// The data side, chosen here and nowhere else: `MELEE_NUCLEUS_PAGE_FAKE=1` always means the made-up mods below, whatever
-/// host the game installed (`nucleus_page::set_host` is first come, first served, so the fake one never goes through it).
-fn host() -> Option<&'static Host> {
-    static FAKE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *FAKE.get_or_init(|| std::env::var("MELEE_NUCLEUS_PAGE_FAKE").is_ok_and(|v| v == "1")) {
-        return Some(&fake::HOST);
-    }
-    super::nucleus_page::host()
-}
 
 // ---- open, leave
 
@@ -379,12 +387,12 @@ unsafe fn leave(away: bool) {
         for g in [GOBJS[MODEL], GOBJS[PLATES]].into_iter().filter(|g| !g.is_null()) {
             show((*g).hsd_obj.cast(), false);
         }
-        AWAY = Some(core::mem::replace(&mut v.page, Page::new(PageQuery::new())));
+        AWAY = Some(core::mem::replace(&mut v.page, Page::new(PageQuery::default())));
     } else if let Some(h) = v.host {
         (h.close)();
     }
     let t = core::mem::take(&mut v.texts);
-    v.left = Some((texts_free(&[t.rows, t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]), 0));
+    v.left = Some(Left { texts: texts_free(&[t.rows, t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]), frames: 0 });
 }
 
 /// The page or one of its own pages has the menu, and Z.
@@ -399,22 +407,11 @@ pub unsafe fn tick() {
     }
     super::mnnucleus_options::tick();
     super::mnnucleus_search::tick();
-    tick_list();
+    tick_list(false);
 }
 
-unsafe fn tick_list() {
-    let Some(left) = VIEW.as_mut().and_then(|v| v.left.as_mut()) else { return };
-    left.1 += 1;
-    let live = GOBJS.iter().filter(|g| !g.is_null()).count();
-    if live == 0 || left.1 > 60 {
-        let texts = left.0;
-        eprintln!("nucleus page: closed, gobjs {live}, texts {texts}");
-        let view = VIEW.take();
-        if live != 0 || texts != 0 {
-            // something of ours is still there and may still draw: it keeps the pictures and the line buffer
-            core::mem::forget(view);
-        }
-    }
+unsafe fn tick_list(now: bool) {
+    drop_left("page", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), now);
 }
 
 /// The scene is ending, or the page is opened again before the last visit was cleared away: free everything now.
@@ -437,10 +434,7 @@ unsafe fn close_now() {
     for slot in [THINK, PLATES, MODEL] {
         gobj_free(GOBJS[slot]);
     }
-    if let Some(l) = VIEW.as_mut().and_then(|v| v.left.as_mut()) {
-        l.1 = 60;
-    }
-    tick_list();
+    tick_list(true);
     GOBJS = [null_mut(); 3];
 }
 
@@ -831,7 +825,8 @@ impl View {
     unsafe fn build_plates(&mut self) {
         let p = plates_desc();
         // the disc's table and highlight materials (panel joint 88, list joint 11)
-        for (ours, joint) in [(p.table, desc_no(MenMainPanel_Top.joint, 88)), (p.hilite, desc_no(CON_EV.joint, 11))] {
+        for (ours, from, mut n) in [(p.table, MenMainPanel_Top.joint, 88), (p.hilite, CON_EV.joint, 11)] {
+            let joint = desc_at(from, null_mut(), &mut n).map_or(null_mut(), |d| d.0);
             let theirs = if joint.is_null() { null_mut() } else { (*joint).u.dobjdesc };
             let mat = if theirs.is_null() { null_mut() } else { (*theirs).mobjdesc };
             // without one (a modded menu) the part is not drawn; the last visit's material is gone with its scene
@@ -845,26 +840,23 @@ impl View {
     }
 }
 
-/// Descriptor `n` of a model, depth first (as [`joint_no`]).
-unsafe fn desc_no(root: *mut HSD_Joint, n: usize) -> *mut HSD_Joint {
-    unsafe fn walk(mut j: *mut HSD_Joint, left: &mut usize) -> *mut HSD_Joint {
-        while !j.is_null() {
-            if *left == 0 {
-                return j;
-            }
-            *left -= 1;
-            if (*j).flags & JOBJ_INSTANCE as u32 == 0 {
-                let c = walk((*j).child, left);
-                if !c.is_null() {
-                    return c;
-                }
-            }
-            j = (*j).next;
+/// Joint `left` of a model, depth first (as [`joint_no`]), with its material animation where the model has one.
+unsafe fn desc_at(mut j: *mut HSD_Joint, mut m: *mut HSD_MatAnimJoint, left: &mut usize) -> Option<(*mut HSD_Joint, *mut HSD_MatAnimJoint)> {
+    while !j.is_null() {
+        if *left == 0 {
+            return Some((j, m));
         }
-        null_mut()
+        *left -= 1;
+        if (*j).flags & JOBJ_INSTANCE as u32 == 0 {
+            let c = desc_at((*j).child, if m.is_null() { m } else { (*m).child }, left);
+            if c.is_some() {
+                return c;
+            }
+        }
+        j = (*j).next;
+        m = if m.is_null() { m } else { (*m).next };
     }
-    let mut left = n;
-    walk(root, &mut left)
+    None
 }
 
 // ---- the menu's panel, from mnmain's fn_80229BF4
@@ -961,11 +953,6 @@ pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
     PANEL = Some(Panel { parts, images });
 }
 
-unsafe fn first_tobj(j: *mut HSD_JObj) -> *mut HSD_TObj {
-    let d = if j.is_null() { null_mut() } else { (*j).u.dobj };
-    if d.is_null() || (*d).mobj.is_null() { null_mut() } else { (*(*d).mobj).tobj }
-}
-
 // ---- the title: "Nucleus" in the letters of the disc's own title plates
 
 const TITLE_W: usize = 168;
@@ -1040,25 +1027,7 @@ unsafe fn title_image() -> *mut HSD_ImageDesc {
 
 /// Title `k` of the panel's table (joint 85's texture animation).
 unsafe fn disc_title(k: usize) -> Option<Vec<u8>> {
-    // Some at joint `left`; its animations are null where the model has none
-    unsafe fn walk(mut j: *mut HSD_Joint, mut m: *mut HSD_MatAnimJoint, left: &mut usize) -> Option<*mut HSD_MatAnimJoint> {
-        while !j.is_null() {
-            if *left == 0 {
-                return Some(m);
-            }
-            *left -= 1;
-            if (*j).flags & JOBJ_INSTANCE as u32 == 0 {
-                let c = walk((*j).child, if m.is_null() { m } else { (*m).child }, left);
-                if c.is_some() {
-                    return c;
-                }
-            }
-            j = (*j).next;
-            m = if m.is_null() { m } else { (*m).next };
-        }
-        None
-    }
-    let m = walk(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut 85)?;
+    let (_, m) = desc_at(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut 85)?;
     if m.is_null() || (*m).matanim.is_null() || (*(*m).matanim).texanim.is_null() {
         return None;
     }
@@ -1131,66 +1100,6 @@ fn wrap(s: &str) -> String {
     format!("{}\n{}", &s[..at], &s[at + 1..])
 }
 
-// ---- made-up mods, to see the page without the network (MELEE_NUCLEUS_PAGE_FAKE=1)
-
-mod fake {
-    use super::*;
-    use std::sync::Mutex;
-
-    pub static HOST: Host = Host { open: ask, close: || {}, ask, feed, want, pic };
-
-    /// The query and the picture asked for, each with the frames until its answer.
-    static ASKED: Mutex<(Option<(PageQuery, u32)>, Option<(u32, u32)>)> = Mutex::new((None, None));
-
-    const NAMES: [&str; 8] = [
-        "Neon Fox", "Crystal Marth (four colours & glow)", "Sunset Battlefield", "Quiet Final Destination", "Bigger, Brighter Hit Sparks for Everyone", "Clean Character Select",
-        "Night Mode Menus", "Slow Waltz",
-    ];
-    /// Pictures 1 to 4: red, green, blue, yellow.
-    const COLOURS: [[u8; 4]; 4] = [[0xe0, 0x40, 0x30, 0xff], [0x30, 0xb0, 0x50, 0xff], [0x30, 0x60, 0xe0, 0xff], [0xf0, 0xd0, 0x30, 0xff]];
-    const KINDS: [(&str, Tab); 8] = [
-        ("Fox skin", Tab::Fighters), ("Marth skin", Tab::Fighters), ("Stage", Tab::Stages), ("Stage", Tab::Stages), ("Effect", Tab::Effects), ("Menu", Tab::Menus),
-        ("Menu", Tab::Menus), ("Music", Tab::Music),
-    ];
-
-    /// 40 rows; every fifth has no picture, the others take turns with the four: more than the page
-    /// has buffers, so going down the list uses each buffer again with another colour.
-    pub fn rows(tab: Tab) -> Vec<Row> {
-        (0..40usize)
-            .filter(|i| tab == Tab::All || KINDS[i % 8].1 == tab)
-            .map(|i| Row {
-                id: i as i64 + 1,
-                title: format!("{} {}", NAMES[i % 8], i + 1),
-                author: ["Example Author", "Somebody With A Rather Long Name"][i / 8 % 2].into(),
-                kind: KINDS[i % 8].0.into(),
-                downloads: (i as u32 * 7919) % 5000,
-                pic: i as u32 % 5,
-            })
-            .collect()
-    }
-
-    fn ask(q: &PageQuery) {
-        ASKED.lock().unwrap().0 = Some((q.clone(), 12));
-    }
-    fn want(key: u32) {
-        ASKED.lock().unwrap().1 = Some((key, 8));
-    }
-    fn due<T>(slot: &mut Option<(T, u32)>) -> Option<T> {
-        let s = slot.as_mut()?;
-        s.1 -= 1;
-        if s.1 == 0 { slot.take().map(|s| s.0) } else { None }
-    }
-    fn feed() -> Option<Feed> {
-        let q = due(&mut ASKED.lock().unwrap().0)?;
-        Some(Feed { rows: Arc::new(rows(q.tab)), query: Some(q), net: Net::Ready })
-    }
-    fn pic() -> Option<(u32, Arc<Vec<u8>>)> {
-        let key = due(&mut ASKED.lock().unwrap().1).filter(|&k| k != 0)?;
-        let c = COLOURS[key as usize - 1];
-        Some((key, Arc::new(c.repeat(PIC_W * PIC_H))))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1228,7 +1137,7 @@ mod tests {
 
     #[test]
     fn a_short_wait_is_blank() {
-        let mut p = Page::new(PageQuery::new());
+        let mut p = Page::new(PageQuery::default());
         assert_eq!((waiting_line(&p, 0), waiting_line(&p, 19)), (String::new(), String::new()));
         assert_eq!(waiting_line(&p, 20), "Loading mods...");
         p.take(Feed { query: Some(p.query.clone()), net: Net::Ready, ..Feed::default() });
@@ -1297,15 +1206,5 @@ mod tests {
         assert_eq!((t[0], t[2] as usize, t.len()), (0x80, 12, 3 + 12 * 20));
         assert_eq!((floats(&t, 3), floats(&t, 3 + 9 * 20)), (TABLE[0], TABLE[2]));
         assert_eq!(hilite_list(0.0, 1.0).len(), 3 + 4 * 16);
-    }
-
-    #[test]
-    fn made_up_mods() {
-        assert_eq!(fake::rows(Tab::All).len(), 40);
-        let fighters = fake::rows(Tab::Fighters);
-        assert!(!fighters.is_empty() && fighters.iter().all(|r| r.kind.contains("skin")));
-        for key in 0..5 {
-            assert!(fake::rows(Tab::All).iter().any(|r| r.pic == key));
-        }
     }
 }

@@ -9,10 +9,10 @@ use super::mnevent::ext::{
 };
 use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainConRl_Top, MenMainCursorRl_Top};
 use super::mnnucleus::{
-    gobj_free, gobj_new, joint_no, proc_new, put, reopen, show, swap_proc, text, texts_free, Bar, COUNT_X, CREAM, GOLD, MENU_KIND_OPTIONS, TABS, TABS_FONT, TABS_X, TABS_Y, BLACK, WHITE,
+    drop_left, gobj_free, gobj_new, joint_no, proc_new, put, reopen, show, swap_proc, text, texts_free, Bar, Left, COUNT_X, CREAM, GOLD, MENU_KIND_OPTIONS, TABS_FONT, TABS_X, TABS_Y, BLACK, WHITE,
 };
-use super::nucleus_page::{fit, PageQuery, Sort, CAN_INSTALL, FIGHTERS};
-use core::ptr::{addr_of_mut, null_mut};
+use super::nucleus_page::{fit, PageQuery, Sort, CAN_INSTALL, FIGHTERS, TABS};
+use core::ptr::{addr_of, addr_of_mut, null_mut};
 use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_types::*;
@@ -116,8 +116,7 @@ struct View {
     head: *mut HSD_Text,
     tab: *mut HSD_Text,
     bar: Bar,
-    /// The page is left: how many of its texts outlived it, and the frames spent waiting for its objects to go.
-    left: Option<(usize, u32)>,
+    left: Option<Left>,
 }
 
 static mut VIEW: Option<View> = None;
@@ -140,22 +139,12 @@ pub unsafe fn open(q: &PageQuery) {
 
 unsafe fn leave() {
     let Some(v) = VIEW.as_mut().filter(|v| v.left.is_none()) else { return };
-    v.left = Some((texts_free(&v.texts()), 0));
+    v.left = Some(Left { texts: texts_free(&v.texts()), frames: 0 });
 }
 
 /// Once a frame from the menu scene, as the list's.
 pub unsafe fn tick() {
-    let Some(left) = VIEW.as_mut().and_then(|v| v.left.as_mut()) else { return };
-    left.1 += 1;
-    let live = GOBJS.iter().filter(|g| !g.is_null()).count();
-    if live == 0 || left.1 > 60 {
-        let texts = left.0;
-        eprintln!("nucleus options: closed, gobjs {live}, texts {texts}");
-        let view = VIEW.take();
-        if live != 0 || texts != 0 {
-            core::mem::forget(view); // a text may still read the line buffer
-        }
-    }
+    drop_left("options", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), false);
 }
 
 pub unsafe fn finish_now() {
@@ -166,10 +155,7 @@ pub unsafe fn finish_now() {
     for g in GOBJS {
         gobj_free(g);
     }
-    if let Some(l) = VIEW.as_mut().and_then(|v| v.left.as_mut()) {
-        l.1 = 60;
-    }
-    tick();
+    drop_left("options", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), true);
     GOBJS = [null_mut(); 2];
 }
 
@@ -361,16 +347,12 @@ unsafe extern "C" fn model_leave(g: *mut HSD_GObj) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::nucleus_page::{PageQuery, Sort, Tab, FIGHTERS};
+    use super::super::nucleus_page::Tab;
     use super::*;
-
-    fn all_tabs() -> [Tab; 6] {
-        [Tab::All, Tab::Fighters, Tab::Stages, Tab::Effects, Tab::Menus, Tab::Music]
-    }
 
     #[test]
     fn sort_cycles() {
-        let mut q = PageQuery::new();
+        let mut q = PageQuery::default();
         let mut seen = vec![];
         for _ in 0..5 {
             assert!(change(&mut q, SORT, 1));
@@ -386,7 +368,7 @@ mod tests {
     fn fighter_cycles() {
         let mut names = FIGHTERS.to_vec();
         names.sort();
-        let mut q = PageQuery::new();
+        let mut q = PageQuery::default();
         for n in &names {
             assert!(change(&mut q, FIGHTER, 1));
             assert_eq!(FIGHTERS[q.fighter.unwrap() as usize], *n);
@@ -399,7 +381,7 @@ mod tests {
 
     #[test]
     fn show_toggles() {
-        let mut q = PageQuery::new();
+        let mut q = PageQuery::default();
         for dir in [1, 1, -1, -1] {
             let was = q.can_install;
             assert!(change(&mut q, SHOW, dir));
@@ -417,12 +399,12 @@ mod tests {
         assert!(!change(&mut q, CLEAR, 1) && !change(&mut q, CLEAR, -1));
         assert_eq!(q, was);
         q.clear();
-        assert_eq!(q, PageQuery { tab: Tab::Effects, ..PageQuery::new() });
+        assert_eq!(q, PageQuery { tab: Tab::Effects, ..PageQuery::default() });
     }
 
     #[test]
     fn values() {
-        let mut q = PageQuery::new();
+        let mut q = PageQuery::default();
         for want in ["Recently updated", "Newest", "Most downloaded", "Most liked", "Title"] {
             assert_eq!(value(&q, SORT), want);
             change(&mut q, SORT, 1);
@@ -436,8 +418,8 @@ mod tests {
     /// Fighter means nothing to stages, menus and music: it keeps its value, cannot change and is stepped over.
     #[test]
     fn fighter_is_skipped_where_it_means_nothing() {
-        for tab in all_tabs() {
-            let mut q = PageQuery { tab, fighter: Some(1), ..PageQuery::new() };
+        for (tab, _) in TABS {
+            let mut q = PageQuery { tab, fighter: Some(1), ..PageQuery::default() };
             let on = matches!(tab, Tab::All | Tab::Fighters | Tab::Effects);
             assert_eq!(change(&mut q, FIGHTER, 1), on);
             assert_eq!(q.fighter == Some(1), !on);

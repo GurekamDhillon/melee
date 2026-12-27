@@ -140,7 +140,7 @@ impl Mailbox {
             return;
         }
         // the page takes an answer only to its own words, unused fighter filter and all
-        let f = Feed { query: Some(self.query.clone()), ..feed_of(v) };
+        let f = Feed { query: Some(self.query.clone()), rows: v.all.clone(), net: net_of(v) };
         if self.given.as_ref().is_some_and(|(rows, net)| Arc::ptr_eq(rows, &f.rows) && *net == f.net) {
             return;
         }
@@ -219,41 +219,14 @@ fn to_engine(q: &PageQuery) -> catalog::Query {
     }
 }
 
-/// None for a question the page cannot ask.
-fn from_engine(q: &catalog::Query) -> Option<PageQuery> {
-    Some(PageQuery {
-        text: q.text.clone(),
-        tab: match q.tab {
-            None => Tab::All,
-            Some(catalog::TAB_COSTUMES) => Tab::Fighters,
-            Some(catalog::TAB_STAGES) => Tab::Stages,
-            Some(catalog::TAB_EFFECTS) => Tab::Effects,
-            Some(catalog::TAB_MENUS) => Tab::Menus,
-            Some(catalog::TAB_AUDIO) => Tab::Music,
-            Some(_) => return None,
-        },
-        fighter: q.fighter.map(|f| f as u8),
-        sort: match q.sort {
-            catalog::SORT_UPDATED => Sort::Updated,
-            catalog::SORT_NEWEST => Sort::Newest,
-            catalog::SORT_DOWNLOADS => Sort::Downloads,
-            catalog::SORT_LIKES => Sort::Likes,
-            catalog::SORT_TITLE => Sort::Title,
-            _ => return None,
-        },
-        can_install: q.installable_only,
-    })
-}
-
-fn feed_of(v: &View) -> Feed {
-    let net = if v.sync_failed {
+fn net_of(v: &View) -> Net {
+    if v.sync_failed {
         Net::Unreachable
     } else if !v.loaded || (v.all.is_empty() && v.syncing) {
         Net::Loading
     } else {
         Net::Ready
-    };
-    Feed { query: from_engine(&v.query), rows: v.all.clone(), net }
+    }
 }
 
 #[cfg(test)]
@@ -261,7 +234,6 @@ mod tests {
     use super::*;
     use crate::nucleus::test_mod;
 
-    const TABS: [Tab; 6] = [Tab::All, Tab::Fighters, Tab::Stages, Tab::Effects, Tab::Menus, Tab::Music];
     const SORTS: [Sort; 5] = [Sort::Updated, Sort::Newest, Sort::Downloads, Sort::Likes, Sort::Title];
     const FOX: &str = r#"{"id":1,"filename":"PlFxNr.dat","file_type":"character_dat","character":"Fox"}"#;
 
@@ -269,7 +241,7 @@ mod tests {
         Engine::for_test(&[test_mod(1, "costume", "Red Fox", FOX), test_mod(2, "costume", "Blue Fox", FOX), test_mod(3, "effects", "Sparks", "")])
     }
     fn text(t: &str) -> PageQuery {
-        PageQuery { text: t.into(), ..PageQuery::new() }
+        PageQuery { text: t.into(), ..PageQuery::default() }
     }
     /// One game tick: the browser's order, with the view thread run in between. The panel's results if it got any.
     fn turn(e: &mut Engine, b: &mut Mailbox, s: &mut Turns, covered: bool) -> Option<usize> {
@@ -284,18 +256,15 @@ mod tests {
     }
 
     #[test]
-    fn queries_round_trip() {
-        for tab in TABS {
-            for sort in SORTS {
-                for bits in 0..8 {
-                    let q = PageQuery { tab, sort, fighter: (bits & 1 != 0).then_some(26), text: if bits & 2 != 0 { "red fox".into() } else { String::new() }, can_install: bits & 4 != 0 };
-                    let used = PageQuery { fighter: q.used_fighter(), ..q.clone() };
-                    assert_eq!(from_engine(&to_engine(&q)), Some(used));
-                }
-            }
+    fn queries_reach_the_engine() {
+        let tabs = nucleus_page::TABS.map(|t| to_engine(&PageQuery { tab: t.0, ..Default::default() }).tab);
+        assert_eq!(tabs, [None, Some(catalog::TAB_COSTUMES), Some(catalog::TAB_STAGES), Some(catalog::TAB_EFFECTS), Some(catalog::TAB_MENUS), Some(catalog::TAB_AUDIO)]);
+        let sorts = SORTS.map(|sort| to_engine(&PageQuery { sort, ..Default::default() }).sort);
+        assert_eq!(sorts, [catalog::SORT_UPDATED, catalog::SORT_NEWEST, catalog::SORT_DOWNLOADS, catalog::SORT_LIKES, catalog::SORT_TITLE]);
+        for (tab, fighter) in [(Tab::All, Some(26)), (Tab::Stages, None)] {
+            let q = to_engine(&PageQuery { tab, fighter: Some(26), text: "red fox".into(), can_install: true, ..Default::default() });
+            assert_eq!((q.fighter, q.text.as_str(), q.installable_only), (fighter, "red fox", true));
         }
-        assert_eq!(from_engine(&catalog::Query { tab: Some(catalog::TAB_OTHER), ..Default::default() }), None);
-        assert_eq!(from_engine(&catalog::Query { sort: 9, ..Default::default() }), None);
     }
 
     #[test]
@@ -309,7 +278,7 @@ mod tests {
         let mut net = |failed, loaded, rows: usize, syncing| {
             (v.sync_failed, v.loaded, v.syncing) = (failed, loaded, syncing);
             v.all = std::sync::Arc::new(vec![Row::default(); rows]);
-            feed_of(&v).net
+            net_of(&v)
         };
         assert!(net(true, false, 0, true) == Net::Unreachable && net(true, true, 3, true) == Net::Unreachable);
         assert!(net(false, false, 0, false) == Net::Loading && net(false, false, 3, false) == Net::Loading);
@@ -321,7 +290,7 @@ mod tests {
     #[test]
     fn the_query_is_echoed_as_asked() {
         let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
-        let q = PageQuery { tab: Tab::Stages, fighter: Some(1), ..PageQuery::new() };
+        let q = PageQuery { tab: Tab::Stages, fighter: Some(1), ..PageQuery::default() };
         b.open(&q);
         turn(&mut e, &mut b, &mut s, false);
         assert_eq!(b.feed().unwrap().query, Some(q));
@@ -335,7 +304,7 @@ mod tests {
     fn opening_again_on_the_same_question_answers() {
         let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
         for _ in 0..2 {
-            b.open(&PageQuery::new());
+            b.open(&PageQuery::default());
             turn(&mut e, &mut b, &mut s, false);
             assert_eq!(b.feed().unwrap().rows.len(), 3);
             b.close();
@@ -349,10 +318,10 @@ mod tests {
         let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
         b.no_engine();
         assert!(b.feed().is_none(), "not open");
-        b.open(&PageQuery::new());
+        b.open(&PageQuery::default());
         b.no_engine();
         let f = b.feed().unwrap();
-        assert!(f.net == Net::Unreachable && f.query == Some(PageQuery::new()));
+        assert!(f.net == Net::Unreachable && f.query == Some(PageQuery::default()));
         b.no_engine();
         assert!(b.feed().is_none(), "told once");
         turn(&mut e, &mut b, &mut s, false);
@@ -366,7 +335,7 @@ mod tests {
         s.ask_panel(catalog::Query { text: "red".into(), ..Default::default() });
         assert_eq!(turn(&mut e, &mut b, &mut s, false), Some(1));
         // the page opens on everything: the panel keeps its list
-        b.open(&PageQuery::new());
+        b.open(&PageQuery::default());
         assert_eq!(turn(&mut e, &mut b, &mut s, false), None);
         assert_eq!(b.feed().unwrap().rows.len(), 3);
         // the panel opens over the page, and gets its own question back without asking
@@ -386,7 +355,7 @@ mod tests {
     #[test]
     fn a_late_answer_waits_for_its_question() {
         let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
-        b.open(&PageQuery::new());
+        b.open(&PageQuery::default());
         turn(&mut e, &mut b, &mut s, false);
         let old = {
             e.resend();
@@ -404,7 +373,7 @@ mod tests {
     #[test]
     fn a_picture_is_wanted_until_it_arrives() {
         let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
-        b.open(&PageQuery::new());
+        b.open(&PageQuery::default());
         turn(&mut e, &mut b, &mut s, false);
         let key = b.feed().unwrap().rows[0].pic;
         b.want(key);

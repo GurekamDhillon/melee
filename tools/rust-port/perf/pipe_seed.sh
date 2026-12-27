@@ -33,14 +33,17 @@ while [ $i -lt ${#stages[@]} ]; do
     --match "$1/cpu9,$2/cpu9,$st" --max-frames "${FRAMES:-1500}" >"$out/$i-$1-$2.log" 2>&1
 done
 if [ -n "${CARD_MASTER:-}" ]; then
-  # the Nucleus menu page, its Sort and filter page and its keyboard, with the made-up mods (no site, no network)
+  # the Nucleus menu page, its Sort and filter page and its keyboard, against the made-up site (fixture.py)
   o="$out/nucleus"; rm -rf "$o"; mkdir -p "$o/nuc" "$o/card/USA/Card A"; cp "$CARD_MASTER/"* "$o/card/USA/Card A/"
   echo "-- nucleus page"
+  port=$(python -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); print(s.getsockname()[1])" | tr -d '\r')
+  python "$here/nucleus/fixture.py" --port "$port" >"$o/site.log" 2>&1 & site=$!
   env MELEE_WINDOW_HIDDEN=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_TITLE="pipe_seed: nucleus page" \
-    MELEE_NUCLEUS_PAGE=1 MELEE_NUCLEUS_PAGE_FAKE=1 MELEE_NUCLEUS_API=http://127.0.0.1:9 MELEE_NUCLEUS_DIR="$o/nuc" \
+    MELEE_NUCLEUS_PAGE=1 MELEE_NUCLEUS_API="http://127.0.0.1:$port" MELEE_NUCLEUS_DIR="$o/nuc" \
     MELEE_CARD_PATH="$o/card" MELEE_PAD_SCRIPT="$here/nucleus/find_pad.txt" MELEE_PAD_CHANNELS=01 \
     timeout "${RUN_TIMEOUT:-300}" "$EXE" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio --widescreen --windowed --window 1280x720 \
     --max-frames 1900 >"$o/run.log" 2>&1
+  kill "$site"
   n=$(grep -acE "^nucleus (options|search): closed" "$o/run.log")
   [ "$n" -ge 2 ] || echo "pipe_seed: the Nucleus page's walk did not reach both of its pages (see $o/run.log)"
 fi

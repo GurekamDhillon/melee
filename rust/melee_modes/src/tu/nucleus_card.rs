@@ -220,8 +220,8 @@ pub fn card_joint_shape(colors: [u16; 2], shape: Shape) -> Option<*mut melee_typ
     (!root.is_null()).then_some(root)
 }
 
-/// The texture of a loaded card (null when `j` has none).
-unsafe fn card_tobj(j: *mut melee_types::HSD_JObj) -> *mut melee_types::HSD_TObj {
+/// A loaded joint's first texture (null when `j` has none).
+pub unsafe fn first_tobj(j: *mut melee_types::HSD_JObj) -> *mut melee_types::HSD_TObj {
     if j.is_null() || (*j).u.dobj.is_null() || (*(*j).u.dobj).mobj.is_null() {
         return core::ptr::null_mut();
     }
@@ -230,13 +230,13 @@ unsafe fn card_tobj(j: *mut melee_types::HSD_JObj) -> *mut melee_types::HSD_TObj
 
 /// The image a loaded card shows.
 pub unsafe fn card_image(j: *mut melee_types::HSD_JObj) -> *mut melee_types::HSD_ImageDesc {
-    let t = card_tobj(j);
+    let t = first_tobj(j);
     if t.is_null() { core::ptr::null_mut() } else { (*t).imagedesc }
 }
 
 /// Show `img` on a loaded card; `img` must outlive the card or be replaced first.
 pub unsafe fn set_card_image(j: *mut melee_types::HSD_JObj, img: *mut melee_types::HSD_ImageDesc) {
-    let t = card_tobj(j);
+    let t = first_tobj(j);
     if !t.is_null() && !img.is_null() {
         (*t).imagedesc = img;
     }

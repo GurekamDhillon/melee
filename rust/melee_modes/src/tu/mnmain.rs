@@ -1923,7 +1923,7 @@ pub unsafe extern "C" fn mn_80229A04_dontinline(
     melee_core::ct!("mn_80229A04_dontinline");
     return mn_80229A04(kind, selection) as u8_0;
 }
-use super::menu_rows::{NUCLEUS_SEL, nucleus_enabled, rows};
+use super::menu_rows::{NUCLEUS_SEL, nucleus_enabled};
 use super::mnnucleus::panel_kind;
 pub unsafe extern "C" fn mn_80229A7C(
     mut data: *mut MainMenuData,
@@ -3066,7 +3066,7 @@ fn menu_cstick() -> Option<(f32, f32)> {
 }
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    if nucleus_row(kind) { rows(true) } else { mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int & 0xff }
+    if nucleus_row(kind) { NUCLEUS_SEL + 1 } else { mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int & 0xff }
 }
 /// The anim-loop / description index for a selection: NUCLEUS borrows Vs. Mode's (its panel is hidden).
 #[inline]

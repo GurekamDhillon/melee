@@ -35,8 +35,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 
 /// Pictures: fitted inside a fixed canvas (aspect kept, centred, transparent around): what the browser's slots hold.
-pub const PIC_W: u32 = 96;
-pub const PIC_H: u32 = 72;
+pub const PIC_W: u32 = melee_modes::tu::nucleus_page::PIC_W as u32;
+pub const PIC_H: u32 = melee_modes::tu::nucleus_page::PIC_H as u32;
 use melee_core::inlimits::{HTTP_NUCLEUS_API, HTTP_NUCLEUS_FILE, HTTP_NUCLEUS_PIC};
 const PICS: usize = 200;
 const WANT_TICKS: u64 = 180;
@@ -129,10 +129,6 @@ impl Inner {
     fn saved_state(&mut self, s: &SyncState) {
         self.sync = s.clone();
         self.sync_failed = catalog::now() < s.next_ok && !s.stopped;
-    }
-    /// True when this changed it.
-    fn set_failed(&mut self, on: bool) -> bool {
-        std::mem::replace(&mut self.sync_failed, on) != on
     }
 }
 
@@ -503,7 +499,7 @@ impl catalog::SyncIo for Io<'_> {
     }
     /// Told at once: the retries can take minutes.
     fn reached(&self, ok: bool) {
-        if self.0.lock().set_failed(!ok) {
+        if std::mem::replace(&mut self.0.lock().sync_failed, !ok) == ok {
             self.0.bump();
         }
     }

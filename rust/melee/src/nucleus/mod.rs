@@ -485,7 +485,7 @@ fn sleep_unless(sh: &Shared, ms: u64) {
 // ---------------------------------------------------------------- the catalog thread
 
 fn site_get(sh: &Shared, url: &str) -> http::Resp {
-    let r = http::get(url, &HTTP_NUCLEUS_API, &mut |_, _| sh.quit.load(Relaxed));
+    let r = http::get(url, &HTTP_NUCLEUS_API, &mut |_, _| sh.stopped());
     if r.status == 0 {
         sh.log(format!("net: {}", if r.err.is_empty() { "no answer" } else { &r.err }));
     }

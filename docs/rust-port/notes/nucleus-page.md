@@ -69,10 +69,32 @@ and mods with a file the game keeps from its boot on (`.ssm`, `EfCoData`, `EfMnD
 - `tools/rust-port/stages/looks_proof.py`: real looks against the disc's file, frame by frame. Run it after a change to the
   check or to how stages load; it needs an exe with the `pad-bot` feature and a folder of looks.
 
+**What still waits for a launch, and why:** `.ssm` sounds (their banks have rooms of fixed size), `EfCoData`, `EfMnData` and
+`IfAll` (they stay in a heap that outlives the scenes, and other code keeps pointers into them), and every mod that has one.
+
+## The lists on the select screens (`MELEE_LOOKS=1`)
+
+A on a portrait of the character select opens the list, with the pages Skins, Effects and Stages on L and R. Y on the stage
+select opens the page of the stage under the cursor. `looks.rs` decides (pure, unit tested), `mnlooks.rs` draws,
+`mncharsel_looks.rs` and `mnstagesel_looks.rs` are the two screens' sides. The stage select loads the character select's file for
+the plate, at the first Y.
+
+- **Stages:** one setting for the machine. A tick is the mod's line in `enabled.txt`; the disc's look is in `.looks/stages.json`.
+- **Effects:** a look per part of a fighter, port and fighter, in `.looks/parts.json` (`"1 Fx 0": "nucleus-7-looks/Fx-0-70.dat"`).
+  The port is the door, which is the player's place in the match, whichever controller it has. `part_choice.rs` gives the choices to
+  `part_looks::set` between matches: every port's offline; online the first port's, in the port the player has there, and no
+  other; nobody's in replays, hosted runs and when spectating. A look is read by the worker, which compares its bones with the
+  disc's again. One that is not read yet is the disc's.
+- An effects file is one mod for every player, and only offline: its particles draw from the match's random numbers.
+- Off where both machines run the same select (`--np-css`).
+- `stage_check::STAGE_RULE` numbers the check. Raise it with every change of the rule: `.looks/stage-checks.json` then starts afresh.
+- The proof that a part's look changes nothing was made with made-up looks for every part (`MELEE_PART_TEST`), which are gone:
+  `rust/melee_engine/src/part_looks/made.rs` in 28f33496d.
+
 ## The check
 
 ```
-EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [rounds|frames|match|norand]
+EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [check...]
 ```
 
 `GW_ISO_VANILLA` must be set. It starts its own made-up site on 127.0.0.1 and stops it by PID. It prints
@@ -84,6 +106,9 @@ EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash
   interval p99 within 16.7 ms plus the plain menu's own jitter in the same run plus 0.5 ms (`SLACK_MS`);
 - a match after a visit loads and runs 600 frames;
 - no `HSD_Rand` in the page's files.
+
+The other checks are for the lists; the script's head says what each one does and which folders it needs. `looks_check.py` has the
+ones for looks in running games.
 
 Use a release build for `frames`, on a PC that is not busy. Screenshots cost about 190 ms each, so take none while timing.
 The frames check compares p99, so it does not catch one long frame.

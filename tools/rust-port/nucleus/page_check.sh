@@ -22,6 +22,9 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #   convert  three old skins become three slots, once; their folder stays as it is; `cosmetics unconvert` takes them out
 #   pair     two linked games (../netplay/play_pair.sh, css_pair.sh) whose skins differ: no refusal, no desync, and on the
 #            shared select only the disc's colours
+# Stage looks, the fighters' parts, songs and effects files in running games. These need LOOKS=<a mods folder with the looks
+# that looks_check.py names>, which does the work:
+#   stages rotation effects live looks-online
 # WINDOWED=1 plays rounds and match in a hidden window that draws, in real time (rounds: 10 minutes).
 # GW_ISO_VANILLA is never printed. Each check empties its own folder in OUT (default build/nucleus-page).
 set -u
@@ -35,7 +38,7 @@ card=${CARD:-$(dirname "$exe")/card}
 [ -d "$card/USA" ] || { echo "page_check: no memory card at CARD (a folder with USA/Card A)"; exit 2; }
 out=${OUT:-$repo/build/nucleus-page}
 mkdir -p "$out"; out=$(cd "$out" && pwd)
-checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand looks start convert pair)
+checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand looks start convert pair stages rotation effects live looks-online)
 rounds=${ROUNDS:-50}
 fast=--headless; [ "${WINDOWED:-0}" = 1 ] && fast=
 exe_banner page_check
@@ -188,6 +191,10 @@ for c in "${checks[@]}"; do
     # Mario has five colours: 21 times X from the first is the second
     a=$(grep -a "^looks: shared select left" "$d/select-host.log"); b=$(grep -a "^looks: shared select left" "$d/select-guest.log")
     [ "$a" = "$b" ] && [[ "$a" == *"colours [1, "* ]] && ok "both sides: ${a##*left, }" || bad "the host's $a, the guest's $b"
+    ;;
+  stages|rotation|effects|live|looks-online)
+    [ -d "${LOOKS:-}" ] || { bad "$c: no folder LOOKS"; continue; }
+    python "$here/looks_check.py" --exe "$exe" --looks "$LOOKS" --out "$out/$c" "$c" || fail=1
     ;;
   *) bad "unknown check $c" ;;
   esac

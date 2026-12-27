@@ -44,22 +44,23 @@ TESTS = ("test --no-run --message-format=json-render-diagnostics --profile fast 
 # name, memory at its peak in MB, command. In a command: $EXE; $OUT, the step's own directory; $PORT, the first of its
 # eight UDP ports; $T, tools/rust-port; $PY.
 GAME = [
-    # the first bubble of a peer's quick chat faulted (owner crash, Dec 12); also the only run through matchmaking, a
-    # best-of-3 set and its rematch select. The longest check, so it starts first
-    ("slippi-chat", 1500, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" chat'),
-    # a rollback run with render interpolation: no crash, no mismatch, a flat system heap (rv26)
-    ("interp-sync", 1100, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" sync'),
-    ("interp-pair", 2200, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" pair'),
-    ("interp-async", 1100, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" async'),
+    # the long ones and those that take much memory come first: beside small ones they would never find enough
     # scripted netplay plays the same game whatever the timing and the GX decode path (rv25)
     ("np-play", 3300, 'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" play'),
-    # the same over the Slippi wire in the real play loop: two runs equal, the script fed once per frame in order (rv30)
+    # a rollback run with render interpolation: no crash, no mismatch, a flat system heap (rv26)
+    ("interp-sync", 1100, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" sync'),
+    ("interp-async", 1100, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" async'),
+    # our online and offline recordings play back exactly
+    *((f"own-offline-{c}", 600, f'bash "$T/slippi/own_offline_slp_check.sh" "$OUT" {c}') for c in ("mario-fox", "ics-zelda")),
+    # scripted netplay again, over the Slippi wire in the real play loop: two runs equal, the script fed once per frame in order (rv30)
     ("slippi-d2", 3000, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" d2'),
     ("slippi-asym", 3000, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" asym'),
+    ("interp-pair", 2200, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" pair'),
+    # the first bubble of a peer's quick chat faulted (owner crash, Dec 12); also the only run through matchmaking, a
+    # best-of-3 set and its rematch select
+    ("slippi-chat", 1500, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" chat'),
     ("slippi-d0", 1500, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" d0'),
-    # our online and offline recordings play back exactly
     *((f"own-slp-{c}", 1300, f"{SLP} {c}") for c in ("bf", "fd", "fod", "ys", "dl", "ps")),
-    *((f"own-offline-{c}", 600, f'bash "$T/slippi/own_offline_slp_check.sh" "$OUT" {c}') for c in ("mario-fox", "ics-zelda")),
     # headless pairs: each delay, native and Slippi wire (rv32, rv36)
     *((f"np-{c}", 1200, f'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" hl-{c}')
       for c in ("netplay-d2", "netplay-d0", "slippi-d2", "slippi-d0", "slippi-d0v2", "slippi-d2v4")),

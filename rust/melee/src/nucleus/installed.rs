@@ -5,7 +5,7 @@ use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use crate::cosmetics::Archive;
-use crate::stage_check::{mod_is_looks_only, same_graph};
+use crate::stage_check::same_graph;
 use crate::live_mods::{self, Kind};
 use crate::stage_looks;
 use melee_data::modreg::{Mod, ModSet};
@@ -207,7 +207,6 @@ pub fn slippi_block(mods: &Path, boot: &[String], disc: live_mods::Disc) -> Opti
         let scripted = !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists();
         !scripted
             && match m.kind_str().as_str() {
-                "stage" => mod_is_looks_only(mods, &m.id_str(), disc),
                 "skin" => files.iter().all(|f| f == "mod.json" || f.starts_with("skins/")),
                 _ => files.iter().all(|f| match f.strip_prefix("IfAll.") {
                     Some(_) => std::fs::read(m.payload.join(f)).is_ok_and(|b| disc(f).is_some_and(|d| same_countdown(&d, &b))),
@@ -443,7 +442,6 @@ pub(crate) mod tests {
 
     #[test]
     fn only_looks_go_on_slippi() {
-        use crate::stage_check::tests::Stage;
         let t = Tmp::new("slippi");
         let block = |id: &str| slippi_block(&t.0, &ids(&[id]), &mut |_| None);
         let name = |id: &str| Some(format!("Turn off {id} to play on Slippi."));
@@ -457,12 +455,6 @@ pub(crate) mod tests {
         // a folder that is named like a sound
         t.put("deep/files/1/2/3/4/5/6/7/8/x.hps/PlFx.dat", "x");
         assert_eq!(block("deep"), name("deep"));
-        // a stage that passes, if there is a disc to compare it with
-        t.put("stage/mod.json", r#"{"kind":"stage"}"#);
-        std::fs::create_dir_all(t.0.join("stage/files")).unwrap();
-        std::fs::write(t.0.join("stage/files/GrZe.dat"), Stage::new().dat()).unwrap();
-        assert_eq!(block("stage"), name("stage"));
-        assert_eq!(slippi_block(&t.0, &ids(&["stage"]), &mut |_| Some(Stage::new().dat())), None);
         // game data, whoever put it there
         t.put("nucleus-3-fx/files/EfFxData.dat", "x");
         t.put("nucleus-3-fx/mod.json", r#"{"name":"Blue Lasers"}"#);

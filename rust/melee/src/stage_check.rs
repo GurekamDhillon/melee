@@ -9,7 +9,6 @@
 use crate::cosmetics::{class_like, classical_scale_free, Archive, Walk, JOBJ_CLASSICAL_SCALE, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
 use crate::live_mods;
 use crate::skin_share::{Cache, Entry};
-use melee_data::modreg;
 use melee_engine::dat_custom::{ptcl_places, Bounds};
 use melee_runtime::dat::DatBuilder;
 use melee_runtime::jobj::{make_matrix_local, JOBJ_HIDDEN, JOBJ_USE_QUATERNION};
@@ -47,8 +46,7 @@ const MAX_SETS: usize = 64;
 const JOBJ_INSTANCE: u32 = 1 << 12;
 /// `grGroundParam`: the shadow's strength (`lbshadow.c`) and the magnifier's nine colours (`ifmagnify.c`) are only drawn.
 const DRAWN_PARAMS: [u32; 10] = [4, 0xB8, 0xBC, 0xC0, 0xC4, 0xC8, 0xCC, 0xD0, 0xD4, 0xD8];
-/// The two pictures the stages' code asks for by name (`grizumi.c` 726, `grpstadium.c` 237). Fountain of Dreams stops the
-/// game without its own.
+/// The two pictures the stages' code asks for by name, to draw into them (`grizumi.c` 726, `grpstadium.c` 237).
 const ASKED: [&str; 2] = ["GrdIzumi_cd_wt_GrdIzumiDummy1_1_image_desc", "GrdPStadiumBG_OVDummy_mat6962_GrdPStadiumDummy_0_image_desc"];
 /// Fountain of Dreams' stars. Its code draws them if they are there (`grizumi.c` 624).
 const STAR: &str = "GrdIzumiStar_TopN_joint";
@@ -720,9 +718,11 @@ impl Joined {
         let names = [base].into_iter().chain(b.arc.roots.iter().map(|r| base + r.1)).enumerate().map(|(i, at)| (i.to_string(), at)).collect();
         let mut j = Joined { data, ptrs, starts: Vec::new(), names };
         for (name, x) in &a.arc.roots {
-            let (name, x, look) = (name.as_str(), *x, b.root(name));
-            let (mut at, look) = (Some(x), look.map(|y| (y, Some(base + y))));
-            if let Some((y, there)) = look {
+            let (name, x) = (name.as_str(), *x);
+            let look = b.root(name).map(|y| base + y);
+            // the star is left out if the look has none
+            let mut at = if name == STAR && files.row.is_some() { look } else { Some(x) };
+            if let Some(y) = b.root(name) {
                 match name {
                     "map_head" => j.head(files, x, y, base, own)?,
                     // an item that cannot be drawn as the look's stays the disc's
@@ -740,14 +740,11 @@ impl Joined {
                             j.take(x + k, base + y + k)?;
                         }
                     }
-                    "map_texg" if files.particle_pictures(x, y).is_ok() => at = there,
-                    "map_plit" => at = there,
-                    _ if ASKED.contains(&name) => at = there,
+                    "map_texg" if files.particle_pictures(x, y).is_ok() => at = look,
+                    "map_plit" => at = look,
+                    _ if ASKED.contains(&name) => at = look,
                     _ => (),
                 }
-            }
-            if name == STAR && files.row.is_some() {
-                at = look.and_then(|l| l.1);
             }
             if at != Some(x) {
                 j.starts.push(x);
@@ -777,7 +774,8 @@ impl Joined {
                 }
             }
             if own.is_some() {
-                self.joints(&Model::entry(a, p, 0)?, &Model::entry(b, q, 0)?, base)?;
+                let (m, n) = files.entries(p, q)?;
+                self.joints(&m, &n, base)?;
             }
         }
         for r in 0..a.word(x + 4)? {
@@ -839,20 +837,20 @@ fn joined(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Result<Vec<u8>, Why> {
     let (a, b) = (parse(disc)?, parse(file)?);
     let (a, b) = (File::new(&a)?, File::new(&b)?);
     let (x, y) = a.root("map_head").zip(b.root("map_head")).ok_or(UNKNOWN)?;
-    let (models, theirs) = a.ptr(x + 8)?.zip(b.ptr(y + 8)?).ok_or(UNKNOWN)?;
+    let mut files = Pair { a: &a, b: &b, row, seen: HashSet::new() };
+    let (models, theirs) = files.both(x + 8, y + 8)?;
     let mut own = vec![None; a.word(x + 0xC)? as usize];
     loop {
-        let dat = Joined::new(&mut Pair { a: &a, b: &b, row, seen: HashSet::new() }, &own)?.dat();
+        let dat = Joined::new(&mut files, &own)?.dat();
         let arc = parse(&dat)?;
         let whole = File::new(&arc)?;
         let mut both = Pair { a: &a, b: &whole, row, seen: HashSet::new() };
         let mut again = false;
         for k in 0..own.len() {
             let Err(why) = both.model(k as u32, x, x) else { continue };
-            let at = 0x34 * k as u32;
-            let (m, n) = (Model::entry(&a, models + at, 0)?, Model::entry(&b, theirs + at, 0)?);
             let tree = |m: &Model| m.joints.iter().map(|j| j.above).collect::<Vec<_>>();
-            need(own[k].is_none() && tree(&m) == tree(&n), own[k].unwrap_or(why))?;
+            let same_tree = files.entries(models + 0x34 * k as u32, theirs + 0x34 * k as u32).is_ok_and(|(m, n)| tree(&m) == tree(&n));
+            need(own[k].is_none() && same_tree, own[k].unwrap_or(why))?;
             (own[k], again) = (Some(why), true);
         }
         if !again {
@@ -895,27 +893,6 @@ pub fn verdict(mods: &Path, name: &str, file: &Path, disc: &mut dyn FnMut(&str) 
         cache.save(&path, STAGE_RULE);
     }
     Verdict { sha256, why: answer.unwrap_or(Err(UNKNOWN)).err() }
-}
-
-/// Every file of the mod is a stage file that changes only the look, and its mod.json brings nothing more.
-pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> bool {
-    let (dir, mut files) = (mods.join(id), Vec::new());
-    let (mut set, mut m) = (modreg::ModSet::default(), modreg::Mod { id: id.into(), ..Default::default() });
-    set.load_meta(&mut m, &dir);
-    // a mod.json can bring clips and scripts, costumes (kind "skin") and a scene to start, which this game does not read yet.
-    // A mod it requires is mounted before it: that can change the order of the others, and the players' identities hold it
-    let more = m.kind == b"skin" || !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || !m.autostart.is_empty() || !m.req.is_empty();
-    // where the reader says that something is wrong with the file
-    let wrong = !set.log.is_empty() || !m.anim_override_errors.is_empty() || !m.script_override_errors.is_empty() || !m.engine_miss.is_empty();
-    if more || wrong {
-        return false;
-    }
-    crate::nucleus::install::list_files(&dir, "", 0, &mut files);
-    // the game does not mount names that start with a dot
-    files.retain(|f| f != "mod.json" && !f.split('/').any(|name| name.starts_with('.')));
-    let stage = |f: &str| f.strip_prefix("files/").filter(|n| modreg::skin_file_retail(n.as_bytes()) >= 0).map(str::to_string);
-    let Some(names) = files.iter().map(|f| stage(f)).collect::<Option<Vec<_>>>() else { return false };
-    !names.is_empty() && names.iter().all(|n| verdict(mods, n, &dir.join("files").join(n), disc).why.is_none())
 }
 
 #[cfg(test)]
@@ -1566,65 +1543,6 @@ pub(crate) mod tests {
         assert!(!kept.exists());
     }
 
-    #[test]
-    fn a_mod_with_anything_else_is_no_look() {
-        let mods = Tmp::new("stage-mod");
-        let mut disc = |_: &str| Some(Stage::new().dat());
-        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "no mod");
-        mods.put("m/mod.json", "{}");
-        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "no stage file");
-        std::fs::create_dir_all(mods.0.join("m/files")).unwrap();
-        std::fs::write(mods.0.join("m/files/GrPs1.usd"), Stage::new().dat()).unwrap();
-        mods.put("m/.nucleus-bundle", "post:1");
-        mods.put("m/files/.gitkeep", "");
-        assert!(mod_is_looks_only(&mods.0, "m", &mut disc));
-        mods.put("m/files/GrOp.dat", "no stage");
-        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "one that fails");
-        std::fs::remove_file(mods.0.join("m/files/GrOp.dat")).unwrap();
-        mods.put("m/main.lua", "");
-        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "a script");
-        std::fs::remove_file(mods.0.join("m/main.lua")).unwrap();
-        // the game finds a file by its bare name, however deep it is
-        mods.put("m/files/1/2/3/4/5/6/7/8/PlFx.dat", "");
-        assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "a folder");
-    }
-
-    #[test]
-    fn a_mod_json_that_brings_more_is_no_look() {
-        use crate::nucleus::install::{install_loose, Env, LooseIn, Post};
-        let mods = Tmp::new("stage-mod-json");
-        let mut disc = |n: &str| (n == "GrOp.dat").then(|| Stage::new().dat());
-        let post = Post { id: 2, title: "Look", author: "", page: "", updated: "", installed_at: String::new() };
-        let file = LooseIn { file_id: 1, cat: crate::nucleus::catalog::FC_STAGE, filename: String::new(), stem: "GrOp.dat".into(), data: Stage::new().dat() };
-        install_loose(&mods.0, &post, &[file], &mut Env { reference: &mut disc, gate: &|_| Ok(()) }, &mut |_| ()).unwrap();
-        let mut look = || mod_is_looks_only(&mods.0, "nucleus-2-stage-grop", &mut disc);
-        assert!(look(), "as the installer writes it");
-        // it did until the looks took turns
-        mods.put("nucleus-2-stage-grop/mod.json", r#"{"kind": "stage", "conflicts": ["nucleus-1-stage-grop"]}"#);
-        assert!(look(), "with a conflict");
-        let passed: Vec<_> = [
-            r#"{"kind": "skin"}"#,
-            r#"{"anim_overrides": [{"fighter": "fox", "clip": "a", "file": "a.dat"}]}"#,
-            r#"{"script_overrides": [{"fighter": "fox", "clip": {"row": 1}, "file": "a.dat"}]}"#,
-            r#"{"autostart": "maze=7,12"}"#,
-            r#"{"requires": ["other"]}"#,
-            // the reader finds something wrong with these
-            r#"{"anim_overrides": [{}]}"#,
-            r#"{"script_overrides": [{}]}"#,
-            r#"{"engine": {"none": 1}}"#,
-            r#"{"kind": "none"}"#,
-            r#"{"id": "none"}"#,
-            r#"{"name": "none""#,
-        ]
-        .into_iter()
-        .filter(|json| {
-            mods.put("nucleus-2-stage-grop/mod.json", json);
-            look()
-        })
-        .collect();
-        assert!(passed.is_empty(), "{passed:#?}");
-    }
-
     /// Those of the 48 skins of `real_stages` that are refused: the post and its file.
     const REFUSED: [&str; 3] = ["17095_15111", "17111_15404", "17205_15616"];
 
@@ -1650,7 +1568,7 @@ pub(crate) mod tests {
         for skin in std::fs::read_dir(std::env::var("MELEE_SKIN_CORPUS").unwrap()).unwrap().flatten().map(|e| e.path()) {
             let name = skin.file_name().unwrap().to_string_lossy();
             let v = verdict(&mods.0, &format!("{}.dat", name.split('_').next().unwrap()), &skin, &mut |n| disc.read(n).ok());
-            println!("{name} {}", v.why.unwrap_or("looks only"));
+            println!("{name} {}", v.why.unwrap_or("ok"));
             // "GrPs_12953_7417.bin": the stage, the post and its file on Nucleus
             skins.push((name.split_once('_').unwrap().1.trim_end_matches(".bin").to_string(), v.why.is_none()));
         }

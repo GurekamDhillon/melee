@@ -1391,13 +1391,13 @@ fn mods_content_for(m: &crate::mods::Mods, order: &[usize], mode: melee_data::ne
     Ok(out)
 }
 
-/// Rule-4-shareable pure skin mods (no gameplay overrides, no geno.json, no non-`skins/` disc files) and stage files
-/// that pass the looks-only check are cosmetic only and excluded from GD-netplay and spectate identity matching. So is
-/// a pure mod of local skins, whatever its skeleton: two players with different old skins must still match, and neither
-/// may learn of the other's.
+/// Rule-4-shareable pure skin mods (no gameplay overrides, no geno.json, no non-`skins/` disc files) are cosmetic only
+/// and excluded from GD-netplay and spectate identity matching. So is a pure mod of local skins, whatever its skeleton:
+/// two players with different old skins must still match, and neither may learn of the other's. A mounted stage is never:
+/// the match loads its own file, with all that is in it.
 fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
     let md = &m.set.mods[idx];
-    if !matches!(md.kind_str().as_str(), "skin" | "stage") || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
+    if md.kind_str() != "skin" || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
         return false;
     }
     let root = if md.payload_is_mod_dir {
@@ -1407,9 +1407,6 @@ fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool
     };
     if root.join("geno.json").exists() {
         return false;
-    }
-    if md.kind_str() == "stage" {
-        return crate::stage_check::mod_is_looks_only(&m.dir, &md.id_str(), &mut crate::stage_looks::disc_of(iso));
     }
     if !m.files_in_skins_only(idx) {
         return false;
@@ -3731,25 +3728,21 @@ mod skin_identity_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// The order of the mods says which of two files the game reads.
+    /// The match would load its file as it is, moved ground too.
     #[test]
-    fn a_look_over_another_mods_stage_counts() {
-        use crate::{skin_share::{Cache, Entry}, stage_check::STAGE_RULE};
-        let t = crate::nucleus::installed::tests::Tmp::new("look-over");
-        for (id, text) in [("big", "other ground"), ("look-1", "a look"), ("look-2", "a look")] {
-            t.put(&format!("{id}/mod.json"), r#"{"kind":"stage"}"#);
-            t.put(&format!("{id}/files/GrNBa.dat"), text);
+    fn a_mounted_stage_is_never_only_a_look() {
+        let t = crate::nucleus::installed::tests::Tmp::new("mounted-stage");
+        for block in ["vertices", "pixels"] {
+            let mut stage = crate::stage_check::tests::Stage::new();
+            stage.put(block, 8, 5);
+            t.put("other/mod.json", r#"{"kind":"stage"}"#);
+            t.put("other/files/GrZe.dat", "");
+            std::fs::write(t.0.join("other/files/GrZe.dat"), stage.dat()).unwrap();
+            let args = ["--mods", t.0.to_str().unwrap(), "--enable", "other", "--iso", "none"].map(String::from);
+            assert_ne!(mods_identity_mode(&args, melee_data::netid::Mode::Force).unwrap().0, 0, "{block}: a room asks both players for it");
+            let mut disc = |_: &str| Some(crate::stage_check::tests::Stage::new().dat());
+            let select = crate::nucleus::installed::slippi_block(&t.0, &["other".into()], &mut disc);
+            assert_eq!(select.as_deref(), Some("Turn off other to play on Slippi."), "{block}");
         }
-        // the look has passed the check, without a disc
-        let hex = |text: &str| melee_engine::skins_host::hex32(&melee_data::sysfiles::sha256(text.as_bytes()));
-        let mut cache = Cache::default();
-        cache.entries.insert(hex("a look"), Entry { ok: true, note: String::new(), slot: "GrNBa".into(), partner: hex("") });
-        cache.save(&t.0.join(".looks/stage-checks.json"), STAGE_RULE);
-        let identity = |on: &str| {
-            let args = ["--mods", t.0.to_str().unwrap(), "--enable", on, "--iso", "none"].map(String::from);
-            mods_identity_mode(&args, melee_data::netid::Mode::Force).unwrap().0
-        };
-        assert_eq!(identity("look-1,look-2"), 0, "two looks");
-        assert_ne!(identity("big,look-1"), identity("big"));
     }
 }

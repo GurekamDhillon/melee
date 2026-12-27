@@ -5,9 +5,49 @@
 //! reach the game, on plain offline runs.
 
 use melee_data::settings::Settings;
+use std::sync::{mpsc, Condvar, Mutex, OnceLock};
 
+/// The file, with every change handed to [`later`] in it.
 pub fn open() -> Settings {
+    flush();
     Settings::open_default()
+}
+
+type Change = Box<dyn FnOnce(&mut Settings) + Send>;
+/// The changes that are not in the file yet.
+static LEFT: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// Change the file off the game thread, where a write can take milliseconds: one worker, in the order given. `change` never
+/// calls [`open`], which waits for it.
+pub fn later(change: impl FnOnce(&mut Settings) + Send + 'static) {
+    static WORKER: OnceLock<mpsc::Sender<Change>> = OnceLock::new();
+    let apply = |change: Change| {
+        change(&mut Settings::open_default());
+        *LEFT.0.lock().unwrap() -= 1;
+        LEFT.1.notify_all();
+    };
+    let _s = melee_engine::arena::SysScope::enter();
+    let worker = WORKER.get_or_init(|| {
+        let (tx, rx) = mpsc::channel();
+        let _ = std::thread::Builder::new().name("settings".into()).spawn(move || rx.into_iter().for_each(apply));
+        tx
+    });
+    *LEFT.0.lock().unwrap() += 1;
+    if let Err(no_worker) = worker.send(Box::new(change)) {
+        apply(no_worker.0);
+    }
+}
+
+/// [`later`], for one value.
+pub fn save(key: &str, value: &str) {
+    let _s = melee_engine::arena::SysScope::enter();
+    let (key, value) = (key.to_string(), value.to_string());
+    later(move |s| s.set_str(&key, &value));
+}
+
+/// Wait for [`later`]: before the process ends or starts another one.
+pub fn flush() {
+    drop(LEFT.1.wait_while(LEFT.0.lock().unwrap(), |n| *n > 0));
 }
 
 /// A 0/1-style preference: `MELEE_<KEY>` / `key=` in settings.cfg, else `dflt`.
@@ -38,6 +78,24 @@ mod tests {
         // what our own start files say counts where nothing is saved
         assert_eq!(s.get_int("music", 100), 80);
         assert_eq!(s.str_or("fullscreen", "off"), "borderless");
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn saves_keep_their_order_and_the_next_reader_waits() {
+        let p = std::env::temp_dir().join(format!("cfg_later_{}.cfg", std::process::id()));
+        for n in 0..20 {
+            let p = p.clone();
+            super::later(move |s| {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                s.set_path(p);
+                s.set_int("music", n);
+                s.set_int(&format!("n{n}"), n);
+            });
+        }
+        let _ = super::open();
+        let mut s = Settings::new(&p);
+        assert_eq!((s.get_int("music", -1), s.get_int("n0", -1), s.len()), (19, 0, 21));
         let _ = std::fs::remove_file(&p);
     }
 }

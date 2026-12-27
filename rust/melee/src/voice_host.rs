@@ -42,7 +42,7 @@ pub fn init() {
                 melee_voice::mix(out, rate, master);
             }
         });
-        melee_voice::configure(load());
+        melee_voice::configure(load(&mut crate::cfg::open()));
     });
 }
 
@@ -51,9 +51,7 @@ fn int(s: &mut melee_data::settings::Settings, k: &str, d: i32) -> i32 {
 }
 
 /// The voice settings from settings.cfg (an environment `MELEE_VOICE_*` wins, as for every setting).
-pub fn load() -> melee_voice::Settings {
-    let mut s = crate::cfg::open();
-    let s = &mut s;
+fn load(s: &mut melee_data::settings::Settings) -> melee_voice::Settings {
     let d = melee_voice::Settings::default();
     melee_voice::Settings {
         enabled: int(s, "voice_enabled", 0) != 0,
@@ -69,21 +67,8 @@ pub fn load() -> melee_voice::Settings {
     .clamped()
 }
 
-/// Write one voice setting (`key` without the `voice_` prefix) and apply it at once (a change to who may talk applies
-/// from the next match, as Hero's: the build message is sent when a link comes up).
-pub fn save(key: &str, value: &str) {
-    let full = format!("voice_{key}");
-    let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
-    s.set_str(&full, value);
-    eprintln!("voice: {full} = {value}");
-    melee_voice::configure(load());
-    if key == "key" || key == "mute_key" {
-        keys_reload();
-    }
-}
-
-/// A live change from the settings overlay. True when it was voice chat's (the overlay saved it to settings.cfg
-/// already, except the microphone test and the per-player mutes, which are this run's only).
+/// A live change from the settings overlay. True when it was voice chat's (the overlay has handed it to cfg.rs's worker,
+/// except the microphone test and the per-player mutes, which are this run's only).
 pub fn apply(key: &str, value: &str) -> bool {
     let on = value == "1";
     if key == crate::settings_overlay::VOICE_TEST {
@@ -95,12 +80,14 @@ pub fn apply(key: &str, value: &str) -> bool {
         eprintln!("voice: player {} {}", p + 1, if on { "muted" } else { "unmuted" });
     } else if key.starts_with("voice_") {
         init();
-        melee_voice::configure(load());
-        keys_reload();
-        if !melee_voice::settings().enabled {
-            melee_voice::set_monitor(false);
-        }
-        melee_voice::capture::wake();
+        crate::cfg::later(|s| {
+            melee_voice::configure(load(s));
+            keys_reload(s);
+            if !melee_voice::settings().enabled {
+                melee_voice::set_monitor(false);
+            }
+            melee_voice::capture::wake();
+        });
         eprintln!("voice: {key} = {value}");
     } else {
         return false;
@@ -154,8 +141,7 @@ struct Keys {
     mute: Option<KeyCode>,
 }
 static KEYS_NOW: Mutex<Option<Keys>> = Mutex::new(None);
-fn keys_reload() {
-    let mut s = crate::cfg::open();
+fn keys_reload(s: &mut melee_data::settings::Settings) {
     let talk = key_named(&s.str_or("voice_key", ""));
     let mute_name = s.str_or("voice_mute_key", "F5");
     let mute = if mute_name.eq_ignore_ascii_case("none") { None } else { key_named(&mute_name) };
@@ -166,7 +152,7 @@ pub fn keys() -> (Option<KeyCode>, Option<KeyCode>) {
     let mut g = KEYS_NOW.lock().unwrap_or_else(|e| e.into_inner());
     if g.is_none() {
         drop(g);
-        keys_reload();
+        keys_reload(&mut crate::cfg::open());
         g = KEYS_NOW.lock().unwrap_or_else(|e| e.into_inner());
     }
     g.as_ref().map_or((None, None), |k| (k.talk, k.mute))
@@ -219,12 +205,7 @@ pub fn tick(pads: &PadSystem, live: &[PADStatus; 4], in_match: bool) {
     let mut seen = MUTE_SEEN.load(Ordering::Relaxed);
     if melee_voice::mute_changed_since(&mut seen) {
         MUTE_SEEN.store(seen, Ordering::Relaxed);
-        // saved off the game thread: a key press in a fight never waits on the disk
-        let v = if melee_voice::settings().muted { "1" } else { "0" };
-        let _ = std::thread::Builder::new().name("voice mute save".into()).spawn(move || {
-            let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
-            s.set_str("voice_muted", v);
-        });
+        crate::cfg::save("voice_muted", if melee_voice::settings().muted { "1" } else { "0" });
     }
     // the scene: each fighter this game simulates, read only
     let me = melee_voice::local_player();

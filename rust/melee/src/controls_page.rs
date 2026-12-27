@@ -563,8 +563,7 @@ fn apply(o: &mut Overlay, pads: &mut PadSystem, c: &Change) -> bool {
             if i != p - 1 && name.is_some() && *x == name {
                 *x = None;
                 if o.save {
-                    let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
-                    s.set_str(&format!("{PORT}{}", i + 1), "");
+                    crate::cfg::save(&format!("{PORT}{}", i + 1), "");
                 }
             }
         }

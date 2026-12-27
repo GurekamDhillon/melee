@@ -1079,8 +1079,7 @@ impl Overlay {
     pub fn set_saved(&mut self, key: &str, on: bool) {
         self.set_value(key, on);
         if self.save {
-            let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
-            s.set_str(key, if on { "1" } else { "0" });
+            crate::cfg::save(key, if on { "1" } else { "0" });
         }
     }
 
@@ -1107,7 +1106,7 @@ impl Overlay {
 
     /// Step a row as the pad's left / right would (`d` -1 / +1), recording the change.
     pub fn step_row(&mut self, key: &str, d: i32) -> bool {
-        self.used = key.into();
+        (self.used, self.notice) = (key.into(), None);
         let found = self.select_row(key);
         if found {
             self.change(d);
@@ -1119,7 +1118,7 @@ impl Overlay {
     /// until that ends.
     pub fn press_row(&mut self, key: &str, port: usize) {
         use crate::controls_page::{BIND, CALIB, LIVE, REMAP};
-        self.used = key.into();
+        (self.used, self.notice) = (key.into(), None);
         if self.select_row(key) {
             if key.starts_with(BIND) || [LIVE, CALIB, REMAP].contains(&key) {
                 (self.open, self.owner) = (true, Some(port));
@@ -1250,11 +1249,10 @@ impl Overlay {
         // (a CONTROLS port row in an online fight is refused: not saved either, controls_page::apply)
         let fight_port = key.starts_with(crate::controls_page::PORT) && self.controls.online_fight;
         if self.save && key != "volume" && key != LINK_HANDLER && key != VOICE_TEST && !key.starts_with(VOICE_MUTE_PLAYER) && !crate::controls_page::own_file(&key) && !fight_port {
-            let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
             match aspect {
                 // with the widescreen key launchers and older builds read, so the two never disagree
-                Some(a) => crate::display::save_aspect(&mut s, a),
-                None => s.set_str(&key, &value),
+                Some(a) => crate::cfg::later(move |s| crate::display::save_aspect(s, a)),
+                None => crate::cfg::save(&key, &value),
             }
         }
         // the camera widescreen mode is fixed for the run: 16:9 on / off waits for the next launch (the fit is live)
@@ -1851,10 +1849,10 @@ mod tests {
         let help = o.lines("VIDEO").into_iter().find(|l| l.key == "interp").unwrap().help;
         assert!(help.starts_with("Next launch: ") && help.len() <= 70 && melee_modes::tu::nucleus_page::drawable(&help) == help, "{help}");
         for key in ["vsync", "fps_cap", "interp", "render_scale", "aspect", "msaa"] {
-            o.notice = None;
             assert!(o.step_row(key, 1));
             assert!(o.notice.iter().all(|n| n.0 == "Saved. Next launch."), "{key}: {:?}", o.notice);
         }
+        assert!(o.step_row("fullscreen", 1) && o.notice.is_some() && o.step_row("vsync", 1) && o.notice.is_none());
     }
 
     /// The launcher's window has no game to answer "Check now".

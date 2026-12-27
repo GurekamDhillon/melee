@@ -1000,6 +1000,7 @@ impl RetailPlay {
             args.extend(["--max-frames".into(), n]);
         }
         let Ok(exe) = std::env::current_exe() else { return false };
+        crate::cfg::flush();
         let mut cmd = std::process::Command::new(exe);
         // the search this window came from, for a search again on the relaunched select (slippi_css_host::LAST_ENV)
         if let Some(last) = crate::slippi_css_host::last_search_env() {
@@ -1099,6 +1100,7 @@ impl RetailPlay {
             self.ui_status(1, "cannot find the game executable");
             return None;
         };
+        crate::cfg::flush();
         let mut cmd = std::process::Command::new(exe);
         cmd.args(&args).env_remove("MELEE_PAD_SCRIPT");
         // the Slippi match process carries the select's search on to the select it relaunches (slippi_css_host::LAST_ENV);

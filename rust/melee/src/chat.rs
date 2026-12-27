@@ -118,11 +118,6 @@ pub fn setting_changed(key: &str, value: &str) -> bool {
     })
 }
 
-fn save_setting(key: &str, value: &str) {
-    let mut s = crate::cfg::open();
-    s.set_str(key, value);
-}
-
 // ------------------------------------------------------------------------------------------------ state
 
 /// The match link chat rides, as [`pump`] last saw it.
@@ -325,7 +320,7 @@ impl Chat {
             }
             _ => {}
         }
-        save_setting("chat_mute", &self.settings.mute_value());
+        crate::cfg::save("chat_mute", &self.settings.mute_value());
         self.note(&format!("{} {}", if on { "Muted" } else { "Unmuted" }, clean_name(name)));
     }
 
@@ -652,7 +647,7 @@ pub fn filter_pads(four: &mut [PADStatus; 4]) -> [bool; 4] {
                 t.keys.fighters = true; // no emoji page here (no colour emoji font): L / R stay on the fighters
                 if o.layout_changed {
                     c.settings.pad_layout = (t.keys.layout == Layout::Grid) as i32;
-                    save_setting("chat_pad_layout", &c.settings.pad_layout.to_string());
+                    crate::cfg::save("chat_pad_layout", &c.settings.pad_layout.to_string());
                 }
                 if let Some(r) = o.mute_pick {
                     c.mute_toggle_row(r);

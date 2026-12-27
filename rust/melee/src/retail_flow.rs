@@ -654,12 +654,14 @@ impl RetailPlay {
     fn stage_look_rules(&self) {
         let demo = matches!(self.cur.0 as u32, melee_types::GM_TITLE | melee_types::GM_OPENING_MV);
         // someone else has to come to the same match: a host with its own network, a replay that is played or recorded
-        let same = self.feed.is_some() || self.rec.is_some() || self.hosted || HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1");
+        let others = self.feed.is_some() || self.hosted || HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1");
+        let same = others || self.rec.is_some();
         // and to the same menus, where the cursors find the icons by their places in the file
         let same_menus = same || self.net.as_ref().is_some_and(|n| n.css());
         use crate::part_choice::Who;
         let who = match self.net.as_ref() {
-            _ if self.spec_client.is_some() => Who::Nobody,
+            // which player is this one is not known
+            _ if others || self.spec_client.is_some() => Who::Nobody,
             Some(n) => Who::Own(n.local_port()),
             None => Who::All,
         };

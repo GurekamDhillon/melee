@@ -9,7 +9,7 @@ use crate::nucleus::{catalog::{q, STAGE_NAMES}, install, installed, queue::write
 use crate::stage_check;
 use melee_data::modreg::{skin_file_retail, Mod, ModSet, RETAIL};
 use melee_engine::{arena::{SysScope, SysStatic}, asset, gcm::Gcm, swaps, swaps::ModFile};
-use melee_modes::tu::looks::{Of, Own, Wearer};
+use melee_modes::tu::looks::{Of, Own, Part, Wearer};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -294,27 +294,28 @@ impl Game {
         let mut s = self.lock();
         (s.rows, s.songs, s.banks, s.menus, s.menus_put) = (rows, songs, banks, menus, None);
         s.list_due |= s.list.is_some();
-        s.parts.found(parts, picks);
+        let State { parts: known, ticks, .. } = &mut *s;
+        known.found(parts, picks, ticks.iter().map(|t| (t.1.as_str(), t.2)));
         SCANS.fetch_add(1, Relaxed);
     }
 
     /// Write what was chosen for the fighters' parts, and read the looks it names.
-    fn read_parts(&self) {
-        let (picks, ids) = self.lock().parts.work();
+    fn read_parts(&self, disc: Disc) {
+        let (picks, new) = self.lock().parts.work();
         if let Some(text) = picks {
             let _lock = install::lock(&self.mods);
             if let Err(e) = part_choice::write(&self.mods, &text) {
                 eprintln!("effects: the choices were not saved: {e}");
             }
         }
-        let read = |id: String| match part_choice::read(&self.mods, &id) {
-            Ok(l) => Some((id, l)),
+        let read = |l: (usize, Part, String)| match part_choice::read(&self.mods, &l, disc) {
+            Ok(look) => Some((l.2, look)),
             Err(e) => {
-                eprintln!("effects: {id} is left out: {e}");
+                eprintln!("effects: {} is left out: {e}", l.2);
                 None
             }
         };
-        let looks = ids.into_iter().filter_map(read).collect();
+        let looks = new.into_iter().filter_map(read).collect();
         self.lock().parts.done(looks);
     }
 
@@ -381,7 +382,7 @@ impl Game {
                 self.turn(row, id, on);
             } else if s.parts.due {
                 drop(s);
-                self.read_parts();
+                self.read_parts(disc);
             } else if let Some(&ask) = s.asks.front() {
                 drop(s);
                 let (id, files) = self.pick(ask, &mut turns, disc);
@@ -506,7 +507,7 @@ pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mou
     let new = Arc::new(Game::new(mods, enabled, iso, mounted, sounds));
     let g = new.clone();
     g.scan(&mut disc_of(g.iso.as_deref()));
-    g.read_parts(); // the run may begin with a match
+    g.read_parts(&mut disc_of(g.iso.as_deref())); // the run may begin with a match
     let _ = std::thread::Builder::new().name("live-mods".into()).spawn(move || g.work(&mut disc_of(g.iso.as_deref())));
     if let Some(old) = GAME.with(|g| g.replace(new)) {
         old.lock().quit = true;

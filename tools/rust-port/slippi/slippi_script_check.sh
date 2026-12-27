@@ -59,9 +59,10 @@ echo "d2 async vs d2 in the tick: $c frames in both, $d different"
 fi
 if [[ $cases == *" d0 "* ]]; then pair d0-async $P 0 0 np_fight.txt || fail=1; fi
 if [[ $cases == *" asym "* ]]; then
-  # the higher-delay guest's first match tick waits, so the host's first pads are in before its open
-  GENV=MELEE_SLIPPI_TEST_OPEN_HOLD_MS=800 pair d0v2 $P 0 2 np_press_early.txt & a=$!
-  GENV=MELEE_SLIPPI_TEST_OPEN_HOLD_MS=800 pair d2v4 $((P + 2)) 2 4 np_press_early.txt || fail=1
+  # the higher-delay guest's first match tick waits for the host's first press, so that is in before its open
+  GENV=MELEE_SLIPPI_TEST_OPEN_HOLD_MS=15000
+  pair d0v2 $P 0 2 np_press_early.txt & a=$!
+  pair d2v4 $((P + 2)) 2 4 np_press_early.txt || fail=1
   wait $a || fail=1
   early=$(grep -l "([1-9][0-9]* not neutral)" "$out"/d0v2-*.log "$out"/d2v4-*.log | wc -l)
   echo "asymmetric pairs: $early peer(s) had the lower-delay side's pressed pads arrive before the open"

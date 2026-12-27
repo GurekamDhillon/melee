@@ -1181,6 +1181,11 @@ impl Client {
         self.notes.pop_front()
     }
 
+    /// Is a pad with a press among the notes? (For a test that needs one to be early.)
+    pub fn press_waits(&self) -> bool {
+        self.notes.iter().any(|n| matches!(n, Note::Pad { pad, .. } if pad[..8] != [0; 8]))
+    }
+
     fn send_to_active(&mut self, data: &[u8], channel: u8, reliable: bool) {
         if let Some(p) = self.remote.active {
             self.host.send(p, channel, data, reliable);

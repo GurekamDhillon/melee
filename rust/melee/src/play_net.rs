@@ -2968,16 +2968,16 @@ impl NetDriver {
         // held): the peer may leave the scene before our GAME! ends, so silence or its leaving is the end, not an error
         let over = g.slippi.as_ref().is_some_and(|sl| sl.over.over) || sr.link.has_next_selections();
         let mut lost: Option<String> = None;
-        // test hook (loopback test pairs only): MELEE_SLIPPI_TEST_OPEN_HOLD_MS=<ms> holds the match's first tick that long
-        // before reading the link, so the peer's first pads are in before this side's session opens (the lower-delay
-        // peer's frame-1 press of slippi_script_check's asymmetric pairs, rv31)
+        // test hook (loopback test pairs only): MELEE_SLIPPI_TEST_OPEN_HOLD_MS=<ms> holds the match's first tick, at most that
+        // long, until the peer's first press is in: before this side's session opens (the lower-delay peer's frame-1 press of
+        // slippi_script_check's asymmetric pairs, rv31)
         if sr.last_local == FIRST - 1 && crate::slippi_np::TEST_LOOPBACK.load(std::sync::atomic::Ordering::Relaxed) {
             if let Some(ms) = std::env::var("MELEE_SLIPPI_TEST_OPEN_HOLD_MS").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
-                log(&format!("netplay {tag}: MELEE_SLIPPI_TEST_OPEN_HOLD_MS: the first match tick waits {ms} ms"));
+                log(&format!("netplay {tag}: MELEE_SLIPPI_TEST_OPEN_HOLD_MS: the first match tick waits for the peer's press, {ms} ms at most"));
                 // polling the link meanwhile (the pads queue as notes, read below): a link not read during the hold
                 // took the peer's pads in only after it, then (with a lag shim) a lag later, after the open (rv36)
                 let t = Instant::now();
-                while t.elapsed() < std::time::Duration::from_millis(ms.min(2000)) {
+                while !sr.link.press_waits() && t.elapsed() < std::time::Duration::from_millis(ms) {
                     sr.link.poll();
                     std::thread::sleep(std::time::Duration::from_millis(4));
                 }

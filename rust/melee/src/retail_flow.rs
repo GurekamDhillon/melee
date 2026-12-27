@@ -1690,7 +1690,7 @@ impl RetailPlay {
         let (was_open, searching) = (o.open, unsafe { melee_modes::tu::mnnucleus_search::active() });
         let f1 = (pads.focused && pads.keys_down.contains(&f1_key)) || melee_platform::yougame::take_menu_request()
             // the search holds the keyboard, so its F1 is not among the pads' keys
-            || (searching && !was_open && pads.ui_key_pressed.take_if(|k| *k == f1_key).is_some());
+            || (searching && !was_open && pads.ui_keys.is_some() && pads.ui_key_pressed.take_if(|k| *k == f1_key).is_some());
         let keys: Vec<u32> = if was_open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
         if held {

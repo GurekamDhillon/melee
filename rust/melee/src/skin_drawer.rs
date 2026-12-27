@@ -145,7 +145,11 @@ pub fn row_title(title: &str) -> String {
 /// A row's colour word: none for the default colour (the title alone reads as the skin's default look).
 fn row_colour(ck: i32, like: i32) -> String {
     let w = crate::nucleus::catalog::colour_word(skins_host::ck_to_fk(ck) as usize, like as usize);
-    if w == "Default" { String::new() } else { w.to_string() }
+    match w {
+        "Default" => String::new(),
+        "Lavender" => "Purple".into(), // what the drawer has always said
+        _ => w.into(),
+    }
 }
 
 /// Whether an approved entry can install at all: a fighter whose costume needs its partner's (Ice Climbers -> Nana,
@@ -612,6 +616,6 @@ mod tests {
         assert_eq!(row_title("DBZ Pack | Goku"), "DBZ Pack | Goku");
         // ck 2 = Fox: Nr, Or, La, Gr
         assert_eq!(row_colour(2, 0), "");
-        assert_eq!(row_colour(2, 2), "Lavender");
+        assert_eq!(row_colour(2, 2), "Purple");
     }
 }

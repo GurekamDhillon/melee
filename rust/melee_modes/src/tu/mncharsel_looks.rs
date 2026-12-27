@@ -137,7 +137,7 @@ unsafe fn portrait_box(d: usize) -> [f32; 4] {
     ext::lb_8000B1CC(j, null_mut(), &mut at);
     // the mesh of the VS doors and of the one-door selects
     let [x, bottom, top] = if one_door() { [16.4, -21.7, 0.0] } else { [14.2, -22.1, -3.1] };
-    [at.x, at.y + bottom, at.x + x, (at.y + top).min(-5.8)]
+    [at.x, at.y + bottom, at.x + x, (at.y + top).min(-5.8)] // semantics: allow(menu drawing)
 }
 
 /// A of hand `hand`, after every spot of the select's own had its turn (`taken`: one of them took it). True: a list opened.
@@ -257,7 +257,7 @@ pub(super) unsafe fn exit() {
 }
 
 /// Every frame of the select, before anything else reads the pads.
-pub(super) unsafe fn frame() {
+pub(super) unsafe fn css_frame() {
     AGE = AGE.saturating_add(1);
     if mnCharSel_804D6CF6 != 0 {
         return close_all("the select ends");
@@ -273,7 +273,7 @@ pub(super) unsafe fn frame() {
         PREV[p] = button;
         HOLD[p] &= button != 0;
         if let Some(l) = LISTS[p].as_mut() {
-            if let Some(why) = l.frame(p, button, trigger) {
+            if let Some(why) = l.list_frame(p, button, trigger) {
                 close(p, why);
             }
         }
@@ -374,7 +374,7 @@ unsafe fn pictures() {
 
 impl Open {
     /// Why the list is to close, if it is.
-    unsafe fn frame(&mut self, port: usize, button: u32, trigger: u32) -> Option<&'static str> {
+    unsafe fn list_frame(&mut self, port: usize, button: u32, trigger: u32) -> Option<&'static str> {
         if (*pad(port)).err != 0 {
             return Some("no pad");
         }

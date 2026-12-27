@@ -187,7 +187,7 @@ def stages():
     frames, other = pair("slippi", "game", host, guest, ("fox", "marth"))
     t = host.text()
     say(frames >= 3600 and other == 0 and f"{GROUND} is left out: it changes the ground" in t and "GrNBa: the disc's" in t, f"other ground online: left out, {frames} frames in both, {other} other")
-    for name, mod, says in [("search-ticked", GROUND, None), ("search-mounted", "my-stage", "Turn off My Stage to play on Slippi.")]:
+    for name, mod, says in [("search-ticked", GROUND, None), ("search-mounted", "my-stage", "Turn off My Stage to play online.")]:
         s = Side(name, [GROUND])
         if says:
             (s.mods / GROUND).rename(s.mods / mod)
@@ -204,7 +204,7 @@ def stages():
             mm.terminate()
             mm.wait()
         heard = len(re.findall(r"join|connect|ticket|paired", (s.dir / "mm.log").read_text(errors="replace")))
-        good = (says in s.text() and heard == 0) if says else (heard > 0 and "to play on Slippi" not in s.text())
+        good = (says in s.text() and heard == 0) if says else (heard > 0 and "to play online" not in s.text())
         say(code == 0 and good, f"{mod} {'mounted by hand' if says else 'ticked'}: matchmaking heard {heard} lines" + (f', the select says "{says}"' if says else ""))
 
 

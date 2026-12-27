@@ -232,7 +232,7 @@ fn same_countdown(disc: &[u8], file: &[u8]) -> bool {
     matches!((at(&a), at(&b)), (Some(i), Some(j)) if same_graph(&a, i, &b, j))
 }
 
-/// Why this run cannot play on Slippi, for the select's panel. Both games have to run on the same data, and only what was
+/// Why this run cannot play over Slippi's wire or the launcher's lobby, which compare no mods; for the select's panel. Both games have to run on the same data, and only what was
 /// mounted at boot can change it. None: every mounted mod only shows or sounds. Reads and hashes files: never on the
 /// game thread.
 pub fn slippi_block(mods: &Path, boot: &[String], disc: live_mods::Disc) -> Option<String> {
@@ -255,8 +255,8 @@ pub fn slippi_block(mods: &Path, boot: &[String], disc: live_mods::Disc) -> Opti
     let mut blocking = found.filter(|m| !m.is_some_and(&mut harmless)).peekable();
     blocking.peek()?;
     Some(match blocking.flatten().find(|m| m.enabled_boot) {
-        Some(m) => format!("Turn off {} to play on Slippi.", fit(&String::from_utf8_lossy(&m.name), 24)),
-        None => "Restart the game to play on Slippi.".into(),
+        Some(m) => format!("Turn off {} to play online.", fit(&String::from_utf8_lossy(&m.name), 24)),
+        None => "Restart the game to play online.".into(),
     })
 }
 
@@ -493,7 +493,7 @@ pub(crate) mod tests {
         use crate::stage_check::tests::Stage;
         let t = Tmp::new("slippi");
         let block = |id: &str| slippi_block(&t.0, &ids(&[id]), &mut |_| None);
-        let name = |id: &str| Some(format!("Turn off {id} to play on Slippi."));
+        let name = |id: &str| Some(format!("Turn off {id} to play online."));
         t.put("skin/mod.json", r#"{"kind":"skin"}"#);
         t.put("skin/files/skins/a/skin.dat", "x");
         t.put("song/files/audio/hyaku.hps", "x");
@@ -523,7 +523,7 @@ pub(crate) mod tests {
         assert_eq!([block("zip"), block("script"), block("costume")], ["zip", "script", "costume"].map(name));
         // off, or its folder gone, but still in use; and one that is on is named first
         t.put("enabled.txt", "skin\nzip\n");
-        assert_eq!([block("nucleus-3-fx"), block("gone")], [(); 2].map(|_| Some("Restart the game to play on Slippi.".into())));
+        assert_eq!([block("nucleus-3-fx"), block("gone")], [(); 2].map(|_| Some("Restart the game to play online.".into())));
         assert_eq!(slippi_block(&t.0, &ids(&["nucleus-3-fx", "skin", "zip"]), &mut |_| None), name("zip"));
         // on, but not mounted: this run does not use it
         assert_eq!(slippi_block(&t.0, &[], &mut |_| None), None);

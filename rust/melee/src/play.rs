@@ -1459,6 +1459,37 @@ fn offline_rules_allowed(net: bool, feed: bool, synctest: bool, hosted: bool) ->
     !(net || feed || synctest || hosted)
 }
 
+/// Slippi's wire and the launcher's lobby (`--p2p-*`) compare no mods, so both ask here: the online select's question, about
+/// the mods this run will mount. Err: which one to turn off.
+fn same_game(args: &[String]) -> Result<(), String> {
+    let Some(m) = crate::mods::Mods::from_args(args)? else { return Ok(()) };
+    let ids: Vec<String> = m.active.iter().map(|m| m.id.clone()).collect();
+    let mut disc = crate::stage_looks::disc_of(crate::iso_path(args).ok().as_deref());
+    crate::nucleus::installed::slippi_block(&m.dir, &ids, &mut disc).map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod same_game_tests {
+    /// What Nucleus installs is no obstacle; a hand-made fighter file is, by its name.
+    #[test]
+    fn only_a_mod_that_changes_a_match_stops_it() {
+        let t = crate::nucleus::installed::tests::Tmp::new("same-game");
+        for (file, text) in [
+            ("nucleus-1-audio/mod.json", r#"{"kind":"misc"}"#),
+            ("nucleus-1-audio/files/audio/ff_1p01.hps", "x"),
+            ("skins-nucleus-1/mod.json", r#"{"kind":"skin"}"#),
+            ("skins-nucleus-1/files/skins/1/skin.dat", "x"),
+        ] {
+            t.put(file, text);
+        }
+        let args = ["play", "--mods", &t.0.to_string_lossy()].map(String::from);
+        assert_eq!(super::same_game(&args), Ok(()));
+        t.put("strong-fox/mod.json", r#"{"name":"Strong Fox"}"#);
+        t.put("strong-fox/files/PlFx.dat", "x");
+        assert_eq!(super::same_game(&args), Err("Turn off Strong Fox to play online.".into()));
+    }
+}
+
 #[cfg(test)]
 mod offline_rules_tests {
     #[test]
@@ -1818,7 +1849,7 @@ pub fn play(args: &[String]) -> ExitCode {
         // the lobby; connect and handshake here, before the window. No game played: exit 2, as his game does.
         if !netplay && args.iter().any(|a| a.starts_with("--p2p-")) {
             #[cfg(feature = "real-net")]
-            match crate::play_net::NetDriver::connect_mu(args) {
+            match same_game(args).and_then(|()| crate::play_net::NetDriver::connect_mu(args)) {
                 Ok((n, scn)) => {
                     seed = Some(n.agreed.seed);
                     slippi_scn = Some(scn);
@@ -1836,13 +1867,7 @@ pub fn play(args: &[String]) -> ExitCode {
             }
         }
         if !netplay && slippi_scn.is_none() && (get("--slippi-mm").is_some() || get("--slippi-peer").is_some()) {
-            // the online select's question, about the mods this run will mount
-            let block = crate::mods::Mods::from_args(args).map(|m| {
-                let m = m?;
-                let ids: Vec<String> = m.active.iter().map(|m| m.id.clone()).collect();
-                crate::nucleus::installed::slippi_block(&m.dir, &ids, &mut crate::stage_looks::disc_of(crate::iso_path(args).ok().as_deref()))
-            });
-            match block.and_then(|why| why.map_or(Ok(()), Err)).and_then(|()| crate::play_net::NetDriver::connect_slippi(args)) {
+            match same_game(args).and_then(|()| crate::play_net::NetDriver::connect_slippi(args)) {
                 Ok((n, scn)) => {
                     seed = Some(n.agreed.seed);
                     slippi_scn = Some(scn);

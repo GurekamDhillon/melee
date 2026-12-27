@@ -189,6 +189,9 @@ def main():
     pick = lambda n, pats: any(fnmatch.fnmatch(n, p) for p in pats.split(","))
     want = lambda s: pick(s.name, a.only) and not pick(s.name, a.skip)
     todo = [s for s in steps if want(s)]
+    for p in filter(None, f"{a.only},{a.skip}".split(",")):  # (the test programs' steps are known only after their build)
+        if not p.startswith("unit") and not any(pick(s.name, p) for s in steps):
+            sys.exit(f"gate: no step is called {p} (--list)")
     if a.list:
         print("\n".join(f"{s.name:<20} {s.cmd}" for s in todo))
         return 0

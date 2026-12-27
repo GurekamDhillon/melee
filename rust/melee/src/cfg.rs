@@ -5,7 +5,8 @@
 //! reach the game, on plain offline runs.
 
 use melee_data::settings::Settings;
-use std::sync::{mpsc, Condvar, Mutex, OnceLock};
+use melee_engine::arena::{SysScope, SysStatic};
+use std::sync::mpsc;
 
 /// The file, with every change handed to [`later`] in it.
 pub fn open() -> Settings {
@@ -14,40 +15,46 @@ pub fn open() -> Settings {
 }
 
 type Change = Box<dyn FnOnce(&mut Settings) + Send>;
-/// The changes that are not in the file yet.
-static LEFT: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+/// The worker's queue; none until something is saved. Off the rollback image, and no count of what is left beside it: a load
+/// puts a plain static back to an earlier frame while the worker goes on.
+static WORKER: SysStatic<Option<mpsc::Sender<Change>>> = SysStatic::new(|| None);
+
+fn apply(change: Change) {
+    let mut s = Settings::open_default();
+    change(&mut s);
+    if !s.last_save_ok() {
+        eprintln!("settings: {} could not be written", s.path().display());
+    }
+}
 
 /// Change the file off the game thread, where a write can take milliseconds: one worker, in the order given. `change` never
 /// calls [`open`], which waits for it.
 pub fn later(change: impl FnOnce(&mut Settings) + Send + 'static) {
-    static WORKER: OnceLock<mpsc::Sender<Change>> = OnceLock::new();
-    let apply = |change: Change| {
-        change(&mut Settings::open_default());
-        *LEFT.0.lock().unwrap() -= 1;
-        LEFT.1.notify_all();
-    };
-    let _s = melee_engine::arena::SysScope::enter();
-    let worker = WORKER.get_or_init(|| {
-        let (tx, rx) = mpsc::channel();
-        let _ = std::thread::Builder::new().name("settings".into()).spawn(move || rx.into_iter().for_each(apply));
-        tx
+    WORKER.with(|w| {
+        let worker = w.get_or_insert_with(|| {
+            let (tx, rx) = mpsc::channel();
+            let _ = std::thread::Builder::new().name("settings".into()).spawn(move || rx.into_iter().for_each(apply));
+            tx
+        });
+        if let Err(no_worker) = worker.send(Box::new(change)) {
+            apply(no_worker.0);
+        }
     });
-    *LEFT.0.lock().unwrap() += 1;
-    if let Err(no_worker) = worker.send(Box::new(change)) {
-        apply(no_worker.0);
-    }
 }
 
 /// [`later`], for one value.
 pub fn save(key: &str, value: &str) {
-    let _s = melee_engine::arena::SysScope::enter();
+    let _s = SysScope::enter();
     let (key, value) = (key.to_string(), value.to_string());
     later(move |s| s.set_str(&key, &value));
 }
 
 /// Wait for [`later`]: before the process ends or starts another one.
 pub fn flush() {
-    drop(LEFT.1.wait_while(LEFT.0.lock().unwrap(), |n| *n > 0));
+    let _s = SysScope::enter();
+    let (done, wait) = mpsc::channel();
+    WORKER.with(|w| w.as_ref().map(|w| w.send(Box::new(move |_| _ = done.send(())))));
+    let _ = wait.recv(); // no worker: `done` is gone, and this is over at once
 }
 
 /// A 0/1-style preference: `MELEE_<KEY>` / `key=` in settings.cfg, else `dflt`.

@@ -28,7 +28,8 @@ use std::path::{Path, PathBuf};
 /// runs), skins_host's `archive_has` / render-check call sites, or melee `skin_guard::check`. Every cached verdict
 /// is then discarded and redone on the next boot.
 /// 1 (Dec 13): first cached checks (archive::check_loadable, skin_guard::check after skin-envelope-crash).
-pub const CHECK_VERSION: u32 = 1;
+/// 2 (Dec 27): names longer than the file, and particle pictures that run past the end of the data, are refused.
+pub const CHECK_VERSION: u32 = 2;
 
 const MAGIC: &str = "melee-skin-checks 1";
 /// The largest cache file read (a line per checked file; far under this).

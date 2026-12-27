@@ -972,7 +972,7 @@ fn index_item(kind: u32, desc: u32, n: u32) {
         if let Some(arr) = arr.filter(|a| !a.is_null()) {
             unsafe { (*root).xC_itemStates = arr as *mut melee_types::ItemStateArray };
         }
-        unsafe { crate::dat_custom::fix_custom_article(root, raw.as_ptr() as usize, desc - *b) };
+        unsafe { crate::dat_custom::fix_custom_article(root, raw, desc - *b) };
         root
     });
     let it = s.items.entry(global).or_insert_with(CustomItem::new);

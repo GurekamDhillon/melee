@@ -1046,12 +1046,14 @@ pub fn join(name: &str, disc: &[u8], file: &[u8]) -> Result<Vec<u8>, Why> {
 /// Each model is the look's whole if the match cannot tell, else the look's meshes on the disc's joints.
 fn joined(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Result<Vec<u8>, Why> {
     let (a, b) = parse(disc).zip(parse(file)).ok_or(UNKNOWN)?;
-    let (a, b) = (File::new(&a)?, File::new(&b)?);
-    let (x, y) = a.root("map_head").zip(b.root("map_head")).ok_or(UNKNOWN)?;
-    let mut files = Pair { a: &a, b: &b, row, seen: HashSet::new() };
-    let (models, theirs) = files.both(x + 8, y + 8)?;
-    let mut own = vec![None; a.word(x + 0xC)? as usize];
+    let mut own = Vec::new();
     loop {
+        // each round counts from 0
+        let (a, b) = (File::new(&a)?, File::new(&b)?);
+        let (x, y) = a.root("map_head").zip(b.root("map_head")).ok_or(UNKNOWN)?;
+        let mut files = Pair { a: &a, b: &b, row, seen: HashSet::new() };
+        let (models, theirs) = files.both(x + 8, y + 8)?;
+        own.resize(a.word(x + 0xC)? as usize, None);
         let dat = Joined::new(&mut files, &own)?.dat();
         let arc = parse(&dat).ok_or(UNKNOWN)?;
         let whole = File::new(&arc)?;
@@ -1066,6 +1068,7 @@ fn joined(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Result<Vec<u8>, Why> {
         }
         if !again {
             both.rest(x, x)?;
+            need(!endless(&arc), UNKNOWN)?;
             need(dat.len() <= live_mods::limit("", disc.len()), BIG)?;
             need(melee_engine::archive::check_loadable(&dat, &[]).is_ok(), UNKNOWN)?;
             return Ok(dat);
@@ -1751,6 +1754,7 @@ pub(crate) mod tests {
         // model 1 has three joints, and one mesh with a picture and polygons on the first
         for (last, size, next, most) in [("m2", 0x40, 0xC, MAX_JOINTS - 3), ("m2", 0x40, 8, MAX_DEPTH - 2), ("mesh", 0x10, 4, MAX_LIST - 1), ("picture", 0x5C, 4, MAX_LIST - 1), ("track", 0x14, 0, MAX_LIST - 1)] {
             assert!(!runs_on(&|s| drop(chain(s, last, size, next, most))) && runs_on(&|s| drop(chain(s, last, size, next, most + 1))), "{last}");
+            assert_eq!(online(Some(&FREE), &Stage::new(), |s| drop(chain(s, last, size, next, most + 1))), Err(UNKNOWN), "{last}, joined");
         }
         assert!(runs_on(&|s| drop(chain(s, "mesh", 0x10, 4, crate::cosmetics::MAX_OBJS + 1))), "more meshes than are looked at");
         // a joint whose spline an animation follows, an item's joint, the earthquake's and a star
@@ -1891,6 +1895,7 @@ pub(crate) mod tests {
                 // one shadow is fine, but it has to be there
                 let n = if what == "shadows" && over { edit(&mut s, 2); 2 } else { n };
                 assert_eq!(endless(&parse(&s.dat()).unwrap()), over, "{what}: {n}");
+                assert!(!over || online(Some(&FREE), &Stage::new(), |s| edit(s, n)) == Err(UNKNOWN), "{what}: {n}, joined");
             }
         }
         // what cannot be read, and what ends the game
@@ -1902,7 +1907,10 @@ pub(crate) mod tests {
         assert!(runs_on(&|s| s.put("glow", 4, 1 << 20)), "keys past the end");
         assert!(runs_on(&|s| s.lead("m1", 0x3C, "keys")), "a joint with a constraint");
         for (block, at) in [("head", 4), ("head", 0x14), ("head", 0x1C), ("head", 0x24), ("head", 0x2C), ("points", 8), ("models", 0x58)] {
-            assert!(runs_on(&|s| s.put(block, at, MOST[Steps as usize] as u32)), "{block} {at:#x}");
+            let long = |s: &mut Stage| s.put(block, at, MOST[Steps as usize] as u32);
+            assert!(runs_on(&long), "{block} {at:#x}");
+            // the rest is the disc's there
+            assert!(at < 0x1C || block != "head" || online(Some(&FREE), &Stage::new(), long) == Err(UNKNOWN), "{at:#x}, joined");
         }
         assert!(runs_on(&|s| {
             s.put("m1", 4, JOBJ_PTCL);

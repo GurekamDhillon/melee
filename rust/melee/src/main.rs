@@ -784,7 +784,7 @@ fn main_inner() -> ExitCode {
     data_home::apply(&args);
     // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): initialized after settings.txt
     // and data_home so any user mods_dir configuration applies
-    if args.first().map(String::as_str) == Some("play") {
+    if matches!(args.first().map(String::as_str), Some("play" | "clip" | "spectate-follow")) {
         // removed mods leave their folders now: nothing is mounted yet
         let dir = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(std::path::PathBuf::from);
         if let Some(d) = dir.or_else(skin_store::player_mods_dir) {

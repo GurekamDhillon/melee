@@ -170,7 +170,7 @@ impl Status {
             State::Off => ("Off.", "A: turn on. X: remove."),
             State::OffNext => ("Off next launch.", "A: keep on."),
             State::Removing => ("Removed next launch.", "A: keep it."),
-            State::Refused => ("The game can't use it.", "X: remove."),
+            State::Refused => ("Not usable.", "A: turn off. X: remove."),
         };
         let note = drawable(&self.note);
         if note.is_empty() {
@@ -329,7 +329,6 @@ impl Page {
         let r = self.selected()?;
         match self.status_of(r).map(|s| s.state) {
             None if !r.why.is_empty() => None,
-            Some(State::Refused) => None,
             _ => Some(Act::Press(r.id)),
         }
     }
@@ -526,7 +525,7 @@ mod tests {
             ("Off", "Off. A: turn on. X: remove."),
             ("Turning off", "Off next launch. A: keep on."),
             ("Removing", "Removed next launch. A: keep it."),
-            ("Not loaded", "The game can't use it. X: remove."),
+            ("Not loaded", "Not usable. A: turn off. X: remove."),
         ];
         assert_eq!(seen, want.map(|(a, b)| (a.to_string(), b.to_string())));
         p.take(with(&p, State::Failed, "The disk is full."));
@@ -548,7 +547,7 @@ mod tests {
         assert_eq!((p.press(), p.remove(), p.asking()), (Some(Act::Press(1)), None, false));
         for s in STATES {
             p.take(with(&p, s, ""));
-            assert_eq!(p.press(), (s != State::Refused).then_some(Act::Press(1)));
+            assert_eq!(p.press(), Some(Act::Press(1)));
             let can = !matches!(s, State::Waiting | State::Running(_) | State::Failed | State::Removing);
             assert_eq!((p.remove(), p.asking()), (None, can));
             if can {

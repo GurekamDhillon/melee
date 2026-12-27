@@ -15,15 +15,18 @@
 //!   .exe/.py/.sha256/.zip, never a path outside the folder), a `.nucleus-bundle` marker so only this post's own
 //!   earlier copy is ever replaced (the player's own folder of the same name is kept).
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
-use super::installed::{keep, turned_off};
+use super::installed::{keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
 use std::path::Path;
 
 /// The game's own files, read off the game thread (the worker's own disc handle).
 pub struct Env<'a> {
     pub reference: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
-    pub can_commit: &'a dyn Fn() -> bool,
+    pub gate: Gate<'a>,
 }
+
+/// Asked before a mod's folder is written and again before it is put in place: may this one change now?
+pub type Gate<'a> = &'a dyn Fn(&str) -> Result<(), String>;
 
 pub struct Post<'a> {
     pub id: i64,
@@ -123,14 +126,21 @@ pub fn dat_costume(raw: &[u8]) -> Result<(usize, String, String), String> {
 
 // ---------------------------------------------------------------- folders, enabled.txt
 
+fn lock_file(mods: &Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(mods).ok()?;
+    std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(".write-lock")).ok()
+}
+
 /// Held while the mods folder is changed: one installer at a time, over all threads and all running games. The system
 /// lets go of it when a game closes. Not to be taken twice. None: the folder cannot be written, which the change itself
 /// then reports.
 pub fn lock(mods: &Path) -> Option<std::fs::File> {
-    std::fs::create_dir_all(mods).ok()?;
-    let f = std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(".write-lock")).ok()?;
-    f.lock().ok()?;
-    Some(f)
+    lock_file(mods).filter(|f| f.lock().is_ok())
+}
+
+/// [`lock`] for the game thread, which does not wait. None: busy.
+pub fn try_lock(mods: &Path) -> Option<std::fs::File> {
+    lock_file(mods).filter(|f| f.try_lock().is_ok())
 }
 
 pub fn rmtree(p: &Path) {
@@ -138,7 +148,7 @@ pub fn rmtree(p: &Path) {
 }
 
 /// Move a finished staging folder over `to` in one rename (the old copy aside first, put back on failure).
-pub fn swap_dir(from: &Path, to: &Path) -> bool {
+fn swap_dir(from: &Path, to: &Path) -> bool {
     let had = to.is_dir();
     let old = to.with_file_name(format!(".staging-old-{}", to.file_name().unwrap_or_default().to_string_lossy()));
     if had {
@@ -159,6 +169,46 @@ pub fn swap_dir(from: &Path, to: &Path) -> bool {
     true
 }
 
+/// The files of a mod's folder, by their path in it.
+pub type Files<'a> = Vec<(String, std::borrow::Cow<'a, [u8]>)>;
+
+/// Write a mod's folder whole: into `.staging-<id>`, then over the old one in one rename. A folder that has these files
+/// already is left alone. The caller holds [`lock`].
+pub fn put_dir(mods: &Path, id: &str, files: &Files, gate: Gate) -> Result<(), String> {
+    let (dir, stage) = (mods.join(id), mods.join(format!(".staging-{id}")));
+    if files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == **b)) {
+        return Ok(());
+    }
+    gate(id)?;
+    if !dir.exists() {
+        room(mods)?;
+    }
+    rmtree(&stage);
+    let r = files
+        .iter()
+        .try_for_each(|(n, b)| {
+            let p = stage.join(n);
+            p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| std::fs::write(&p, b)).map_err(|e| {
+                eprintln!("mods: {}: {e}", p.display());
+                io_reason(&e).to_string()
+            })
+        })
+        .and_then(|_| gate(id))
+        .and_then(|_| if swap_dir(&stage, &dir) { Ok(()) } else { Err("The old copy is in use. Restart the game first.".into()) });
+    if r.is_err() {
+        rmtree(&stage);
+    }
+    r
+}
+
+/// Err: the folder has as many mods as the game takes. One that is being removed leaves at the next launch.
+pub fn room(mods: &Path) -> Result<(), String> {
+    if subdirs(mods).len() < melee_data::modreg::MODS_MAX {
+        return Ok(());
+    }
+    Err(format!("The game takes {} mods. {}", melee_data::modreg::MODS_MAX, if pending(mods).is_empty() { "Remove one first." } else { "Restart to finish removing." }))
+}
+
 /// The mod folders (no dot folders, not `_incoming`).
 pub fn subdirs(mods: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(mods)
@@ -174,47 +224,64 @@ pub fn subdirs(mods: &Path) -> Vec<String> {
     v
 }
 
-fn enabled_lines(mods: &Path) -> Option<Vec<String>> {
-    std::fs::read_to_string(mods.join("enabled.txt")).ok().map(|t| t.lines().map(|l| l.trim_end_matches([' ', '\r']).to_string()).collect())
-}
-
-/// Whether the mod is in the next-boot set (no enabled.txt: every mod is).
-pub fn enabled_query(mods: &Path, id: &str) -> bool {
-    enabled_lines(mods).is_none_or(|l| l.iter().any(|x| x.eq_ignore_ascii_case(id)))
-}
-
-/// Add / remove `id` in enabled.txt; with no enabled.txt everything is on: adding is a no-op, removing writes the
-/// file with every other folder (`nc_enabled_edit` / `nc_enabled_materialize`). On also takes back a pending removal.
-/// The caller holds [`lock`].
-pub fn enabled_edit(mods: &Path, id: &str, on: bool, also_off: &[String]) -> std::io::Result<()> {
-    if on {
-        keep(mods, id)?;
+/// enabled.txt. None: there is none, and every mod is on. Any other trouble reading it is an error.
+fn enabled_text(mods: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(mods.join("enabled.txt")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        r => r.map(Some),
     }
-    let mut lines = match enabled_lines(mods) {
-        Some(l) => l,
-        None if on && also_off.is_empty() => return Ok(()),
-        None => subdirs(mods).into_iter().filter(|n| !n.eq_ignore_ascii_case("targettest")).collect(),
+}
+
+fn line_id(line: &str) -> &str {
+    std::str::from_utf8(melee_data::modreg::enabled_id(line.as_bytes())).unwrap_or("")
+}
+
+fn has(ids: &[String], id: &str) -> bool {
+    ids.iter().any(|x| x.eq_ignore_ascii_case(id))
+}
+
+/// Whether the mod is in the next-boot set.
+pub fn enabled_query(mods: &Path, id: &str) -> std::io::Result<bool> {
+    Ok(enabled_text(mods)?.is_none_or(|t| t.lines().any(|l| line_id(l).eq_ignore_ascii_case(id))))
+}
+
+/// Mods on and off in enabled.txt, whose comments stay. With no enabled.txt everything is on: only turning one off
+/// writes it, with every other folder (`nc_enabled_edit` / `nc_enabled_materialize`). On also takes back a pending
+/// removal. The caller holds [`lock`].
+pub fn enabled_edit(mods: &Path, on: &[String], off: &[String]) -> std::io::Result<()> {
+    let old = enabled_text(mods)?;
+    on.iter().try_for_each(|id| keep(mods, id).map(|_| ()))?;
+    let old = match old {
+        None if off.is_empty() => return Ok(()),
+        t => t.unwrap_or_else(|| subdirs(mods).iter().filter(|n| !n.eq_ignore_ascii_case("targettest")).map(|n| format!("{n}\n")).collect()),
     };
-    lines.retain(|l| !l.is_empty() && !also_off.iter().any(|o| o.eq_ignore_ascii_case(l)) && (on || !l.eq_ignore_ascii_case(id)));
-    if on && !lines.iter().any(|l| l.eq_ignore_ascii_case(id)) {
-        lines.push(id.to_string());
-    }
-    let mut t = lines.join("\n");
-    t.push('\n');
-    super::queue::write_atomic(&mods.join("enabled.txt"), t.as_bytes())
+    // a comment outlives the mod it stood behind
+    let mut lines: Vec<&str> = old.lines().map(|l| if has(off, line_id(l)) { l.find('#').map_or("", |h| &l[h..]) } else { l }).filter(|l| !l.is_empty()).collect();
+    lines.extend(on.iter().map(String::as_str).filter(|id| !old.lines().any(|l| line_id(l).eq_ignore_ascii_case(id))));
+    super::queue::write_atomic(&mods.join("enabled.txt"), (lines.join("\n") + "\n").as_bytes())
 }
 
-/// Turn a mod on; what replaces the same files goes off (the newest wins), and those are named. The caller holds
-/// [`lock`].
-pub fn turn_on(mods: &Path, id: &str) -> std::io::Result<Vec<String>> {
+/// Turn a mod on; the others that replace the same files (`over`, from [`conflicts`]) go off: the newest wins. Returns
+/// the names of those. The caller holds [`lock`].
+pub fn turn_on(mods: &Path, id: &str, over: Vec<String>) -> std::io::Result<Vec<String>> {
+    let mut off = Vec::new();
+    for o in over {
+        if enabled_query(mods, &o)? {
+            off.push(o);
+        }
+    }
+    enabled_edit(mods, &[id.to_string()], &off)?;
+    Ok(off.into_iter().map(|o| meta(mods, &o).and_then(|j| Some(j.get("name")?.str()?.to_string())).unwrap_or(o)).collect())
+}
+
+/// The mods that cannot be on with an installed one.
+pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
     let (mut targets, own) = json_targets(mods, id);
     if targets.is_empty() {
         list_files(&mods.join(id).join("files"), "", 0, &mut targets);
     }
     let theirs = find_conflicts(mods, id, &targets);
-    let off: Vec<String> = subdirs(mods).into_iter().filter(|n| [&own, &theirs].iter().any(|v| v.iter().any(|x| x.eq_ignore_ascii_case(n))) && enabled_query(mods, n)).collect();
-    enabled_edit(mods, id, true, &off)?;
-    Ok(off.into_iter().map(|o| meta(mods, &o).and_then(|j| Some(j.get("name")?.str()?.to_string())).unwrap_or(o)).collect())
+    subdirs(mods).into_iter().filter(|n| has(&own, n) || has(&theirs, n)).collect()
 }
 
 fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
@@ -256,11 +323,6 @@ fn find_conflicts(mods: &Path, id: &str, targets: &[String]) -> Vec<String> {
             targets.iter().any(|t| theirs.iter().any(|x| x.eq_ignore_ascii_case(t)) || mods.join(n).join("files").join(t).is_file()) || conf.iter().any(|c| c.eq_ignore_ascii_case(id))
         })
         .collect()
-}
-
-fn write(p: &Path, b: &[u8]) -> std::io::Result<()> {
-    p.parent().map_or(Ok(()), std::fs::create_dir_all)?;
-    std::fs::write(p, b)
 }
 
 fn fnv64(b: &[u8]) -> u64 {
@@ -323,7 +385,7 @@ fn costume_partner(f: usize) -> Option<usize> {
 /// contract). The post's portrait and stock icon (`csp`, `stock`: the media host's PNGs) are carried into the skin as
 /// `.gxtex` files (skin_store::write_mod); a file without them, or one whose picture cannot be converted, shows the
 /// default art.
-pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &mut dyn FnMut(String)) -> Result<Done, String> {
+pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, gate: Gate, log: &mut dyn FnMut(String)) -> Result<Done, String> {
     use melee_engine::skins_host::{PartnerSource, SkinMod, SkinSource};
     let several = files.len() > 1;
     let (mut first_err, given) = (String::new(), files.len());
@@ -407,7 +469,7 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &m
             continue;
         }
         let prov = crate::skin_store::Provenance { title: costume_name(post.title, &f.color, several), author: post.author.to_string(), page_url: post.page.to_string() };
-        match crate::skin_store::write_mod(mods, &src, &prov, &f.data, partner.as_ref().map(|p| p.0.data.as_slice()), f.csp.as_deref(), f.stock.as_deref()) {
+        match crate::skin_store::write_mod(mods, &src, &prov, &f.data, partner.as_ref().map(|p| p.0.data.as_slice()), f.csp.as_deref(), f.stock.as_deref(), gate) {
             Ok((dir, _, like)) => {
                 let id = crate::skin_store::mod_id(&src);
                 log(format!("install {}: file {} ({}): {id} ({} colour {like}{})", post.id, f.file_id, f.filename, FIGHTERS[fighter].label, partner.as_ref().map_or(String::new(), |p| format!(", with file {}", p.0.file_id))));
@@ -418,8 +480,7 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, log: &m
             Err(e) => {
                 log(format!("install {}: file {} ({}): {e}", post.id, f.file_id, f.filename));
                 if first_err.is_empty() {
-                    // only the disk's trouble is news for the player
-                    first_err = [DISK_FULL, NO_WRITE].into_iter().find(|r| *r == e).unwrap_or("Nothing in this post could be installed.").into();
+                    first_err = e;
                 }
             }
         }
@@ -565,7 +626,7 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
     }
     let (mut installed, mut off, wanted) = (0, Vec::<String>::new(), groups.len());
     for g in groups {
-        let mut sub: Vec<&Plan> = plans.iter().filter(|p| p.group == g).take(64).collect();
+        let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == g).take(64).collect();
         // prefix-named stages (GrPs ...) read the .usd on an American disc: the .dat is mirrored there unless the post has one
         let mut extra: Vec<(usize, String)> = Vec::new();
         for (k, p) in sub.iter().enumerate() {
@@ -585,29 +646,17 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
         if cat == "stage" && !title.contains(&grp_name) {
             title += &format!(" ({})", grp_name.chars().take(28).collect::<String>());
         }
-        let stage_dir = mods.join(format!(".staging-{mod_id}"));
-        let final_dir = mods.join(&mod_id);
         let _lock = lock(mods);
-        rmtree(&stage_dir);
         let mut targets: Vec<String> = Vec::new();
-        let mut wrote = Ok(());
-        let mut nf = 0;
+        let mut files: Files = Vec::new();
         for (k, p) in sub.iter().enumerate() {
             let data = &input[p.input].data;
             let mut ts = p.targets.clone();
             ts.extend(extra.iter().filter(|e| e.0 == k).map(|e| e.1.clone()));
             for t in ts {
-                wrote = wrote.and_then(|_| write(&stage_dir.join("files").join(&t), data));
-                nf += 1;
+                files.push((format!("files/{t}"), data.into()));
                 targets.push(t);
             }
-        }
-        if let Err(e) = wrote {
-            rmtree(&stage_dir);
-            if first_err.is_empty() {
-                first_err = io_reason(&e).into();
-            }
-            continue;
         }
         let conf = find_conflicts(mods, &mod_id, &targets);
         let desc = format!(
@@ -637,34 +686,24 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             targets.iter().map(|t| q(t)).collect::<Vec<_>>().join(", "),
             files_json.join(", ")
         );
-        sub.clear();
-        if let Err(e) = write(&stage_dir.join("mod.json"), json.as_bytes()) {
-            rmtree(&stage_dir);
-            first_err = io_reason(&e).into();
-            continue;
-        }
-        if !(env.can_commit)() {
-            rmtree(&stage_dir);
-            first_err = "Install stopped: you went online or the game is closing. Try again offline.".into();
-            break;
-        }
-        if !swap_dir(&stage_dir, &final_dir) {
-            rmtree(&stage_dir);
-            first_err = "The old copy is in use. Restart the game first.".into();
-            continue;
-        }
+        files.push(("mod.json".into(), json.into_bytes().into()));
         // on for the next boot; whatever else replaces the same files goes off (the newest install wins)
-        match turn_on(mods, &mod_id) {
+        let put = put_dir(mods, &mod_id, &files, env.gate).and_then(|_| turn_on(mods, &mod_id, conf).map_err(|e| io_reason(&e).into()));
+        match put {
             Ok(names) => off.extend(names),
-            Err(e) => log(format!("install {}: could not update enabled.txt: {e}", post.id)),
+            Err(e) => {
+                log(format!("install {}: {mod_id}: {e}", post.id));
+                first_err = e;
+                continue;
+            }
         }
         installed += 1;
-        log(format!("install {}: {mod_id}: {nf} file(s) for {grp_name}", post.id));
+        log(format!("install {}: {mod_id}: {} file(s) for {grp_name}", post.id, targets.len()));
     }
     if installed == 0 {
         return Err(if first_err.is_empty() { "Nothing in this post could be installed.".into() } else { first_err });
     }
-    let note = off.first().map_or(String::new(), |n| turned_off(n));
+    let note = turned_off(&off);
     let msg = format!("Installed {installed} mod{}. Restart the game to use {}. {note}", if installed == 1 { "" } else { "s" }, if installed == 1 { "it" } else { "them" });
     Ok(Done { msg: msg.trim_end().into(), note, good: installed, bad: input.len() - plans.len() + wanted - installed })
 }
@@ -711,9 +750,7 @@ pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zi
                 continue;
             }
         }
-        let stage = mods.join(format!(".staging-{id}"));
-        rmtree(&stage);
-        let mut n = 0;
+        let mut files: Files = vec![(".nucleus-bundle".into(), tag.as_bytes().into())];
         let pre = format!("mods/{id}/");
         for e in zip.entries.iter().filter(|e| e.name.len() > pre.len() && e.name.get(..pre.len()).is_some_and(|p| p.eq_ignore_ascii_case(&pre))) {
             let rel = &e.name[pre.len()..];
@@ -721,34 +758,18 @@ pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zi
                 continue;
             }
             if !rel_ok(rel) {
-                rmtree(&stage);
                 return Err(format!("The zip has an unsafe path ({}).", e.name));
             }
-            let data = zip.read(e).map_err(|err| {
-                rmtree(&stage);
-                format!("Could not unpack {}: {err}.", e.name)
-            })?;
+            let data = zip.read(e).map_err(|err| format!("Could not unpack {}: {err}.", e.name))?;
             total += data.len();
             if total > 512 << 20 {
-                rmtree(&stage);
                 return Err("This zip is too big to install at once.".into());
             }
-            if let Err(e) = write(&stage.join(rel), &data) {
-                rmtree(&stage);
-                return Err(io_reason(&e).into());
-            }
-            n += 1;
+            files.push((rel.into(), data.into()));
         }
-        if write(&stage.join(".nucleus-bundle"), tag.as_bytes()).is_err() || !(env.can_commit)() {
-            rmtree(&stage);
-            return Err("Install stopped: you went online or the game is closing. Try again offline.".into());
-        }
-        if !swap_dir(&stage, &dest) {
-            rmtree(&stage);
-            return Err(format!("Cannot put {id} in the mods folder."));
-        }
-        off.extend(turn_on(mods, id).map_err(|_| format!("Installed {id} but could not enable it in enabled.txt."))?);
-        log(format!("bundle: mods/{id}: {n} files"));
+        put_dir(mods, id, &files, env.gate)?;
+        off.extend(turn_on(mods, id, conflicts(mods, id)).map_err(|e| io_reason(&e))?);
+        log(format!("bundle: mods/{id}: {} files", files.len() - 1));
         done.push(id.clone());
     }
     if done.is_empty() {
@@ -758,7 +779,7 @@ pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zi
     for k in &kept {
         msg += &format!(" Kept your own {k}.");
     }
-    Ok(Done { msg, note: off.first().map_or(String::new(), |n| turned_off(n)), good: done.len(), bad: kept.len() })
+    Ok(Done { msg, note: turned_off(&off), good: done.len(), bad: kept.len() })
 }
 
 /// A crash mid-install leaves `.staging-*` folders: removed at the next start. The old copy goes back where the crash
@@ -769,9 +790,15 @@ pub fn clean_staging(mods: &Path) -> usize {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with(".staging-") && e.path().is_dir() {
-                let back = name.strip_prefix(".staging-old-").map(|id| mods.join(id)).filter(|to| !to.exists());
-                if back.is_none_or(|to| std::fs::rename(e.path(), to).is_err()) {
-                    rmtree(&e.path());
+                match name.strip_prefix(".staging-old-").map(|id| mods.join(id)).filter(|to| !to.exists()) {
+                    None => rmtree(&e.path()),
+                    // the only copy: it stays until a launch can put it back
+                    Some(to) => {
+                        if let Err(err) = std::fs::rename(e.path(), &to) {
+                            eprintln!("mods: {name} could not be put back yet: {err}");
+                            continue;
+                        }
+                    }
                 }
                 n += 1;
             }
@@ -819,7 +846,7 @@ mod tests {
         let post = Post { id: 7, title: "Pumpkin", author: "a", page: "p", updated: "u", installed_at: "i".into() };
         let input = [LooseIn { file_id: 1, cat: FC_STAGE, filename: "Pumpkin - GrOp.dat".into(), stem: "GrOp.dat".into(), data: skin }];
         let mut reference = |p: &str| (p == "GrOp.dat").then(|| game.clone());
-        let mut env = Env { reference: &mut reference, can_commit: &|| true };
+        let mut env = Env { reference: &mut reference, gate: &|_| Ok(()) };
         let mut logs = Vec::new();
         let r = install_loose(&dir, &post, &input, &mut env, &mut |l| logs.push(l));
         assert!(r.is_ok(), "{r:?} {logs:?}");
@@ -833,17 +860,17 @@ mod tests {
         let t = super::super::installed::tests::Tmp::new("install-newest");
         let tune = || [&b" HALPST"[..], &[0; 40]].concat();
         let mut reference = |p: &str| (p == "audio/x.hps").then(Vec::new);
-        let mut env = Env { reference: &mut reference, can_commit: &|| true };
+        let mut env = Env { reference: &mut reference, gate: &|_| Ok(()) };
         let mut loose = |id, title| {
             let input = [LooseIn { file_id: 1, cat: FC_AUDIO, filename: "x.hps".into(), stem: String::new(), data: tune() }];
             install_loose(&t.0, &Post { id, title, author: "a", page: "", updated: "", installed_at: String::new() }, &input, &mut env, &mut |_| {}).unwrap().note
         };
         assert_eq!((loose(1, "Slow Waltz"), loose(2, "Fast Waltz")), (String::new(), "Turned off Slow Waltz: it replaces the same file.".to_string()));
-        assert!(!enabled_query(&t.0, "nucleus-1-audio") && enabled_query(&t.0, "nucleus-2-audio"));
+        assert!(!enabled_query(&t.0, "nucleus-1-audio").unwrap() && enabled_query(&t.0, "nucleus-2-audio").unwrap());
         let zip = crate::cosmetics_import::tests::zip(&[("mods/pack/mod.json", b"{}"), ("mods/pack/files/audio/x.hps", &tune())]);
         let r = install_bundle(&t.0, &post(3), crate::cosmetics_import::Zip::parse(zip).unwrap(), &mut env, &mut |_| {}).unwrap();
         assert_eq!((r.note.as_str(), r.good), ("Turned off Fast Waltz: it replaces the same file.", 1));
-        assert!(!enabled_query(&t.0, "nucleus-2-audio") && enabled_query(&t.0, "pack"));
+        assert!(!enabled_query(&t.0, "nucleus-2-audio").unwrap() && enabled_query(&t.0, "pack").unwrap());
     }
     #[test]
     fn a_crash_between_renames_loses_nothing() {
@@ -856,6 +883,47 @@ mod tests {
         assert_eq!(subdirs(&t.0), ["x", "y"]);
         assert_eq!((std::fs::read(t.0.join("x/files/a")).unwrap(), std::fs::read(t.0.join("y/files/a")).unwrap()), (b"the only copy".to_vec(), b"new".to_vec()));
         assert!(std::fs::read_dir(&t.0).unwrap().count() == 2);
+        // the only copy cannot be put back now: it waits
+        #[cfg(windows)]
+        {
+            t.put(".staging-old-z/files/a", "the only copy");
+            let held = std::fs::File::open(t.0.join(".staging-old-z/files/a")).unwrap();
+            assert_eq!(clean_staging(&t.0), 0);
+            drop(held);
+            assert_eq!((clean_staging(&t.0), std::fs::read(t.0.join("z/files/a")).unwrap()), (1, b"the only copy".to_vec()));
+        }
+    }
+    /// The player's own file: a byte order mark, comments and spaces, as the mount reads it.
+    #[test]
+    fn enabled_txt_is_the_players() {
+        let t = super::super::installed::tests::Tmp::new("enabled");
+        let (one, two) = (["one".to_string()], ["two".to_string()]);
+        let text = "\u{feff}one\r\n# my mods\r\n  Two  # the good one\r\n";
+        t.put("enabled.txt", text);
+        assert!(enabled_query(&t.0, "one").unwrap() && enabled_query(&t.0, "two").unwrap() && !enabled_query(&t.0, "# my mods").unwrap());
+        enabled_edit(&t.0, &[one, two.clone()].concat(), &[]).unwrap();
+        assert_eq!(t.on(), text.lines().collect::<Vec<_>>());
+        enabled_edit(&t.0, &["three".to_string()], &two).unwrap();
+        assert_eq!(t.on(), ["\u{feff}one", "# my mods", "# the good one", "three"]);
+        // unreadable is not "no file"
+        let bad = b"one\n\xff\xfe\n";
+        std::fs::write(t.0.join("enabled.txt"), bad).unwrap();
+        assert!(enabled_edit(&t.0, &two, &[]).is_err() && enabled_query(&t.0, "one").is_err());
+        assert_eq!(std::fs::read(t.0.join("enabled.txt")).unwrap(), bad);
+    }
+    /// The gate is asked for every part of a post, and once more when it is written.
+    #[test]
+    fn a_closed_gate_leaves_the_folder_alone() {
+        let t = super::super::installed::tests::Tmp::new("gate");
+        let two = || vec![cin(1, &["PlyFox5K_Share_joint"]), cin(2, &["PlyFox5KGr_Share_joint"])];
+        for (open, in_place) in [(0, 0), (1, 0), (2, 1), (3, 1), (4, 2)] {
+            let left = std::cell::Cell::new(open);
+            let gate = |_: &str| if left.replace(left.get() - 1) > 0 { Ok(()) } else { Err("closed".to_string()) };
+            let r = install_costumes(&t.0, &post(1), two(), &gate, &mut |_| {});
+            assert_eq!((r.map_or(0, |d| d.good), subdirs(&t.0).len()), (in_place, in_place), "{open}");
+            subdirs(&t.0).iter().for_each(|d| rmtree(&t.0.join(d)));
+            assert!(!std::fs::read_dir(&t.0).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(".staging-")));
+        }
     }
     /// Two installers on one skin at once: the second waits and finds it done.
     #[test]
@@ -863,7 +931,7 @@ mod tests {
         let t = super::super::installed::tests::Tmp::new("race");
         std::thread::scope(|s| {
             for _ in 0..6 {
-                s.spawn(|| (0..5).for_each(|_| assert_eq!(install_costumes(&t.0, &post(1), vec![cin(1, &["PlyFox5K_Share_joint"])], &mut |_| {}).unwrap().bad, 0)));
+                s.spawn(|| (0..5).for_each(|_| assert_eq!(install_costumes(&t.0, &post(1), vec![cin(1, &["PlyFox5K_Share_joint"])], &|_| Ok(()), &mut |_| {}).unwrap().bad, 0)));
             }
         });
         assert_eq!(subdirs(&t.0).len(), 1);
@@ -873,7 +941,7 @@ mod tests {
     fn some_of_a_post_is_counted() {
         let t = super::super::installed::tests::Tmp::new("some");
         let files = vec![cin(1, &["PlyFox5K_Share_joint"]), cin(2, &["PlyFox5KGr_Share_joint"]), cin(3, &["nothing"])];
-        let r = install_costumes(&t.0, &post(1), files, &mut |_| {}).unwrap();
+        let r = install_costumes(&t.0, &post(1), files, &|_| Ok(()), &mut |_| {}).unwrap();
         assert_eq!((r.good, r.bad), (2, 1));
     }
     #[test]
@@ -882,7 +950,7 @@ mod tests {
         // a mods folder that is a file
         let t = super::super::installed::tests::Tmp::new("full");
         t.put("mods", "");
-        let r = install_costumes(&t.0.join("mods"), &post(1), vec![cin(1, &["PlyFox5K_Share_joint"])], &mut |_| {});
+        let r = install_costumes(&t.0.join("mods"), &post(1), vec![cin(1, &["PlyFox5K_Share_joint"])], &|_| Ok(()), &mut |_| {});
         assert_eq!(r.unwrap_err(), NO_WRITE);
     }
     #[test]
@@ -926,7 +994,7 @@ mod tests {
         let mut log = Vec::new();
         let f = cin(7271, &["PlyPeach5K_Share_joint", "PlyPeach5K_Share_matanim_joint"]);
         let sha = melee_data::sysfiles::sha256(&f.data);
-        let r = install_costumes(&mods, &post(12816), vec![f], &mut |l| log.push(l));
+        let r = install_costumes(&mods, &post(12816), vec![f], &|_| Ok(()), &mut |l| log.push(l));
         assert!(r.as_ref().is_ok_and(|d| d.msg.starts_with("Installed 1 skin (") && d.bad == 0), "{r:?} {log:?}");
         let id = format!("skins-nucleus-{}", &melee_engine::skins_host::hex32(&sha)[..16]);
         assert_eq!(mods_in(&mods), vec![id.clone()]);
@@ -944,7 +1012,7 @@ mod tests {
         let mut f = cin(7272, &["PlyPeach5K_Share_joint"]);
         f.csp = Some(crate::skin_art::test_png(136, 188, &|_, _| [250, 120, 200, 255]));
         f.stock = Some(b"not a png".to_vec());
-        let r = install_costumes(&mods, &post(12816), vec![f], &mut |l| log.push(l));
+        let r = install_costumes(&mods, &post(12816), vec![f], &|_| Ok(()), &mut |l| log.push(l));
         assert!(r.is_ok(), "{r:?} {log:?}");
         let id = mods_in(&mods).remove(0);
         let j = std::fs::read_to_string(mods.join(&id).join("mod.json")).unwrap();
@@ -962,7 +1030,7 @@ mod tests {
         let mods = tmp_mods("ic");
         let mut log = Vec::new();
         // Popo orange (colour 2) with Nana aqua (colour 2): one skin with its partner
-        let r = install_costumes(&mods, &post(1), vec![cin(1, &["PlyPopo5KOr_Share_joint"]), cin(2, &["PlyNana5KAq_Share_joint"])], &mut |l| log.push(l));
+        let r = install_costumes(&mods, &post(1), vec![cin(1, &["PlyPopo5KOr_Share_joint"]), cin(2, &["PlyNana5KAq_Share_joint"])], &|_| Ok(()), &mut |l| log.push(l));
         assert!(r.is_ok(), "{r:?} {log:?}");
         let m = mods_in(&mods);
         assert_eq!(m.len(), 1);
@@ -970,7 +1038,7 @@ mod tests {
         assert!(j.contains("\"partner_file\": 2") && j.contains("PlyNana5KAq_Share_joint"), "{j}");
         // Zelda with her Sheik of the same colour: one skin with its partner
         let z = tmp_mods("zelda");
-        let r = install_costumes(&z, &post(3), vec![cin(8, &["PlyZelda5KRe_Share_joint"]), cin(9, &["PlySeak5KRe_Share_joint"])], &mut |l| log.push(l));
+        let r = install_costumes(&z, &post(3), vec![cin(8, &["PlyZelda5KRe_Share_joint"]), cin(9, &["PlySeak5KRe_Share_joint"])], &|_| Ok(()), &mut |l| log.push(l));
         assert!(r.is_ok() && mods_in(&z).len() == 1, "{r:?} {log:?}");
         let _ = std::fs::remove_dir_all(&z);
         // Popo alone, Popo with a Nana of another colour, Nana alone: nothing installed
@@ -982,7 +1050,7 @@ mod tests {
         ] {
             let d = tmp_mods("ic_bad");
             let mut log = Vec::new();
-            assert!(install_costumes(&d, &post(2), files, &mut |l| log.push(l)).is_err());
+            assert!(install_costumes(&d, &post(2), files, &|_| Ok(()), &mut |l| log.push(l)).is_err());
             assert!(mods_in(&d).is_empty(), "{log:?}");
             let _ = std::fs::remove_dir_all(&d);
         }
@@ -996,7 +1064,7 @@ mod tests {
         // two Nana aqua files: the one with Popo's stem pairs
         let d = tmp_mods("ic_stem");
         let mut log = Vec::new();
-        let r = install_costumes(&d, &post(4), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Ice.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        let r = install_costumes(&d, &post(4), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Ice.dat", "PlyNana5KAq_Share_joint")], &|_| Ok(()), &mut |l| log.push(l));
         assert!(r.is_ok(), "{r:?} {log:?}");
         let m = mods_in(&d);
         assert_eq!(m.len(), 1);
@@ -1005,14 +1073,14 @@ mod tests {
         // two Nana aqua files and no stem match: nothing, logged as ambiguous
         let d = tmp_mods("ic_amb");
         let mut log = Vec::new();
-        let r = install_costumes(&d, &post(5), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Wind.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        let r = install_costumes(&d, &post(5), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint"), named(3, "PlNnAq Wind.dat", "PlyNana5KAq_Share_joint")], &|_| Ok(()), &mut |l| log.push(l));
         assert!(r.is_err() && mods_in(&d).is_empty());
         assert!(log.iter().any(|l| l.contains("stays retail: partner ambiguous")), "{log:?}");
         let _ = std::fs::remove_dir_all(&d);
         // two Popo orange and one Nana: only the Popo whose stem matches gets her; the other is ambiguous, not guessed
         let d = tmp_mods("ic_two_mains");
         let mut log = Vec::new();
-        let r = install_costumes(&d, &post(6), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlPpOr Fire.dat", "PlyPopo5KOr_Share_joint"), named(3, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint")], &mut |l| log.push(l));
+        let r = install_costumes(&d, &post(6), vec![named(1, "PlPpOr Ice.dat", "PlyPopo5KOr_Share_joint"), named(2, "PlPpOr Fire.dat", "PlyPopo5KOr_Share_joint"), named(3, "PlNnAq Fire.dat", "PlyNana5KAq_Share_joint")], &|_| Ok(()), &mut |l| log.push(l));
         assert!(r.is_ok(), "{r:?} {log:?}");
         let m = mods_in(&d);
         assert_eq!(m.len(), 1);

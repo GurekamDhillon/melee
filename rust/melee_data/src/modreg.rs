@@ -619,6 +619,17 @@ fn read_text_file(path: &Path) -> Option<Bytes> {
     Some(d)
 }
 
+/// The mod a line of enabled.txt names: without its `# comment`, spaces and byte order mark. Empty: none.
+pub fn enabled_id(line: &[u8]) -> &[u8] {
+    let mut line = line.split(|&c| c == b'#').next().unwrap_or_default();
+    loop {
+        line = match line {
+            [b' ' | b'\t' | b'\r', rest @ ..] | [0xEF, 0xBB, 0xBF, rest @ ..] | [rest @ .., b' ' | b'\t' | b'\r'] => rest,
+            _ => return line,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct ModSet {
     pub dir: PathBuf,
@@ -768,27 +779,7 @@ impl ModSet {
                 Some(n) => (&text[pos..pos + n], Some(pos + n + 1)),
                 None => (&text[pos..], None),
             };
-            if let Some(h) = line.iter().position(|&c| c == b'#') {
-                line = &line[..h];
-            }
-            let mut a = 0;
-            loop {
-                let c = line.get(a).copied().unwrap_or(0);
-                let bom = line.get(a) == Some(&0xEF) && line.get(a + 1) == Some(&0xBB) && line.get(a + 2) == Some(&0xBF);
-                if c == b' ' || c == b'\t' || c == b'\r' || bom {
-                    a += if c == 0xEF { 3 } else { 1 };
-                } else {
-                    break;
-                }
-            }
-            let mut line = &line[a.min(line.len())..];
-            while let Some(&l) = line.last() {
-                if l == b' ' || l == b'\t' || l == b'\r' {
-                    line = &line[..line.len() - 1];
-                } else {
-                    break;
-                }
-            }
+            line = enabled_id(line);
             if !line.is_empty() {
                 match self.find(line) {
                     None => self.log.push(format!(

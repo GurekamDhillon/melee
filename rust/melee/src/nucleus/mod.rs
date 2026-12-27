@@ -86,12 +86,12 @@ struct Inner {
     loaded_mods: Loaded,
     /// The mods folder is to be read again.
     rescan: bool,
-    /// Changes on every change of `mods` or `said`.
+    /// Changes on every change of `mods` or `note`.
     mods_ver: u64,
     /// The page's presses on installed mods, for the view thread.
     acts: Vec<Act>,
-    /// What the last press on a post led to, where that needs saying.
-    said: HashMap<i64, String>,
+    /// What the last press or install led to, where that needs saying, on that post's row. The next one replaces it.
+    note: Option<(i64, String)>,
     states: Arc<HashMap<i64, Status>>,
     query: Query,
     query_ver: u64,
@@ -179,11 +179,11 @@ impl Shared {
         let g = &mut *g;
         let _s = melee_engine::arena::SysScope::enter();
         let (Act::Press(id) | Act::Remove(id)) = a;
-        g.said.remove(&id);
+        g.note = None;
         g.mods_ver += 1;
         let queued = g.dq.find(id).map(|at| g.dq.it[at].state);
         if self.online.load(Relaxed) {
-            g.said.insert(id, ONLINE.into());
+            g.note = Some((id, ONLINE.into()));
         } else if matches!(queued, Some(St::Queued | St::Running)) {
             if matches!(a, Act::Press(_)) {
                 // out of the queue at once; a running install sees `cancel`, and puts nothing back
@@ -191,7 +191,7 @@ impl Shared {
                 self.cancel.fetch_or(queued == Some(St::Running), Relaxed);
             }
         } else if g.mods.iter().any(|m| m.post == id) {
-            g.dq.remove(id); // it is over, and so is what it said
+            g.dq.remove(id);
             g.acts.push(a);
         } else if let (Act::Press(_), Some(at)) = (a, g.cat.find(id)) {
             let m = &g.cat.m[at];
@@ -273,6 +273,8 @@ impl Engine {
         }
         let cache_cap = std::env::var("MELEE_NUCLEUS_CACHE_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&v| v > 0).unwrap_or(200) << 20;
         let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), wake: Condvar::new(), get: Box::new(|_, u, c, p| http::get(u, c, p)), sleep: sleep_unless, ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), cancel: AtomicBool::new(false), scan: Mutex::new(()), dir, mods, iso, api, cache_cap });
+        // known before a saved queue starts
+        sh.lock().loaded_mods.boot = melee_engine::geno_host::boot_mods().to_vec();
         Engine { sh, network: false, seen_ver: 0, seen_installed: 0 }
     }
 
@@ -718,6 +720,10 @@ fn rescan(sh: &Shared) {
 fn run_acts(sh: &Shared) {
     let acts = {
         let mut g = sh.lock();
+        if !sh.online.load(Relaxed) && g.note.as_ref().is_some_and(|n| n.1 == ONLINE) {
+            g.note = None;
+            g.mods_ver += 1;
+        }
         if !std::mem::take(&mut g.rescan) && g.acts.is_empty() {
             return;
         }
@@ -732,15 +738,14 @@ fn run_acts(sh: &Shared) {
         let r = match a {
             _ if sh.online.load(Relaxed) => Err(ONLINE.into()),
             Act::Remove(_) => installed::mark_removed(&sh.mods, &m.ids).map(|_| String::new()),
-            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.next),
+            Act::Press(_) if m.removing => installed::take_back(&sh.mods, &m.ids),
+            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.on),
         };
         rescan(sh);
         let (Ok(note) | Err(note)) = r;
-        if !note.is_empty() {
-            let mut g = sh.lock();
-            g.said.insert(id, note);
-            g.mods_ver += 1;
-        }
+        let mut g = sh.lock();
+        g.note = Some((id, note)).filter(|n| !n.1.is_empty());
+        g.mods_ver += 1;
     }
 }
 
@@ -753,7 +758,7 @@ fn states_of(g: &Inner) -> HashMap<i64, Status> {
             all.entry(t.id).or_insert(s);
         }
     }
-    for (id, note) in &g.said {
+    if let Some((id, note)) = &g.note {
         all.entry(*id).or_insert(Status { state: State::Failed, note: String::new() }).note = note.clone();
     }
     all
@@ -1115,7 +1120,6 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
                 Ok(s) => {
                     ok = true;
                     (msg, note) = s;
-                    rescan(sh); // the page goes from its percent straight to what is there now
                 }
                 Err(s) => {
                     msg = s;
@@ -1126,6 +1130,8 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
             },
         }
     }
+    // the page goes from its percent straight to what is there now, also after a post that went in only in part
+    rescan(sh);
     let mut g = sh.lock();
     g.cur_id = 0;
     if !ok && sh.cancel.load(Relaxed) {
@@ -1142,8 +1148,10 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
         sh.bump();
         return false;
     }
-    g.dq.finish(id, ok, if ok { &note } else { &msg });
+    g.dq.finish(id, ok, if ok { "" } else { &msg });
     if ok {
+        g.note = Some((id, note)).filter(|n| !n.1.is_empty());
+        g.mods_ver += 1;
         g.restart = true;
         g.installed += 1;
     }
@@ -1166,9 +1174,13 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
     if !why.is_empty() {
         return Err(why.into());
     }
-    if install::subdirs(&sh.mods).len() >= melee_data::modreg::MODS_MAX {
-        return Err("The game takes 256 mods. Remove one first.".into());
-    }
+    install::room(&sh.mods)?;
+    // the running game reads a mounted mod from its folder
+    let gate = |id: &str| match () {
+        _ if sh.halted() => Err("Stopped.".to_string()),
+        _ if sh.lock().loaded_mods.boot.iter().any(|b| b.eq_ignore_ascii_case(id)) => Err("The game is using it. Turn it off and restart first.".into()),
+        _ => Ok(()),
+    };
     let post = install::Post { id: m.id, title: &m.title, author: &m.author, page: &m.page, updated: &m.updated, installed_at: catalog::iso(catalog::now()) };
     let mut log = |s: String| sh.log(s);
     let paused = || Err("Paused.".into());
@@ -1196,7 +1208,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         }
         item_pct(sh, 85);
         let mut reference = |_: &str| None;
-        let mut env = install::Env { reference: &mut reference, can_commit: &|| !sh.halted() };
+        let mut env = install::Env { reference: &mut reference, gate: &gate };
         return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log).map(|d| (d.msg, d.note));
     }
     // the files: per-file download, else (a zip-only post, or the per-file address failed) an entry of the post's zip
@@ -1288,16 +1300,20 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         if sh.halted() {
             return paused();
         }
-        install::install_costumes(&sh.mods, &post, input, &mut log)
+        install::install_costumes(&sh.mods, &post, input, &gate, &mut log)
     } else {
         let input: Vec<install::LooseIn> = got.into_iter().map(|(f, d)| install::LooseIn { file_id: f.id, cat: f.cat, filename: f.filename.clone(), stem: f.stem.clone(), data: d }).collect();
         if disc.is_none() {
             *disc = melee_engine::gcm::Gcm::open(&sh.iso).ok();
         }
         let mut reference = |p: &str| disc.as_mut().and_then(|d| d.read_vanilla(p).ok());
-        let mut env = install::Env { reference: &mut reference, can_commit: &|| !sh.halted() };
+        let mut env = install::Env { reference: &mut reference, gate: &gate };
         install::install_loose(&sh.mods, &post, &input, &mut env, &mut log)
     };
+    // stopped between two parts: the rest goes in when its turn comes again
+    if sh.halted() && r.as_ref().map_or(true, |d| d.bad > 0) {
+        return paused();
+    }
     let d = r.map_err(|e| if first_err.is_empty() { e } else { format!("{e} ({first_err})") })?;
     let bad = d.bad + missing;
     if bad > 0 {
@@ -1650,7 +1666,7 @@ mod tests {
         // two at once act one after the other
         (e.act(Act::Press(1)), e.act(Act::Press(1)));
         assert_eq!(state(&mut e, 1).unwrap().0, State::On);
-        for (a, want) in [(Act::Press(1), State::OffNext), (Act::Remove(1), State::Removing), (Act::Press(1), State::On), (Act::Remove(1), State::Removing)] {
+        for (a, want) in [(Act::Press(1), State::OffNext), (Act::Remove(1), State::Removing), (Act::Press(1), State::OffNext), (Act::Remove(1), State::Removing)] {
             e.act(a);
             assert_eq!(state(&mut e, 1).unwrap().0, want);
         }
@@ -1708,11 +1724,60 @@ mod tests {
             assert_eq!(state(&mut e, id).unwrap().1, ONLINE);
         }
         assert_eq!((e.sh.lock().dq.it.len(), seen.lock().unwrap().len()), (1, 0));
-        assert!(e.sh.lock().mods[0].next && !t.0.join("mods/enabled.txt").exists());
-        // said until the next press
+        assert!(e.sh.lock().mods[0].on && !t.0.join("mods/enabled.txt").exists());
+        // said until the player is offline
+        e.act(Act::Press(2));
         e.set_online(false);
-        e.act(Act::Remove(2));
         assert!(state(&mut e, 2).is_none());
+    }
+
+    /// "Turned off M1" is over once M1 is on again.
+    #[test]
+    fn a_note_goes_with_the_next_act() {
+        let t = Tmp::new("note");
+        let (mut e, _) = installer(&t, pack());
+        for m in ["m1", "m2"] {
+            t.put(&format!("mods/{m}/files/x.dat"), m);
+        }
+        rescan(&e.sh);
+        let id = |m| -(fnv32(m) as i64);
+        // installed over both, then one of them turned on again, then the other
+        e.act(Act::Press(1));
+        queue_step(&e.sh, &mut None);
+        assert_eq!(state(&mut e, 1).unwrap(), (State::OnNext, "Turned off 2 mods that replace the same files.".into()));
+        for (m, over, note) in [("m1", 1, "Turned off Pack 1: it replaces the same file."), ("m2", id("m1"), "Turned off m1: it replaces the same file.")] {
+            e.act(Act::Press(id(m)));
+            assert_eq!(state(&mut e, id(m)).unwrap(), (State::OnNext, note.into()));
+            assert_eq!(state(&mut e, over).unwrap(), (State::Off, String::new()));
+        }
+    }
+
+    /// On but blocked: A turns it off and on.
+    #[test]
+    fn a_blocked_mod_can_be_turned_off() {
+        let t = Tmp::new("blocked");
+        let (mut e, _) = installer(&t, pack());
+        t.put("mods/m/mod.json", r#"{"requires":["gone"]}"#);
+        rescan(&e.sh);
+        let id = -(fnv32("m") as i64);
+        assert_eq!(state(&mut e, id).unwrap(), (State::Refused, "It needs gone (not installed).".into()));
+        for want in [State::Off, State::Refused, State::Off] {
+            e.act(Act::Press(id));
+            assert_eq!(state(&mut e, id).unwrap().0, want);
+        }
+    }
+
+    /// A queued or restored entry never swaps a folder the game reads from.
+    #[test]
+    fn a_mounted_folder_is_not_replaced() {
+        let t = Tmp::new("mounted");
+        let (mut e, _) = installer(&t, pack());
+        t.put("mods/pack1/.nucleus-bundle", "post:1");
+        e.set_loaded(Loaded { boot: vec!["Pack1".into()], ..Default::default() });
+        e.toggle(1);
+        e.set_processing(true);
+        queue_step(&e.sh, &mut None);
+        assert!(state(&mut e, 1).unwrap().1.contains("restart") && !t.0.join("mods/pack1/files").exists());
     }
 
     #[test]
@@ -1723,7 +1788,10 @@ mod tests {
         e.act(Act::Press(1));
         queue_step(&e.sh, &mut None);
         let (s, why) = state(&mut e, 1).unwrap();
-        assert!(s == State::Failed && why.contains("256 mods") && !seen.lock().unwrap().iter().any(|u| u.contains("download")));
+        assert!(s == State::Failed && why.contains("256 mods. Remove") && !seen.lock().unwrap().iter().any(|u| u.contains("download")));
+        // one that is being removed is still there until the next launch
+        installed::mark_removed(&e.sh.mods, &["m1".into()]).unwrap();
+        assert!(install::room(&e.sh.mods).unwrap_err().contains("Restart"));
     }
 
     #[test]

@@ -73,9 +73,10 @@ impl Mods {
         self.overlay.files.iter().filter(|f| f.disc.to_ascii_lowercase().starts_with("audio/")).map(|f| (f.disc.clone(), f.host.clone())).collect()
     }
 
-    /// The stages that a mounted mod replaces, a bit for each row of `modreg::RETAIL`.
+    /// The stages that a mounted mod replaces, a bit for each row of `modreg::RETAIL`. In a folder too: [`Mods::lookup`].
     pub fn stages(&self) -> u32 {
-        self.overlay.files.iter().map(|f| melee_data::modreg::skin_file_retail(f.disc.as_bytes())).filter(|r| *r >= 0).fold(0, |m, r| m | 1 << r)
+        let row = |name: &String| melee_data::modreg::skin_file_retail(name.as_bytes());
+        self.by_name.keys().map(row).filter(|r| *r >= 0).fold(0, |m, r| m | 1 << r)
     }
 
     /// Scan `dir`; `enabled` overrides enabled.txt when given.
@@ -237,7 +238,7 @@ mod tests {
             }
         };
         mk("p-base", r#"{"kind":"base"}"#, &[("PlCo.dat", "base"), ("PlWf.dat", "base")]);
-        mk("p-wolf", r#"{"kind":"fighter","requires":["p-base"]}"#, &[("PlWf.dat", "wolf"), ("audio/us/wolf.ssm", "s")]);
+        mk("p-wolf", r#"{"kind":"fighter","requires":["p-base"]}"#, &[("PlWf.dat", "wolf"), ("audio/us/wolf.ssm", "s"), ("audio/us/GrSt.dat", "s")]);
         mk("q-base", r#"{"kind":"base"}"#, &[("PlCo.dat", "q")]);
         mk("orphan", r#"{"kind":"fighter","requires":["nope"]}"#, &[("PlZz.dat", "z")]);
         let m = Mods::open(&d, None).unwrap();
@@ -248,6 +249,7 @@ mod tests {
         assert_eq!(read("plco.dat"), "base");
         assert_eq!(read("audio/us/wolf.ssm"), "s");
         assert_eq!(read("wolf.ssm"), "s");
+        assert_eq!(m.stages(), 1 << 6); // Yoshi's Story, by its bare name
         assert!(m.lookup("PlZz.dat").is_none());
         let m = Mods::open(&d, Some(&["p-wolf".into()])).unwrap();
         assert!(m.active.is_empty()); // its requirement is not enabled

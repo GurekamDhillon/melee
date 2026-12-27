@@ -6,7 +6,7 @@
 //! Most skins replace the background's joints too. For the stages in `ROWS` it is known which joints the match reads, so
 //! there the others are free.
 
-use crate::cosmetics::{class_like, Archive, Walk, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
+use crate::cosmetics::{class_like, classical_scale_free, Archive, Walk, JOBJ_CLASSICAL_SCALE, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
 use crate::skin_share::{Cache, Entry};
 use melee_engine::dat_custom::Bounds;
 use melee_runtime::jobj::{make_matrix_local, JOBJ_USE_QUATERNION};
@@ -53,11 +53,13 @@ struct Row {
     wait: &'static [(usize, usize)],
     /// The code uses it without a look whether it is there.
     needs: &'static [(usize, usize)],
-    /// The code starts its animation by its number.
+    /// The code starts its animation by its number, if the joint is there.
     started: &'static [(usize, usize)],
+    /// The model whose fog the match reads: Final Destination draws a colour until it is not the fog's (`grlast.c` 655).
+    fog: Option<usize>,
 }
 
-const FREE: Row = Row { stage: "", place: &[], wait: &[], needs: &[], started: &[] };
+const FREE: Row = Row { stage: "", place: &[], wait: &[], needs: &[], started: &[], fog: None };
 const ROWS: [Row; 6] = [
     // the code ties ground to these (grPs_803E1248); only model 5 has joints in this file
     Row { stage: "GrPs", place: &[(3, 0), (4, 0), (5, 0), (6, 0), (9, 0)], ..FREE },
@@ -71,6 +73,7 @@ const ROWS: [Row; 6] = [
         place: &[(3, 0), (7, 5)],
         wait: &[(4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (7, 2)],
         started: &[(4, 1), (4, 2), (4, 16), (5, 1), (5, 2), (6, 1), (6, 2), (7, 1), (7, 2), (8, 1), (8, 2)],
+        fog: Some(4),
         ..FREE
     },
     // the platforms and the water below them
@@ -281,12 +284,12 @@ impl<'a> Model<'a> {
         Ok(found)
     }
 
-    /// What a wait on these joints sees: flags and end frame of the first animation it finds. For every set alone, and for
-    /// every set started on top of another one, because that leaves the older animations it has no record for.
-    fn waits(&self, joints: Range<usize>, kinds: u32) -> Result<Vec<Option<(u32, u32)>>, Why> {
+    /// What a wait on these joints sees in every set: flags and end frame of the first animation it finds. `on_top`: also
+    /// for every set started on top of another one. A start by number leaves the older animations it has no record for.
+    fn waits(&self, joints: Range<usize>, kinds: u32, on_top: bool) -> Result<Vec<Option<(u32, u32)>>, Why> {
         let sets = (0..self.loops.len()).map(|s| self.hangs(joints.clone(), s, kinds)).collect::<Result<Vec<_>, _>>()?;
-        let mut seen = Vec::new();
-        for old in &sets {
+        let (alone, mut seen) = (vec![BTreeMap::new()], Vec::new());
+        for old in if on_top { &sets } else { &alone } {
             for new in &sets {
                 let mut on = old.clone();
                 on.extend(new);
@@ -297,11 +300,12 @@ impl<'a> Model<'a> {
         Ok(seen)
     }
 
-    /// How far joint `i`'s records are from the first one of each set. An animation started by number takes the `i`-th
-    /// record in memory, whatever the tree says (grAnime_801C7C1C).
-    fn order(&self, i: usize) -> Option<Vec<[Option<u32>; 3]>> {
-        let from = |(set, first): (&[Option<u32>; 3], &[Option<u32>; 3])| std::array::from_fn(|t| Some(set[t]?.wrapping_sub(first[t]?)));
-        Some(self.joints.get(i)?.sets.iter().zip(&self.joints[0].sets).map(from).collect())
+    /// The `i`-th record of each set in memory is joint `i`'s. An animation started by number takes that one, whatever the
+    /// tree says (grAnime_801C7C1C). Without the joint or the set nothing starts.
+    fn in_order(&self, i: usize) -> bool {
+        let Some(joint) = self.joints.get(i) else { return true };
+        let own = |t: usize, first: u32| Some(first + [0x14, 0xC, 0xC][t] * i as u32);
+        joint.sets.iter().zip(&self.joints[0].sets).all(|(set, first)| (0..3).all(|t| first[t].is_none_or(|f| set[t] == own(t, f))))
     }
 }
 
@@ -353,30 +357,27 @@ impl<'a> Pair<'a> {
         true
     }
 
-    /// Flags but those that only steer the drawing, rest pose, constraints, and the spline of a joint that has one.
-    fn desc(&mut self, x: u32, y: u32) -> Result<bool, Why> {
-        let (f, g) = (self.a.word(x + 4)?, self.b.word(y + 4)?);
-        let meshes = if (f | g) & (JOBJ_PTCL | JOBJ_SPLINE) == 0 { 0x10 } else { 0 };
-        Ok((f ^ g) & !RENDER_FLAGS == 0 && self.equal(x, y, 0x40, &[0, 4, 8, 0xC, meshes, 0x38]))
-    }
-
-    /// The first joint of two models, turned out of the plane z = 0 by so little that x and y stay the same to the bit.
-    /// Exporters leave such a turn there.
-    fn tilted(&mut self, x: u32, y: u32) -> Result<bool, Why> {
-        let plane = |f: &File, at: u32| -> Result<[u32; 6], Why> {
+    /// Flags but for the `free` ones, rest pose, constraints, and the spline of a joint that has one. `flat`: a turn
+    /// counts by what it does to the x and y of ground at z = 0. Exporters leave tiny ones and -0.0.
+    fn desc(&mut self, x: u32, y: u32, free: u32, flat: bool) -> Result<bool, Why> {
+        let plane = |f: &File, at: u32| -> Result<[f32; 6], Why> {
             let n = |k: u32| f.word(at + k).map(f32::from_bits);
             let v = |k: u32| -> Result<Vec3, Why> { Ok(Vec3 { x: n(k)?, y: n(k + 4)?, z: n(k + 8)? }) };
             let turn = v(0x14)?;
             let m = make_matrix_local(0, &v(0x20)?, &Quaternion { x: turn.x, y: turn.y, z: turn.z, w: 0.0 }, &v(0x2C)?, None).0;
-            Ok([m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]].map(f32::to_bits))
+            Ok([m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]])
         };
         let (f, g) = (self.a.word(x + 4)?, self.b.word(y + 4)?);
-        Ok((f ^ g) & !RENDER_FLAGS == 0 && f & JOBJ_USE_QUATERNION == 0 && self.equal(x + 0x20, y + 0x20, 0x18, &[]) && plane(self.a, x)? == plane(self.b, y)?)
+        let meshes = if (f | g) & (JOBJ_PTCL | JOBJ_SPLINE) == 0 { 0x10 } else { 0 };
+        let turn = if flat { [0x14, 0x18, 0x1C] } else { [0; 3] };
+        Ok((f ^ g) & !free == 0
+            && self.equal(x, y, 0x40, &[0, 4, 8, 0xC, meshes, 0x38, turn[0], turn[1], turn[2]])
+            && (!flat || plane(self.a, x)? == plane(self.b, y)?))
     }
 
-    /// The same joint, and in every set the same animation of it or none. `tilt`: a tiny turn is no difference.
-    fn joint(&mut self, p: &Joint, q: &Joint, tilt: bool) -> Result<bool, Why> {
-        if !self.desc(p.at, q.at)? && !(tilt && self.tilted(p.at, q.at)?) {
+    /// The same joint, and in every set the same animation of it or none.
+    fn joint(&mut self, p: &Joint, q: &Joint, free: u32, flat: bool) -> Result<bool, Why> {
+        if !self.desc(p.at, q.at, free, flat)? {
             return Ok(false);
         }
         for (x, y) in p.sets.iter().zip(&q.sets) {
@@ -392,7 +393,7 @@ impl<'a> Pair<'a> {
             }
             let (Some(x), Some(y)) = (x, y) else { continue };
             let same = match (self.a.ptr(x + 0xC)?, self.b.ptr(y + 0xC)?) {
-                (Some(x), Some(y)) => self.desc(x, y)?,
+                (Some(x), Some(y)) => self.desc(x, y, RENDER_FLAGS, false)?,
                 (x, y) => x == y,
             };
             if !same {
@@ -407,12 +408,14 @@ impl<'a> Pair<'a> {
     fn place(&mut self, m: &Model, i: usize, n: &Model, j: usize, ground: bool) -> Result<bool, Why> {
         let (mut i, mut j, mut flat) = (m.joints.get(i), n.joints.get(j), ground);
         while let (Some(p), Some(q)) = (i, j) {
-            flat = flat && p.moves(m.f)?.is_empty();
-            if !self.joint(p, q, flat && p.above.is_none())? {
+            let (still, w) = (p.moves(m.f)?.is_empty(), |k: u32| m.f.word(p.at + k));
+            flat = flat && still && w(4)? & JOBJ_USE_QUATERNION == 0;
+            let unit = still && classical_scale_free(false, &[w(0x20)?, w(0x24)?, w(0x28)?]);
+            if !self.joint(p, q, if unit { RENDER_FLAGS | JOBJ_CLASSICAL_SCALE } else { RENDER_FLAGS }, flat)? {
                 return Ok(false);
             }
-            // the joint keeps what is on it at z = 0: no turn about x or y, no z of its own
-            flat = flat && [0x14, 0x18, 0x34].iter().all(|k| m.f.word(p.at + k).is_ok_and(|w| w << 1 == 0));
+            // both joints keep what is on them at z = 0: no turn about x or y, no z of their own
+            flat = flat && [0x14, 0x18, 0x34].iter().all(|k| (m.f.word(p.at + k).unwrap_or(1) | n.f.word(q.at + k).unwrap_or(1)) << 1 == 0);
             (i, j) = (p.above.map(|i| &m.joints[i]), q.above.map(|j| &n.joints[j]));
         }
         Ok(i.is_none() && j.is_none() && m.loops == n.loops)
@@ -426,12 +429,12 @@ impl<'a> Pair<'a> {
         }
         for (i, (p, q)) in m.joints.iter().zip(&n.joints).enumerate() {
             let shapes = p.sets.iter().zip(&q.sets).all(|(x, y)| self.equal(x[2], y[2], 0xC, &[0, 4]));
-            if !shapes || p.above != q.above || !self.joint(p, q, false)? {
+            if !shapes || p.above != q.above || !self.joint(p, q, RENDER_FLAGS, false)? {
                 return Err(PARTS);
             }
             // no stage waits for shapes alone
             for kinds in [2, 6] {
-                if m.waits(i..i + 1, kinds)? != n.waits(i..i + 1, kinds)? {
+                if m.waits(i..i + 1, kinds, true)? != n.waits(i..i + 1, kinds, true)? {
                     return Err(LENGTH);
                 }
             }
@@ -561,8 +564,7 @@ impl<'a> Pair<'a> {
         if !self.equal(x + 0x20, y + 0x20, 8, &[]) {
             return Err(GROUND);
         }
-        // Final Destination draws a colour until it is not the fog's (grlast.c 655)
-        if a.ptr(x + 0x1C)?.is_some() != b.ptr(y + 0x1C)?.is_some() {
+        if self.row.is_none_or(|row| row.fog == Some(k)) && a.ptr(x + 0x1C)?.is_some() != b.ptr(y + 0x1C)?.is_some() {
             return Err(DATA);
         }
         let m = Model::entry(a, x, None)?;
@@ -571,7 +573,7 @@ impl<'a> Pair<'a> {
             return self.named(k, row, x, &m, &n);
         }
         self.whole(&m, &n)?;
-        if (0..m.joints.len()).any(|i| m.order(i) != n.order(i)) {
+        if (0..m.joints.len()).any(|i| m.in_order(i) && !n.in_order(i)) {
             return Err(PARTS);
         }
         // the entry's camera. One with a field of view is two words shorter
@@ -603,12 +605,14 @@ impl<'a> Pair<'a> {
         if !same {
             return Err(PARTICLES);
         }
+        let started = of(row.started);
         for i in of(row.wait) {
-            if m.loops != n.loops || m.waits(m.under(i), 7)? != n.waits(n.under(i), 7)? {
+            let on_top = started.contains(&i);
+            if m.loops != n.loops || m.waits(m.under(i), 7, on_top)? != n.waits(n.under(i), 7, on_top)? {
                 return Err(LENGTH);
             }
         }
-        if of(row.needs).iter().any(|i| *i >= n.joints.len()) || of(row.started).iter().any(|i| m.order(*i) != n.order(*i)) {
+        if of(row.needs).iter().any(|i| *i >= n.joints.len()) || started.iter().any(|i| !n.in_order(*i)) {
             return Err(PARTS);
         }
         Ok(())
@@ -691,9 +695,8 @@ pub fn verdict(mods: &Path, name: &str, file: &Path, disc: &mut dyn FnMut(&str) 
         return Verdict { sha256, why: (!e.ok).then(|| why.unwrap_or(UNKNOWN)) };
     }
     // the two languages differ only in their text, and the installer copies a .dat over the .usd: either will do
-    let other = format!("{stem}{}", if name.ends_with(".usd") { ".dat" } else { ".usd" });
     let mut answer: Option<Check> = None;
-    for disc in [name, &other].into_iter().filter_map(disc) {
+    for disc in ["usd", "dat"].iter().filter_map(|end| disc(&format!("{stem}.{end}"))) {
         let this = looks_only(name, &disc, &data);
         answer = answer.filter(|_| this.is_err()).or(Some(this));
     }
@@ -885,15 +888,20 @@ mod tests {
         ] {
             assert_eq!(answer(Some(&FREE), &disc, |s| s.put(block, at, 0x0100_0010)), want, "{block}");
         }
-        assert_eq!(answer(Some(&FREE), &disc, |s| s.cut("m1", 0xC)), Ok(()), "a joint less");
+        let (no_joint, no_fog) = (|s: &mut Stage| s.cut("m1", 0xC), |s: &mut Stage| s.cut("models", 0x50));
+        assert_eq!(answer(Some(&FREE), &disc, no_joint), Ok(()));
+        assert_eq!(answer(Some(&FREE), &disc, no_fog), Ok(()));
         assert_eq!(answer(Some(&FREE), &disc, |s| s.names.retain(|n| n.0 != STAR)), Ok(()));
         assert_eq!(answer(None, &disc, |s| s.names.retain(|n| n.0 != STAR)), Err(UNKNOWN));
-        let named = Row { place: &[(1, 2)], ..FREE };
-        assert_eq!(answer(Some(&named), &disc, |s| s.put("m2", 0x30, 5)), Err(PARTS), "the code names it");
+        // the code names them
+        let named = Row { place: &[(1, 2)], fog: Some(1), ..FREE };
+        assert_eq!(answer(Some(&named), &disc, no_joint), Err(PARTS));
+        assert_eq!(answer(Some(&named), &disc, no_fog), Err(DATA));
+        assert_eq!(answer(Some(&named), &disc, |s| s.put("m2", 0x30, 5)), Err(PARTS));
     }
 
     #[test]
-    fn a_tiny_turn_of_the_first_joint_moves_no_ground() {
+    fn what_exporters_change_moves_no_ground() {
         let row = Row { place: &[(1, 2)], ..FREE };
         let mut disc = Stage::new();
         for k in [0x20, 0x24, 0x28] {
@@ -902,10 +910,15 @@ mod tests {
         // only the joint that has no animation has ground
         disc.put("models", 0x58, 0);
         let turned = |disc: &Stage, joint, by: f32| answer(Some(&row), disc, |s| s.put(joint, 0x14, by.to_bits()));
-        assert_eq!(turned(&disc, "m0", 1e-8), Ok(()));
+        assert_eq!(turned(&disc, "m0", 1e-8), Ok(()), "x and y stay the same to the last bit");
         assert_eq!(turned(&disc, "m0", 0.1), Err(PARTS));
-        assert_eq!(turned(&disc, "m2", 1e-8), Err(PARTS), "another joint");
+        assert_eq!(turned(&disc, "m2", -0.0), Ok(()));
         assert_eq!(turned(&disc, "p0", 1e-8), Err(POINTS), "a point has a z too");
+        let classical = |s: &mut Stage| s.put("m0", 4, JOBJ_CLASSICAL_SCALE);
+        assert_eq!(answer(Some(&row), &disc, classical), Ok(()));
+        assert_eq!(answer(None, &disc, classical), Err(PARTS));
+        disc.put("m0", 0x20, f32::to_bits(2.0));
+        assert_eq!(answer(Some(&row), &disc, classical), Err(PARTS), "it matters for a scale");
         disc.put("m2", 0x34, f32::to_bits(1000.0));
         assert_eq!(turned(&disc, "m0", 1e-8), Err(PARTS), "ground that is not at z = 0");
     }
@@ -1070,5 +1083,32 @@ mod tests {
         std::fs::remove_file(mods.0.join("m/files/GrOp.dat")).unwrap();
         mods.put("m/main.lua", "");
         assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "a script");
+    }
+
+    /// Every stage file of the disc against itself, then real skins. Needs `GW_ISO_VANILLA` and `MELEE_SKIN_CORPUS`, a
+    /// folder of skins named after their disc file ("GrPs_12953.bin"; real skins are never committed):
+    /// `cargo test -p melee --bin melee -- --ignored real_stages --nocapture` prints the answers.
+    #[test]
+    #[ignore]
+    fn real_stages() {
+        let mut disc = melee_engine::gcm::Gcm::open(&std::env::var("GW_ISO_VANILLA").unwrap()).expect("the disc image");
+        let names = (0..4000).map(|e| String::from_utf8_lossy(disc.entry_name(e)).into_owned());
+        let names: Vec<_> = names.filter(|n| n.starts_with("Gr") && (n.ends_with(".dat") || n.ends_with(".usd"))).collect();
+        let mut refused = Vec::new();
+        for name in &names {
+            let data = disc.read(name).unwrap();
+            if let Err(why) = looks_only(name, &data, &data) {
+                refused.push(format!("{name}: {why}"));
+            }
+        }
+        println!("{} files of the disc, refused: {refused:#?}", names.len());
+        let mods = Tmp::new("real-stages");
+        let skins = std::fs::read_dir(std::env::var("MELEE_SKIN_CORPUS").unwrap()).unwrap();
+        for skin in skins.flatten().map(|e| e.path()) {
+            let name = skin.file_name().unwrap().to_string_lossy();
+            let v = verdict(&mods.0, &format!("{}.dat", name.split('_').next().unwrap()), &skin, &mut |n| disc.read(n).ok());
+            println!("{name} {}", v.why.unwrap_or("looks only"));
+        }
+        assert!(!names.is_empty() && refused.is_empty());
     }
 }

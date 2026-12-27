@@ -1,6 +1,7 @@
 # path	static	why a rollback load cannot rewind it into a double free
 # thread_local rows (not rewound by a load: the sim must never read one, and a heap-owning one must never grow in the game arena inside the tick)
 melee/src/audio.rs	thread_local LAST	a log rate limiter (an Instant); the sim never reads it, no heap
+melee/src/nucleus/picture.rs	thread_local ANSWER	set only on a picture's own decoding thread (a foreign thread, outside the arena); the sim never reads it
 melee/src/play_net.rs	thread_local SLP_AFTER	the --slp spec, set at start-up, taken once after the match ends (outside the tick)
 melee_core/src/effprof.rs	thread_local OWNER	the efficiency profiler's thread flag (diagnostics); the sim never reads it, no heap
 melee_core/src/frameprof.rs	thread_local WRITER	the frame profiler's writer flag (diagnostics); the sim never reads it, no heap

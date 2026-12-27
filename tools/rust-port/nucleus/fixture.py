@@ -16,10 +16,11 @@ Downloads, by the number after the title:
   everything else            404, so it fails. Patches can't be installed at all.
 
 The first rows in the default order (recently updated): 1 an 80-character title, 2 a Japanese title, 3 no picture,
-4 a broken picture. The rest go round the categories. Searching "cool" finds 9, 21 and 41;
-9 and 41 are Fox's.
+4 a broken picture, 5 a WebP picture, 6 a JPEG, 7 a GIF. The rest go round the categories. Searching "cool" finds 9, 21
+and 41; 9 and 41 are Fox's.
 """
 import argparse
+import base64
 import http.server
 import io
 import json
@@ -46,6 +47,13 @@ KINDS = [
 FONT = {
     "0": "111101101101111", "1": "010110010010111", "2": "111001111100111", "3": "111001111001111", "4": "101101111001001",
     "5": "111100111001111", "6": "111100111101111", "7": "111001001001001", "8": "111101111101111", "9": "111101111001111",
+}
+
+# png(n, w, h) saved with Pillow in the other formats, by mod
+OTHER_FORMATS = {
+    5: ("image/webp", "UklGRqYBAABXRUJQVlA4IJoBAADwDgCdASqgAFoAPqlInEmmJKMhN3boAMAVCUAZ40kVGw8avqA2z3mA/YD1mfRL0OfrAU8QH0gFeOyAzjEBOMNjmrtq4y7x+RtYDdiUlefNBlbQbZJPatMU97zfHzlkIvwcj9b1ICbLoiFMcETiiSOcwvhlHnSyj8y40/hhc5nZgAD+/GGH9kMcgtylBHMqGhmLNNctbx6aqz0lrh5LSdxa8DSE/9MLu9dKefy9pU8LgjpXOH5gFaYqIMdTZisdJa1FcTsGvduQUJ1PqPunINlQqL/EmDX/RDlNv8PhG+FP/bg1k3X580eLpnNmCmYf98RXfMTGIg+XAACCV36Az1j/PEoummOe7gfuZ4/tbfo1ET1f+MlhcVJsZJOmJoJkk2lLtH0RiSkbT+0tCVZpZ6sMzGIu77PgRo4PkJdNgPoPbWZDAFlJZbL/s5TAW1p/F4Ve6x/Uul5tMiz+512OqzU8GYQQf9HcRYRnJS19pWxnkd9/b6yeB0PAw0ueCe2Sc4GGlz1qHUkeEE4hE+uZTU3wRgAISB6DqKAAAA=="),
+    6: ("image/jpeg", "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCABaAKADASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAUGAwT/xAA2EAABAAQMAwgBBQEAAAAAAAAAAQIDBAYRFRZEU2SCoqPB4RIT0QUhNFFhcpKxFCMxQUJjgf/EABgBAQEBAQEAAAAAAAAAAAAAAAABAgME/8QAHREBAAMAAwEBAQAAAAAAAAAAAAECERITMjEhYf/aAAwDAQACEQMRAD8Aj9mdmyhzf1eXy4v6xxxx+voe+bdqy9xBmk3NS6ZmXatYmNlCm3asvcTbtWXuXQNa4VQpt2rL3E27Vl7l0DThVCm3asvcTbtWXuXQNOFUKbdqy9xNu1Ze5dA04VQpt2rL3E27Vl7l0DThVCm3asvcTbtWXuXQNOFUKbdqy9xNu1Ze5dA04VQpt2rL3E27Vl7l0DThVCm3asvc8HafZsn8r9XmcyP+sUUUXr6msIUJqNf0ESzasRGwQZpNzUukKDNJual0S1TyAAjYAAB0YIQluzQlEaErI7v+nM6O/iGfvR9lSfivyGNUp8UDkMapT4oOh4279yWqzPlxxfzxGnnjZ+PRyGNUp8UDkMapT4oPJKX+WLYSl/li2JsLxsngAy9AAAAAAEKE1Gv6F0hQmo1/QsMX8kGaTc1LpCgzSbmpdElPIACNgAAHR38Qz96Ps5nR38Qz96PsqT8WyW+MmizyulVmslHd3oQnyKgNPPW3GUTkNqpf4pHIbVS/xSWwTG+yUAAGXYAAAAACFCajX9C6QoTUa/oWGL+SDNJual0hQZpNzUuiSnkABGwAADo7+IZ+9H2czo7+IZ+9H2VJ+LZOenpszeF1FF4lURRIiR5FE8Ly5NGrdZdVZVCExfulPkWXCmb+ji8NWrZKrRaNHDH+yPQ9x43R0XYNUrLpVShKsXck9ghLZv4gAAy9IAAAAAEKE1Gv6F0hQmo1/QsMX8kGaTc1LpCgzSbmpdElPIACNgAAHR38Qz96Ps5gIvggA1rl1/1fBAA06/6AAy7AAAAAAQoTUa/oXSFCajX9Cwxfy4dhPru6c/8AIacHFwxdyUxxR+RWllwr8C3QyYLjlF5iMayWXCvwLdBLLhX4FuhkwMXslrJZcK/At0EsuFfgW6GTAw7JayWXCvwLdBLLhX4FuhkwMOyWsllwr8C3QSy4V+BboZMDDslrJZcK/At0EsuFfgW6GTAw7JayWXCvwLdBLLhX4FuhkwMOyWsllwr8C3QSy4V+BboZMDDslrJZcK/At0EsuFfgW6GTAw7JayWXCvwLdCT26+u73yPx2nHw8UfclEUcXmSQMSbzMY//2Q=="),
+    7: ("image/gif", "R0lGODdhiAC8AIEAAP///29jnSAgIAAAACwAAAAAiAC8AEAI/wAFCBxIsKDBgwgTKlzIsKHDhxAJBphIsaLFixgzatzIsaPHjyAzIgxJsqTJkyhJjkzJsqXLlxhXwpxJs2ZHmTMB6NzJs6fPn0CDCh1qEyfMoUiTKl0KoOhBm0yjSl3q1KDNqx2n7qxaEKvXjFp1cpX4tSzFsE1rGjWLFe3YgWzNulX7NO7XuTTX2qWJd6bevUfDvhUIuK1gulYLQz2ct65ivoz9On5M2evfyphdXs7M+eTmzqBBRhxNurTp06jJhl5t8jPr1xddw54dQDbt17Zvr84dEq3vyDB5g/xNPOpgAYuLKyeKuKtuj32DT36uMfpL4bOta55OHaP2lthhf/9nGf71+JTlWZ9HmX71es/cu1t83zq+/LPAr9u/H4B+yfb8xQVggGYNSOBXBh6IVWoMNujggw4pCFuCEjanWoWgUYihdIlt2JmGHoK3X4iAgUgieyOeKGCKJy3nYlDHJffijGJZCFdNNOaYVmMd5qTjjDHi+OOLQVbon0osUndkSCY+tqRoST735EdNKjalR1UWduVNUeq2JUdZAvblRmHuNaZGZdp1pkhd3rZmTG3S9mZscWaX33Y9KjinRWnGtWdFfbL1J0WBynWniHkeOOhEhZa1aG11incoeZGaNyl6lap3KYqJqlhipp7q12moK45KaoGgnoqpqapalmqr9bH/CmuRs6IK4a245qrrrrz26uuvwAZba6nODVtWo7MiC6uyrTKrqrOnQkuqtKFS66m1KmJ7orYkchuitx6Cu6G4GDY5JJE2EibkucrRGhi7xbn7ErztpovcuvT6Jq9L+RK3b0v9/vYvSwHra6+MBUs1cEoJbwqfrC02PNXC8j1KbsRaUdydxa92xjHESjoca7ESfkyyniL/1zFnJl+IcsYHY9jyjUamjCTIUtrM5MqZzaxuzTDzeLKiOkOJs5dFU8kzZj7fC/TEMT+tcNQlJ43l0pU1vaHWMlvN5dFueg0m1pRxLbVxVL8MtdAuEx20ZGDLKTaZZDs5N5p1W3k3m3Hbg/k2h0MTaHbVf4saeICDqz012zQTvjbch/OXuNuPA9624HvD2bekheMZ+X2TY945op9XnDmdmxurcuqq78x660q/DvvXpc++au22P4x77qvvzrvrvv8ee/DC03558bofj3zvyi8PfPPODw999MY3Tj3z1l//fPbaSx/s9+CHL/74EAUEADs="),
 }
 
 
@@ -137,6 +145,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if part[0] == "mods":
                 return self.json({"data": mod(n, base)})
             if part[0] == "pic" and n != 3:
+                if n in OTHER_FORMATS:
+                    kind, data = OTHER_FORMATS[n]
+                    return self.send(200, kind, base64.b64decode(data))
                 # portraits are tall, screenshots wide; 4 is cut short
                 data = png(n, 136, 188) if KINDS[(n - 1) % len(KINDS)][0] == "costume" else png(n, 320, 180)
                 return self.send(200, "image/png", data[:90] if n == 4 else data)

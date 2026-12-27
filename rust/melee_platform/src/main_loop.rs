@@ -1190,40 +1190,16 @@ impl<G: Game> ApplicationHandler for App<G> {
                             }
                         }
                     }
-                    if let Some(q) = self.pads.ui_keys.as_mut() {
-                        // a UI mod holds the keyboard: its events, never the pads (melee_modhost::ui KEY_*)
-                        let down = event.state == ElementState::Pressed;
-                        if down && !event.repeat {
-                            // the settings overlay's press-to-bind reads the key itself
-                            self.pads.ui_key_pressed = Some(k);
-                        }
-                        let code = match k {
-                            KeyCode::Enter | KeyCode::NumpadEnter => 1,
-                            KeyCode::Escape => 2,
-                            KeyCode::Backspace => 3,
-                            KeyCode::ArrowUp => 4,
-                            KeyCode::ArrowDown => 5,
-                            KeyCode::ArrowLeft => 6,
-                            KeyCode::ArrowRight => 7,
-                            KeyCode::Tab => 8,
-                            _ => 0,
-                        };
-                        if code != 0 && q.len() < 256 {
-                            q.push((if down { 1 } else { 2 }) << 24 | code);
-                        }
-                        if down {
-                            for ch in event.text.as_deref().unwrap_or("").chars().filter(|c| !c.is_control()) {
-                                if q.len() < 256 {
-                                    q.push(3 << 24 | (ch as u32 & 0xFF_FFFF));
-                                }
-                            }
-                        }
-                        // a release still reaches the pads: a key held when the UI took the keyboard and let go while it
-                        // held it stayed down in keys_down (stuck) once the UI let go
-                        self.pads.key_event_while_ui_holds(k, down);
+                    let down = event.state == ElementState::Pressed;
+                    if self.pads.ui_keys.is_some() {
+                        // a UI holds the keyboard: its events, never the pads
+                        self.pads.key_event_while_ui_holds(k, down, event.repeat, event.text.as_deref().unwrap_or(""));
                         return;
                     }
-                    self.pads.key_event(k, event.state == ElementState::Pressed);
+                    if event.repeat && self.pads.ui_key_pressed == Some(k) {
+                        return; // the key that closed a UI, still held: Enter confirms a search and is Start on the pads
+                    }
+                    self.pads.key_event(k, down);
                 }
             }
             WindowEvent::RedrawRequested => {

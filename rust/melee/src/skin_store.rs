@@ -423,25 +423,27 @@ pub fn installed_sources(mods: &Path) -> Vec<SkinSource> {
 
 /// The `source` of each costume in the skin mod at `dir` (None: a costume without a well-formed one).
 pub(crate) fn costume_sources(dir: &Path) -> Vec<Option<SkinSource>> {
-    use melee_engine::skins_host::PartnerSource;
     let Ok(b) = melee_core::inlimits::read_capped(&dir.join("mod.json"), 1 << 20) else { return Vec::new() };
     let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { return Vec::new() };
     let Some(Json::Arr(c)) = j.get("skin").and_then(|k| k.get("costumes")) else { return Vec::new() };
-    c.iter()
-        .map(|c| {
-            let src = c.get("source")?;
-            let n = |k: &str| match src.get(k) {
-                Some(Json::Num(x)) if *x >= 0.0 && x.fract() == 0.0 => Some(*x as i64),
-                _ => None,
-            };
-            let h = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
-            let partner = match (n("partner_file"), h("partner_sha256")) {
-                (Some(pf), Some(ps)) => Some(PartnerSource { nucleus_file: pf, sha256: ps }),
-                _ => None,
-            };
-            Some(SkinSource { nucleus_mod: n("nucleus_mod")?, nucleus_file: n("nucleus_file")?, sha256: h("sha256")?, partner })
-        })
-        .collect()
+    c.iter().map(costume_source).collect()
+}
+
+/// A mod.json costume's `source`, by the registry's rules: [`SkinSource::ids_ok`], and the partner's file and hash both
+/// or neither.
+pub(crate) fn costume_source(costume: &Json) -> Option<SkinSource> {
+    let src = costume.get("source")?;
+    let n = |k: &str| match src.get(k) {
+        Some(Json::Num(x)) if *x >= 0.0 && x.fract() == 0.0 => Some(*x as i64),
+        _ => None,
+    };
+    let h = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
+    let partner = match (n("partner_file"), h("partner_sha256")) {
+        (Some(nucleus_file), Some(sha256)) => Some(melee_engine::skins_host::PartnerSource { nucleus_file, sha256 }),
+        (None, None) => None,
+        _ => return None,
+    };
+    Some(SkinSource { nucleus_mod: n("nucleus_mod")?, nucleus_file: n("nucleus_file")?, sha256: h("sha256")?, partner }).filter(SkinSource::ids_ok)
 }
 
 /// The mod id a skin installs as.

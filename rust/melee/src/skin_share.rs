@@ -248,25 +248,18 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
             Some(Json::Num(n)) if *n >= 0.0 && *n <= 32.0 && n.fract() == 0.0 => *n as i32,
             _ => return false,
         };
-        let Some(src) = c.get("source") else { return false };
-        let num = |k: &str| match src.get(k) {
-            Some(Json::Num(x)) if *x >= 1.0 && x.fract() == 0.0 => Some(*x as i64),
-            _ => None,
-        };
-        let hex_field = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
-        let (Some(nm), Some(nf), Some(sha)) = (num("nucleus_mod"), num("nucleus_file"), hex_field("sha256")) else { return false };
-        let p_obj = c.get("partner");
-        let partner = match (partner_fk >= 0, p_obj, num("partner_file"), hex_field("partner_sha256")) {
-            (false, None, None, None) => (None, None),
-            (true, Some(po), Some(pf), Some(ps)) => {
+        let Some(source) = crate::skin_store::costume_source(c) else { return false };
+        let pfile = match (partner_fk >= 0, c.get("partner"), source.partner) {
+            (false, None, None) => None,
+            (true, Some(po), Some(_)) => {
                 let Some(prel) = po.get("file").and_then(Json::str).filter(|p| safe_rel(p)) else { return false };
-                (Some(melee_engine::skins_host::PartnerSource { nucleus_file: pf, sha256: ps }), Some(payload.join(prel)))
+                Some(payload.join(prel))
             }
             _ => return false,
         };
         let Some(slot) = slot_file(fk, like) else { return false };
-        let sha_hex = hex32(&sha);
-        let partner_hex = partner.0.map(|p| hex32(&p.sha256)).unwrap_or_default();
+        let sha_hex = source.hex();
+        let partner_hex = source.partner.map(|p| hex32(&p.sha256)).unwrap_or_default();
         if let Some(e) = cache.entries.get(&sha_hex).filter(|e| e.slot == slot && e.partner == partner_hex) {
             if !e.ok {
                 return false;
@@ -279,8 +272,8 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
             like,
             file: payload.join(rel),
             partner_fk,
-            pfile: partner.1,
-            source: SkinSource { nucleus_mod: nm, nucleus_file: nf, sha256: sha, partner: partner.0 },
+            pfile,
+            source,
         });
     }
     if missing.is_empty() {
@@ -457,20 +450,18 @@ mod tests {
         let d = tmp("mod_share");
         let s = dat(1.0, 0x22);
         let sha = hex32(&melee_data::sysfiles::sha256(&s));
-        let mk_mod = |id: &str, with_source: bool| {
+        let mk_mod = |id: &str, ids: Option<(i64, i64)>| {
             let md = d.join(id);
             std::fs::create_dir_all(md.join("files/skins/abc")).unwrap();
             std::fs::write(md.join("files/skins/abc/skin.dat"), &s).unwrap();
-            let src = if with_source {
-                format!(", \"source\": {{\"nucleus_mod\": 1, \"nucleus_file\": 2, \"sha256\": \"{sha}\"}}")
-            } else {
-                String::new()
-            };
+            let src = ids.map_or(String::new(), |(m, f)| format!(", \"source\": {{\"nucleus_mod\": {m}, \"nucleus_file\": {f}, \"sha256\": \"{sha}\"}}"));
             let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"skins/abc/skin.dat\", \"like\": 0{src}}}]}}}}");
             std::fs::write(md.join("mod.json"), mj).unwrap();
         };
-        mk_mod("s_ok", true);
-        mk_mod("s_unsourced", false);
+        mk_mod("s_ok", Some((1, 2)));
+        mk_mod("s_unsourced", None);
+        mk_mod("s_local", Some((0, 0)));
+        mk_mod("s_half", Some((0, 2)));
         // uncached without iso -> fail-closed
         assert!(!mod_is_shareable(&d, "s_ok", None));
         // cached ok: true -> true
@@ -478,8 +469,10 @@ mod tests {
         cache.entries.insert(sha.clone(), Entry { ok: true, note: "3 joints match".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
         cache.save(&d.join(".skins/verdicts.json"));
         assert!(mod_is_shareable(&d, "s_ok", None));
-        // unsourced -> false even with cache
-        assert!(!mod_is_shareable(&d, "s_unsourced", None));
+        // a local skin is judged as any other
+        assert!(mod_is_shareable(&d, "s_local", None));
+        // unsourced, or half local -> false even with cache
+        assert!(!mod_is_shareable(&d, "s_unsourced", None) && !mod_is_shareable(&d, "s_half", None));
         // cached ok: false -> false
         cache.entries.insert(sha, Entry { ok: false, note: "rest pose".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
         cache.save(&d.join(".skins/verdicts.json"));

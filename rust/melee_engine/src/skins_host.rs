@@ -87,6 +87,11 @@ impl SkinSource {
     pub fn is_local(&self) -> bool {
         self.nucleus_mod == 0 && self.nucleus_file == 0
     }
+    /// Its ids are all at least 1 (Nucleus), or all 0 (local).
+    pub fn ids_ok(&self) -> bool {
+        let ids = [self.nucleus_mod, self.nucleus_file, self.partner.map_or(self.nucleus_file, |p| p.nucleus_file)];
+        ids.iter().all(|&i| i >= 1) || ids == [0; 3]
+    }
     /// The display form: `sk1-` and the first 16 hex digits of the hash.
     pub fn short(&self) -> String {
         format!("sk1-{}", &self.hex()[..16])
@@ -618,11 +623,6 @@ impl Rd<'_> {
             }
             ids[k] = self.d.n[v as usize].num as i64;
         }
-        let used = &ids[..if has_pf { 3 } else { 2 }];
-        if used.contains(&0) && used.iter().any(|&i| i != 0) {
-            self.say(format!("skins: {id}: {what} source ids must all be at least 1, or all 0 (a local skin)"));
-            return None;
-        }
         let mut hash = |key: &str, required: bool| -> Result<Option<[u8; 32]>, ()> {
             let v = self.d.get(p, key);
             if v < 0 && !required {
@@ -647,7 +647,12 @@ impl Rd<'_> {
                 return None;
             }
         };
-        Some(SkinSource { nucleus_mod: ids[0], nucleus_file: ids[1], sha256: sha, partner })
+        let src = SkinSource { nucleus_mod: ids[0], nucleus_file: ids[1], sha256: sha, partner };
+        if !src.ids_ok() {
+            self.say(format!("skins: {id}: {what} source ids must all be at least 1, or all 0 (a local skin)"));
+            return None;
+        }
+        Some(src)
     }
 
     /// Whether `payload/rel` hashes to `want` (read once, at most SK_SOURCE_MAX bytes); a refusal is logged with `key`.
@@ -1097,7 +1102,7 @@ static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
 
 /// What a skin's files are checked with. Its lock is held for the whole of a check: the installer, the seed run and
-/// the game's boot check on their own threads, and the two verdict caches on disk have one writer at a time.
+/// the game's boot check on their own threads, and the check cache on disk is read and rewritten whole.
 #[derive(Default)]
 struct Checks {
     cache: Option<(std::path::PathBuf, String)>,

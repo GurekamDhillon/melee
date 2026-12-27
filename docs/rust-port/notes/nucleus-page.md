@@ -22,9 +22,8 @@ work for ours: headless, agent and test runs, playback, spectating, clips. `MELE
 - `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time, or nine in that table.
   A `Screen` says what its rows read and do: `mnnucleus_options.rs` for Sort and filter (Y), `mnreplays.rs` for the saved
   matches, which a worker in `melee/src/replays.rs` reads.
-- `mnnucleus_search.rs` and `name_keyboard.rs`: the retail name-entry keyboard for a page of ours (`Typing`): Search (Z),
-  and the addresses of Direct Connection (`mndirect.rs`).
-- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (Nucleus, LAB, Game Settings, Replays, Direct Connection), and what a row asks the
+- `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
+- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (Nucleus, LAB, Game Settings, Replays), and what a row asks the
   host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
   into the plate's own label picture, in the letters of the disc's text font (`labels`).
 - A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
@@ -41,7 +40,7 @@ work for ours: headless, agent and test runs, playback, spectating, clips. `MELE
   a panic hook parks that thread instead.
 - `melee/src/nucleus/installed.rs`: what is in the mods folder, and each mod's state. `Engine::act` takes the page's A and X.
 - The page never calls `HSD_Rand`, so replays keep their hashes.
-- Every close logs `<nucleus page|nucleus options|nucleus mode|keyboard|replays|direct|settings page>: closed, gobjs 0, texts 0`. Any other number is a leak.
+- Every close logs `<nucleus page|nucleus options|nucleus mode|keyboard|replays|settings page>: closed, gobjs 0, texts 0`. Any other number is a leak.
 - Look joints up with `lb_80011E24` directly, not through the slice helper: that one allocates on every call.
 - The panel at the right of a menu ("Next Screen") is one animation with every picture in it. A row of ours names the frame of one of the
   disc's (`Extra::panel`).

@@ -8,7 +8,7 @@ use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, mn_804A04F0, sfxForwa
 use super::mnrows::Line;
 use super::mnsettings;
 use super::nucleus_card::first_tobj;
-use super::slippi_online::{enabled, row_of, LADDER_ON, MODE_RANKED};
+use super::slippi_online::{row_of, LADDER_ON, MODE_RANKED};
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use melee_runtime::tu::sislib_font::{HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS};
 use melee_types::*;
@@ -70,7 +70,7 @@ fn restarts() -> Shown {
     }
 }
 
-static EXTRAS: [Extra; 6] = [
+static EXTRAS: [Extra; 4] = [
     Extra { kind: MENU_KIND_MAIN as i32, sel: NUCLEUS_SEL, label: "Nucleus", line: || "Browse mods from SSBM Nucleus.", shown: || Shown::On, open: super::mnnucleus::open, panel: picture(3250.0) },
     Extra {
         kind: MENU_KIND_1P as i32,
@@ -86,17 +86,6 @@ static EXTRAS: [Extra; 6] = [
     },
     Extra { kind: MENU_KIND_SETTINGS as i32, sel: 3, label: "Game Settings", line: || "Video, audio, controls and more.", shown: || Shown::On, open: mnsettings::open, panel: picture(1350.0) },
     Extra { kind: MENU_KIND_DATA as i32, sel: 5, label: "Replays", line: || line_or_closed("Watch your saved matches."), shown: restarts, open: super::mnreplays::open, panel: picture(3200.0) },
-    // the last of the Online menu, which only Slippi's files make; without them where retail's 1-P menu has an empty place
-    Extra { kind: MENU_KIND_8 as i32, sel: 5, label: "Direct Connection", line: || line_or_closed("Play by address, without Slippi."), shown: restarts, open: super::mndirect::open, panel: picture(900.0) },
-    Extra {
-        kind: MENU_KIND_1P as i32,
-        sel: SEL_1P_2 as i32,
-        label: "Online",
-        line: || line_or_closed("Play by address."),
-        shown: || if enabled() { Shown::Hidden } else { restarts() },
-        open: super::mndirect::open,
-        panel: picture(900.0),
-    },
 ];
 
 /// Our row at this number of this menu. None: it is retail's, or ours is hidden.
@@ -145,16 +134,12 @@ pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
 pub enum Start {
     Lab,
     Replay(PathBuf),
-    Host,
-    Join(String),
-    Spectate(String),
     Again, // with the same options
 }
 
 pub struct Host {
     pub start: fn(Start) -> Result<(), &'static str>, // Err: what the player is told
     pub closed: fn() -> Option<&'static str>,         // why nothing can restart now
-    pub codes: fn() -> bool,                          // a server is set, so a short code is enough
     pub lab: fn() -> bool,                            // the LAB's own mod is loaded
     pub read_replays: fn(&'static str),               // the Replays page opens: a worker reads the folder; what A does, for the bar
     pub replays: fn() -> Option<Arc<Vec<Line>>>,      // its rows, as they come; None: still reading the first
@@ -242,7 +227,6 @@ fn paint(words: &str, grey: bool, font: &[TextGlyphTexture]) -> Vec<u8> {
 #[cfg(test)]
 pub(super) mod tests {
     use super::super::mnmain::{ext::H_lbAudioAx_80024030, mn_803EB6B0};
-    use super::super::slippi_online::{ENABLED, ROWS};
     use super::*;
     use core::cell::{Cell, RefCell};
     use core::ptr::null_mut;
@@ -261,7 +245,7 @@ pub(super) mod tests {
 
     pub fn switch(on: bool) {
         SWITCH.set(Some(on));
-        set_host(Host { start: |_| CLOSED.get().map_or_else(|| Ok(STARTS.set(STARTS.get() + 1)), Err), closed: || CLOSED.get(), codes: || false, lab: || LAB.get(), read_replays: |_| (), replays: || None });
+        set_host(Host { start: |_| CLOSED.get().map_or_else(|| Ok(STARTS.set(STARTS.get() + 1)), Err), closed: || CLOSED.get(), lab: || LAB.get(), read_replays: |_| (), replays: || None });
     }
 
     #[test]
@@ -274,10 +258,9 @@ pub(super) mod tests {
     #[test]
     fn our_rows_stand_where_retail_has_none() {
         for (i, e) in EXTRAS.iter().enumerate() {
-            // the Online menu is Slippi's (slippi_online.rs, `install`)
-            let retail = if e.kind == MENU_KIND_8 as i32 { ROWS.len() as i32 } else { unsafe { mn_803EB6B0[e.kind as usize].selection_count as i32 } };
-            // the one after retail's last, or the two mn_80229938 hides
-            assert!(e.sel == retail || [(4, 3), (1, 2)].contains(&(e.kind, e.sel)), "{}", e.label);
+            let retail = unsafe { mn_803EB6B0[e.kind as usize].selection_count as i32 };
+            // the one after retail's last, or the one mn_80229938 hides
+            assert!(e.sel == retail || (e.kind, e.sel) == (4, 3), "{}", e.label);
             assert!(EXTRAS[..i].iter().all(|o| (o.kind, o.sel) != (e.kind, e.sel)), "{}", e.label);
         }
     }
@@ -313,22 +296,11 @@ pub(super) mod tests {
             assert!(at(e.kind, e.sel).is_none() && count(e.kind, e.sel) == e.sel, "{}", e.label);
         }
         switch(true);
+        for e in &EXTRAS {
+            assert_eq!((at(e.kind, e.sel).is_some(), count(e.kind, e.sel)), (true, e.sel + 1), "{}", e.label);
+        }
         LAB.set(false);
         assert!(at(1, 5).is_none(), "the LAB without its mod");
-    }
-
-    /// With Slippi's files the Online menu has Direct Connection, and the 1-P menu's empty place is theirs.
-    #[test]
-    fn one_online_row_either_way() {
-        switch(true);
-        for slippi in [true, false] {
-            ENABLED.store(slippi, Relaxed);
-            for e in &EXTRAS {
-                let there = !(slippi && (e.kind, e.sel) == (1, 2));
-                assert_eq!((at(e.kind, e.sel).is_some(), count(e.kind, e.sel)), (there, e.sel + there as i32), "{}", e.label);
-            }
-        }
-        assert_eq!((at(8, 5).map(|e| e.label), at(1, 2).map(|e| e.label)), (Some("Direct Connection"), Some("Online")));
     }
 
     #[test]

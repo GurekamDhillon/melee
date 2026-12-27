@@ -1,12 +1,10 @@
-//! port: Melee's name-entry keyboard (name_keyboard.rs) for a page of ours: the Nucleus page's search (Z on the list), and
-//! the addresses of mndirect.rs. No name tag is made, and the Names screen behind the keyboard is never on screen: its object
-//! goes as soon as the keyboard is up.
+//! port: the Nucleus page's search (Z on the list), on Melee's name-entry keyboard (name_keyboard.rs). No name tag is
+//! made, and the Names screen behind the keyboard is never on screen: its object goes as soon as the keyboard is up.
 #![allow(static_mut_refs, clippy::missing_safety_doc)]
 
 use super::menu_parts::{gobj_free, text_alive, texts_free};
 use super::mnevent::ext::HSD_GObjFree;
 use super::mnmain::{line_sis, mn_804A04F0, mn_804D6BC8};
-use super::menu_rows::NUCLEUS_SEL;
 use super::mnnucleus::{reopen, LAST};
 use super::name_keyboard::{self, Press, Typist};
 use super::nucleus_page::PageQuery;
@@ -15,28 +13,9 @@ use core::ptr::null_mut;
 use melee_runtime::tu::gobj_native::HSD_GObj_CurrentInvokedProcGObj;
 use melee_types::*;
 
-/// What a page wants typed. Letters, digits, `-` and `.` always are.
-pub struct Typing {
-    pub blank: char, // what the empty keys type: ' ' or ':'
-    pub max: usize,
-    pub light: i32,                             // the main menu row the page is behind
-    pub line: fn(i32) -> Option<&'static [u8]>, // our words in the bar for a key; None: the disc's
-    pub done: unsafe fn(Option<String>),        // the text; None: the keyboard was left
-    pub who: Typist,                            // TYPIST, with the size of the page's text
-}
-
 pub const SEARCH_MAX: usize = 24;
 /// The keys that confirm.
-pub const CONFIRM_KEYS: [i32; 2] = [0x38, 0x39];
-
-static SEARCH: Typing = Typing {
-    blank: ' ',
-    max: SEARCH_MAX,
-    light: NUCLEUS_SEL,
-    line: |key| CONFIRM_KEYS.contains(&key).then_some(b"Search for this."),
-    done: |text| unsafe { reopen(answer(LAST.clone().unwrap_or_default(), text), 0x14) },
-    who: TYPIST,
-};
+const CONFIRM_KEYS: [i32; 2] = [0x38, 0x39];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Key {
@@ -46,29 +25,28 @@ pub enum Key {
 }
 
 /// False: refused.
-fn type_key(t: &Typing, text: &mut String, k: Key) -> bool {
+fn type_key(text: &mut String, k: Key) -> bool {
     let c = match k {
         Key::Erase => return text.pop().is_some(),
-        Key::Space => t.blank,
+        Key::Space => ' ',
         Key::Char(c) => c,
     };
-    // an address has no space, a search none in front and no two together
-    let fits = text.len() < t.max && (c != ' ' || t.blank == ' ' && !text.is_empty() && !text.ends_with(' '));
+    // no space in front, and no two together
+    let fits = text.len() < SEARCH_MAX && (c != ' ' || !text.is_empty() && !text.ends_with(' '));
     if fits {
         text.push(c);
     }
     fits
 }
 
-/// What a key types, by its glyph: the screen's are full width, a real keyboard's not. None: nothing a page can use. A
-/// blank key is a space, as in a name tag, or what [`Typing::blank`] says.
+/// What a key of the keyboard types, by its glyph; None: nothing the search can use. A blank key is a space, as in a
+/// name tag.
 fn glyph_key(glyph: &[u8]) -> Option<Key> {
     let c = core::str::from_utf8(glyph.split(|&b| b == 0).next()?).ok()?.chars().next()?;
     match c {
         '\u{3000}' => Some(Key::Space),
         '\u{ff0d}' => Some(Key::Char('-')),
         '\u{ff0e}' => Some(Key::Char('.')),
-        _ if c.is_ascii_alphanumeric() || " -.:".contains(c) => Some(Key::Char(c.to_ascii_uppercase())),
         _ => super::slippi_online::glyph_to_code_char(glyph).map(|c| Key::Char(c as char)),
     }
 }
@@ -85,7 +63,6 @@ fn typed(text: &str) -> String {
 
 /// What is being typed.
 struct Entry {
-    t: &'static Typing,
     text: String,
     left: Option<Left>,
 }
@@ -101,18 +78,16 @@ static mut ENTRY: Option<Entry> = None;
 /// The keyboard's object, until the engine destroys it.
 static mut KEYBOARD: *mut HSD_GObj = null_mut();
 
-pub const TYPIST: Typist = Typist {
+static TYPIST: Typist = Typist {
     key: |glyph| {
         let (Some(e), Some(k)) = (unsafe { ENTRY.as_mut() }, glyph_key(glyph)) else { return Press::Refused };
-        match type_key(e.t, &mut e.text, k) {
+        match type_key(&mut e.text, k) {
             false => Press::Refused,
-            true if e.text.len() == e.t.max => Press::Full,
+            true if e.text.len() == SEARCH_MAX => Press::Full,
             true => Press::Taken,
         }
     },
-    // a search does without the letters it has no use for; an address would be another one, so it refuses them aloud
-    hears: |c| unsafe { ENTRY.as_ref() }.is_some_and(|e| e.t.blank != ' ' || c.is_ascii_alphanumeric() || " -.".contains(c)),
-    erase: || unsafe { ENTRY.as_mut() }.is_some_and(|e| type_key(e.t, &mut e.text, Key::Erase)),
+    erase: || unsafe { ENTRY.as_mut() }.is_some_and(|e| type_key(&mut e.text, Key::Erase)),
     clear: || if let Some(e) = unsafe { ENTRY.as_mut() } { e.text.clear() },
     text: || unsafe { ENTRY.as_ref() }.map_or(&[], |e| e.text.as_bytes()),
     ready: || true,
@@ -122,20 +97,17 @@ pub const TYPIST: Typist = Typist {
     font: Vec2 { x: 0.022, y: 0.044 },
 };
 
-/// The page that has the keyboard.
-unsafe fn typing() -> Option<&'static Typing> {
-    ENTRY.as_ref().filter(|e| e.left.is_none()).map(|e| e.t)
-}
+/// The search has the keyboard.
 pub unsafe fn active() -> bool {
-    typing().is_some()
+    ENTRY.as_ref().is_some_and(|e| e.left.is_none())
 }
-pub unsafe fn light() -> Option<i32> {
-    typing().map(|t| t.light)
-}
-/// Its words for a key. There is no list of names behind BACK, as the disc's own have it.
+/// Its words for a key; None: the disc's. There is no list of names behind BACK, as the disc's own have it.
 pub unsafe fn line(key: i32) -> Option<&'static [u8]> {
-    let t = typing()?;
-    if key == 0x32 { Some(b"Go back.") } else { (t.line)(key) }
+    match key {
+        _ if !active() => None,
+        0x32 => Some(b"Go back."),
+        _ => CONFIRM_KEYS.contains(&key).then_some(b"Search for this."),
+    }
 }
 
 unsafe extern "C" fn keyboard_gone(data: *mut c_void) {
@@ -143,31 +115,27 @@ unsafe extern "C" fn keyboard_gone(data: *mut c_void) {
     super::mnnamenew::ext::HSD_Free(data);
 }
 
-/// The Nucleus page's search. The rest of the question comes back as it is.
+/// The caller frees its own think object. The rest of the question comes back as it is.
 pub unsafe fn open(q: &PageQuery) {
-    type_for(&SEARCH, &typed(&q.text));
-}
-
-/// The keyboard opens with `text` in it. The caller frees its own think object.
-pub unsafe fn type_for(t: &'static Typing, text: &str) {
+    let text = typed(&q.text);
     finish_now();
     mn_804D6BC8.cooldown = 5;
     mn_804A04F0.entering_menu = 1;
-    ENTRY = Some(Entry { t, text: text.into(), left: None });
-    name_keyboard::begin(&t.who);
+    eprintln!("keyboard: open, text {text:?}");
+    ENTRY = Some(Entry { text, left: None });
+    name_keyboard::begin(&TYPIST);
     name_keyboard::from_names();
     HSD_GObjFree(super::mnname::mnName_804D6BF8);
     KEYBOARD = super::mnnamenew::mnNameNew_804D6C08;
     (*KEYBOARD).user_data_remove_func = Some(keyboard_gone);
     let data = (*KEYBOARD).user_data as *mut NameNewEntry;
     if (*data).mode != 2 {
-        // a Japanese save opens on kana, which no page can use
+        // a Japanese save opens on kana, which the search cannot use
         super::mnnamenew::mnNameNew_KeySetup(data, 2);
         super::mnnamenew::mnNameNew_8023B0F8(KEYBOARD, (*data).x1);
         super::mnnamenew::mnNameNew_8023B314(data, (*data).x1 as i32);
     }
     name_keyboard::show(data);
-    eprintln!("keyboard: open, text {text:?}");
 }
 
 /// The keyboard has set its description line for `key`.
@@ -198,11 +166,11 @@ fn answer(q: PageQuery, text: Option<String>) -> PageQuery {
 
 unsafe fn left(confirmed: bool) {
     let Some(e) = ENTRY.as_ref() else { return };
-    let (done, text) = (e.t.done, confirmed.then(|| e.text.clone()));
+    let text = confirmed.then(|| e.text.clone());
     leaving((*KEYBOARD).user_data as *mut NameNewEntry);
     eprintln!("keyboard: done, text {text:?}");
     mn_804A04F0.x10 = 0; // the keyboard starts its exit
-    done(text);
+    reopen(answer(LAST.clone().unwrap_or_default(), text), 0x14);
     HSD_GObjFree(HSD_GObj_CurrentInvokedProcGObj);
 }
 
@@ -211,10 +179,10 @@ pub unsafe fn caret(keyboard: *mut HSD_GObj) {
     let Some(e) = ENTRY.as_ref().filter(|_| active()) else { return };
     let data = (*keyboard).user_data as *mut NameNewEntry;
     let slot = |i: usize| (*((*data).jobjs[14 + i] as *mut HSD_JObj)).translate.x;
-    let (j, who) = ((*data).jobjs[13] as *mut HSD_JObj, &e.t.who);
-    let at = e.text.len().min(who.field) as f32 + 0.3;
-    super::hsd::HSD_JObjSetTranslateX(j, slot(0) + (slot(1) - slot(0)) * who.pitch * at);
-    super::hsd::HSD_JObjSetScaleX(j, who.pitch * 4.0 / 3.0);
+    let j = (*data).jobjs[13] as *mut HSD_JObj;
+    let at = e.text.len().min(TYPIST.field) as f32 + 0.3;
+    super::hsd::HSD_JObjSetTranslateX(j, slot(0) + (slot(1) - slot(0)) * TYPIST.pitch * at);
+    super::hsd::HSD_JObjSetScaleX(j, TYPIST.pitch * 4.0 / 3.0);
 }
 
 /// Once a frame from the menu scene: report when the keyboard is gone.
@@ -254,14 +222,10 @@ pub unsafe fn finish_now() {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
-    use super::super::{menu_rows::tests::{heard, HEARD}, mndirect, mnnamenew::AddCharacterToName};
+mod tests {
+    use super::super::menu_rows::tests::{heard, HEARD};
     use super::*;
     use std::vec::Vec;
-
-    fn type_key(text: &mut String, k: Key) -> bool {
-        super::type_key(&SEARCH, text, k)
-    }
 
     #[test]
     fn typing() {
@@ -295,23 +259,6 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
-    fn the_empty_key_is_a_colon_here_and_a_space_there() {
-        for key in 0..0x32 {
-            let mut glyph = [0; 8];
-            unsafe { AddCharacterToName(glyph.as_mut_ptr(), key, 0, 2) };
-            let empty = glyph_key(&glyph.map(|b| b as u8)) == Some(Key::Space);
-            assert_eq!((mndirect::KEYS.line)(key as i32), empty.then_some(&b"Types a colon."[..]), "{key:#x}");
-            assert_eq!((SEARCH.line)(key as i32), None);
-        }
-        let typed = |t| {
-            let mut text = "A".into();
-            assert!(super::type_key(t, &mut text, Key::Space));
-            text
-        };
-        assert_eq!((typed(&mndirect::KEYS), typed(&SEARCH)), ("A:".into(), "A ".into()));
-    }
-
     /// The engine searches in lower case; the keyboard shows capitals. A space left at the end is not searched.
     #[test]
     fn the_text_goes_out_and_comes_back() {
@@ -321,21 +268,17 @@ pub(super) mod tests {
         assert_eq!(typed(&"x".repeat(40)).len(), SEARCH_MAX);
     }
 
-    fn real_keys(text: &str, keys: &[u32]) -> (String, Vec<i32>, Option<bool>, u16) {
-        real_keys_for(&SEARCH, text, keys)
-    }
-
-    /// What the real keyboard types for a page that has `text`: the text after, the sounds, whether it was left and how,
+    /// What the real keyboard types in a search that holds `text`: the text after, the sounds, whether it was left and how,
     /// and where the cursor is.
-    pub fn real_keys_for(t: &'static Typing, text: &str, keys: &[u32]) -> (String, Vec<i32>, Option<bool>, u16) {
+    fn real_keys(text: &str, keys: &[u32]) -> (String, Vec<i32>, Option<bool>, u16) {
         static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         static mut LEFT: Option<bool> = None;
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             super::super::mnmain::ext::H_lbAudioAx_80024030 = Some(heard);
             LEFT = None;
-            ENTRY = Some(Entry { t, text: text.into(), left: None });
-            let who = Typist { leave: |confirmed| LEFT = Some(confirmed), ..t.who };
+            ENTRY = Some(Entry { text: text.into(), left: None });
+            let who = Typist { leave: |confirmed| LEFT = Some(confirmed), ..TYPIST };
             let mut cursor = 0;
             name_keyboard::keys(keys);
             assert_eq!(name_keyboard::typed(&who, &mut cursor), LEFT.is_none());
@@ -349,7 +292,7 @@ pub(super) mod tests {
     const ENTER: u32 = 1 << 24 | 1;
     const ESCAPE: u32 = 1 << 24 | 2;
     const BACKSPACE: u32 = 1 << 24 | 3;
-    pub fn chars(s: &str) -> Vec<u32> {
+    fn chars(s: &str) -> Vec<u32> {
         s.chars().map(|c| 3 << 24 | c as u32).collect()
     }
 

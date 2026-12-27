@@ -110,7 +110,7 @@ Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run f
 - Cosmetics: old costume skins, each turned into a skin of its own (`cosmetics_convert.rs`, notes/nucleus-page.md); importers for
   costume .dat / .usd, mod ZIP, Nucleus vault ZIP, portrait / stock PNG (`cosmetics.rs`, `cosmetics_import.rs`,
   melee_gx `tex_override.rs`).
-- Mods, replays, skins and looks, and play by address on the game's own menus (notes/nucleus-page.md).
+- Mods, replays, skins and looks on the game's own menus (notes/nucleus-page.md).
 - LAB as a wasm mod (`rust/mods/lab`): HUD presets, freeze / step / scrubber, save / load slots, START-hold menu (M3),
   radial quick menu and command bar (M9), online lab commands (notes/lab-ui-spec.md).
 - UI fonts: Inter and JetBrains Mono as SDF glyphs (melee_gx `ui_font.rs`).

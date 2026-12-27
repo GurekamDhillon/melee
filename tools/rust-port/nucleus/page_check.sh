@@ -149,7 +149,7 @@ while [ $# -gt 0 ]; do
     [ "$(tree)" = "$before" ] && ok "the player's folders and settings are as they were" || bad "the player's folders or settings changed: $(diff <(echo "$before") <(tree) | grep '^[<>]' | cut -d' ' -f2,3 | sort -u | head -5 | tr '\n' ' ')"
     ;;
   norand)
-    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/*looks.rs "$src"/{nucleus_page,menu_parts,menu_list,menu_rows,mnrows,mnsettings,mnreplays,mndirect}.rs)
+    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/*looks.rs "$src"/{nucleus_page,menu_parts,menu_list,menu_rows,mnrows,mnsettings,mnreplays}.rs)
     grep -n "HSD_Rand" "${files[@]}"
     case $? in
     1) ok "no HSD_Rand in ${#files[@]} files" ;;

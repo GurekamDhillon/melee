@@ -223,7 +223,7 @@ pub unsafe fn open_from_1p() {
 
 /// The online submenu's think (Hero `mu_slippi_online_menu_think`, trimmed to cursor, back and confirm).
 pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
-    let count = menu_rows::count(MENU_KIND_8 as i32, ROWS.len() as i32);
+    let count = ROWS.len() as i32;
     let buttons = mn_80229624(4);
     mn_804A04F0.buttons = buttons as u64;
     let cur = mn_804A04F0.hovered_selection as i32;
@@ -322,7 +322,7 @@ unsafe fn gate_rows(hide: bool) {
     if d.is_null() || *n != 0 {
         return;
     }
-    for i in 0..menu_rows::count(MENU_KIND_8 as i32, ROWS.len() as i32) as usize {
+    for i in 0..ROWS.len() {
         let j = (*d).tree[super::mnmain::mn_803EAE68[i] as usize];
         if j.is_null() {
             continue;
@@ -457,7 +457,6 @@ static mut CODE: [u8; CODE_MAX] = [0; CODE_MAX];
 static mut CODE_LEN: usize = 0;
 static CODE_TYPIST: Typist = Typist {
     key: code_key,
-    hears: |_| false,
     erase: code_erase,
     clear: || unsafe { CODE_LEN = 0 },
     text: || unsafe { &CODE[..CODE_LEN] },

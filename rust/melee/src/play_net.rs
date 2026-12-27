@@ -1981,7 +1981,7 @@ fn arg(args: &[String], k: &str) -> Option<String> {
 }
 
 /// A match code: 4 characters of the server's alphabet (dashes and case ignored).
-pub(crate) fn looks_like_code(s: &str) -> bool {
+fn looks_like_code(s: &str) -> bool {
     let c: String = s.chars().filter(|c| *c != '-').collect::<String>().to_ascii_uppercase();
     c.len() == 4 && c.chars().all(|ch| melee_net::app::rdv::NP_ALPHABET.contains(ch))
 }

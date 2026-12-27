@@ -1,8 +1,8 @@
 //! port: Melee's name-entry keyboard for text that is not a name tag: Slippi Direct's connect code (slippi_online.rs)
-//! and what a page of ours asks for (mnnucleus_search.rs). The keyboard is reached the way the Names screen's "New" reaches
+//! and the Nucleus page's search (mnnucleus_search.rs). The keyboard is reached the way the Names screen's "New" reaches
 //! it: the vanilla keys, cursor and sounds; only the input routine is ours while a user of this module has it, and no
 //! name tag is made. Start (or the OK key) confirms, B erases (leaves when empty), X clears, BACK leaves.
-//! Our pages also take a real keyboard ([`keys`]); the connect code does not, whose player may have A on it.
+//! The search also takes a real keyboard ([`keys`]); the connect code does not, whose player may have A on it.
 #![allow(static_mut_refs, clippy::missing_safety_doc)]
 
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_SisLib_803A5CC4};
@@ -23,8 +23,6 @@ pub enum Press {
 pub struct Typist {
     /// A key's glyph (UTF-8, zero ended).
     pub key: unsafe fn(&[u8]) -> Press,
-    /// Whether a letter of a real keyboard is for `key`, or makes no sound.
-    pub hears: unsafe fn(char) -> bool,
     /// False when there was nothing to erase.
     pub erase: unsafe fn() -> bool,
     pub clear: unsafe fn(),
@@ -160,7 +158,7 @@ pub fn keys(k: &[u32]) {
     }
 }
 
-/// What [`keys`] holds, as if pressed on the screen's keys. False: the keyboard was left.
+/// What [`keys`] holds, as if pressed on the screen's keys. What those can't type is ignored. False: the keyboard was left.
 pub(super) unsafe fn typed(who: &Typist, hov: *mut u16) -> bool {
     let (held, n) = core::mem::replace(&mut *(&raw mut TYPED), ([0; 64], 0));
     for &k in &held[..n] {
@@ -181,7 +179,9 @@ pub(super) unsafe fn typed(who: &Typist, hov: *mut u16) -> bool {
                     lbAudioAx_80024030(0);
                 }
             }
-            (3, Some(c)) if (who.hears)(c) => press(who, c.encode_utf8(&mut [0; 4]).as_bytes(), hov),
+            (3, Some(c)) if c.is_ascii_alphanumeric() || " -.".contains(c) => {
+                press(who, fullwidth(c.to_ascii_uppercase() as u8).encode_utf8(&mut [0; 4]).as_bytes(), hov);
+            }
             _ => {}
         }
     }

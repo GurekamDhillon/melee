@@ -510,9 +510,9 @@ unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
     }
 }
 
-/// A page of ours has the name-entry keyboard, its panel and its light.
+/// The search has the name-entry keyboard, its panel and its light.
 unsafe fn typing(kind: u8) -> Option<i32> {
-    super::mnnucleus_search::light().filter(|_| kind == MENU_KIND_NAMES)
+    (kind == MENU_KIND_NAMES && super::mnnucleus_search::active()).then_some(NUCLEUS_SEL)
 }
 
 /// The panel window a menu kind plays.

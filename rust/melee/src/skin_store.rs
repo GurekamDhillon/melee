@@ -566,19 +566,33 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
         catalog::q(&prov.page_url),
         catalog::q(target)
     );
-    let stage = mods.join(format!(".staging-{id}"));
-    let _ = std::fs::remove_dir_all(&stage);
-    write_atomic(&stage.join("files").join(&rel), dat)?;
-    if let Some(pd) = partner.filter(|_| !pjson.is_empty()) {
-        write_atomic(&stage.join("files").join(&prel), pd)?;
+    let mut files = vec![(format!("files/{rel}"), dat), ("mod.json".into(), json.as_bytes())];
+    files.extend(partner.filter(|_| !pjson.is_empty()).map(|pd| (format!("files/{prel}"), pd)));
+    files.extend(art.iter().map(|(rel, g)| (format!("files/{rel}"), g.as_slice())));
+    use crate::nucleus::install;
+    let failed = |e: std::io::Error| {
+        eprintln!("skins: {id}: {e}");
+        install::io_reason(&e).to_string()
+    };
+    // the seeds, the quick vault, the Nucleus page and another game may want the same skin at once: the second one waits
+    // here, and then finds it done
+    let _lock = install::lock(mods);
+    if !files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == *b)) {
+        let stage = mods.join(format!(".staging-{id}"));
+        install::rmtree(&stage);
+        for (n, b) in &files {
+            let p = stage.join(n);
+            std::fs::create_dir_all(p.parent().unwrap_or(&stage)).and_then(|_| std::fs::write(&p, b)).map_err(|e| {
+                install::rmtree(&stage);
+                failed(e)
+            })?;
+        }
+        if !install::swap_dir(&stage, &dir) {
+            install::rmtree(&stage);
+            return Err(format!("{}: could not be put in place", dir.display()));
+        }
     }
-    for (rel, g) in &art {
-        write_atomic(&stage.join("files").join(rel), g)?;
-    }
-    write_atomic(&stage.join("mod.json"), json.as_bytes())?;
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::rename(&stage, &dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    crate::nucleus::install::enabled_edit(mods, &id, true, &[]);
+    install::enabled_edit(mods, &id, true, &[]).map_err(failed)?;
     Ok((dir, fk as i32, like as i32))
 }
 

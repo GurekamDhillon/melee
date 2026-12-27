@@ -9,7 +9,8 @@
 //!   catalog : the sync (`catalog::sync_run`: a full keyset page-through once, then `updated_since` + the removed feed,
 //!             at most one poll per 10 minutes, back-off on 429 / 5xx / offline), and the cache saves;
 //!   files   : the DOWNLOAD QUEUE (one install after another, never online) and the queue saves;
-//!   view    : the search (filter + sort over the catalog) into the records the browser shows;
+//!   view    : the search (filter + sort over the catalog) into the records the browser shows; the menu page's on, off
+//!             and remove, and the look at the mods folder after each change;
 //!   pictures: two threads that fetch, cache and decode the pictures of the rows in view.
 //! Nothing here is a static or lives in the arena: the engine is a field of the play flow (`browser::State`), its
 //! threads allocate on the system heap (`mark_foreign_thread`), so no rollback or savestate can touch it (the statics
@@ -24,11 +25,13 @@
 pub mod catalog;
 pub mod http;
 pub mod install;
+pub mod installed;
 pub mod queue;
 
 use catalog::{Catalog, NcMod, Query, SyncState};
-use melee_modes::tu::nucleus_page::Row;
-use queue::Queue;
+use installed::{Installed, Loaded};
+use melee_modes::tu::nucleus_page::{Act, Row, State, Status};
+use queue::{Queue, St};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -37,10 +40,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 /// Pictures: fitted inside a fixed canvas (aspect kept, centred, transparent around): what the browser's slots hold.
 pub const PIC_W: u32 = melee_modes::tu::nucleus_page::PIC_W as u32;
 pub const PIC_H: u32 = melee_modes::tu::nucleus_page::PIC_H as u32;
-use melee_core::inlimits::{HTTP_NUCLEUS_API, HTTP_NUCLEUS_FILE, HTTP_NUCLEUS_PIC};
+use melee_core::inlimits::{HttpCaps, HTTP_NUCLEUS_API, HTTP_NUCLEUS_FILE, HTTP_NUCLEUS_PIC};
 const PICS: usize = 200;
 const WANT_TICKS: u64 = 180;
 const DL_CAP: u64 = 400 << 20;
+const ONLINE: &str = "Mods can't be changed while you are online.";
 /// Records the browser can hold of a search (its list is 64 rows of 256 bytes).
 pub const VIEW_MAX: usize = 60;
 
@@ -77,16 +81,28 @@ struct Inner {
     job_bad: bool,
     restart: bool,
     installed: u64,
+    /// The mods folder, and what the running game uses of it.
+    mods: Vec<Installed>,
+    loaded_mods: Loaded,
+    /// The mods folder is to be read again.
+    rescan: bool,
+    /// Changes on every change of `mods` or `said`.
+    mods_ver: u64,
+    /// The page's presses on installed mods, for the view thread.
+    acts: Vec<Act>,
+    /// What the last press on a post led to, where that needs saying.
+    said: HashMap<i64, String>,
+    states: Arc<HashMap<i64, Status>>,
     query: Query,
     query_ver: u64,
-    view_built: ViewKey,
+    view_built: (ViewKey, u64),
     view: Vec<Vec<u8>>,
     /// The question `view` and `all` answer.
     view_query: Query,
     all: Arc<Vec<Row>>,
     /// The catalog places of `all`'s rows, and what both were built from.
     idx: Vec<usize>,
-    list_built: (u64, u64),
+    list_built: ViewKey,
     /// Replaced lists the game thread may still hold: the view thread frees them.
     old: Vec<Arc<Vec<Row>>>,
     /// The picture address of every row in `all`.
@@ -96,19 +112,25 @@ struct Inner {
     logq: Vec<String>,
 }
 
-/// The question's, the catalog's and the queue's versions.
+/// The versions of the question, the catalog and the installed mods.
 type ViewKey = (u64, u64, u64);
+/// How requests are made: the address, its limits, and the progress call that can stop it.
+type Get = Box<dyn Fn(&Shared, &str, &HttpCaps, &mut dyn FnMut(usize, usize) -> bool) -> http::Resp + Send + Sync>;
 
 struct Shared {
     st: Mutex<Inner>,
     /// Wakes the view thread: a new question, or the end.
     wake: Condvar,
-    /// The sync's transport and waits (the tests' own there).
-    get: Box<dyn Fn(&Shared, &str) -> http::Resp + Send + Sync>,
+    /// The sync's and the installs' transport, and the sync's waits (the tests' own there).
+    get: Get,
     sleep: fn(&Shared, u64),
     ver: AtomicU64,
     quit: AtomicBool,
     online: AtomicBool,
+    /// The running install is to stop: its entry left the queue.
+    cancel: AtomicBool,
+    /// One look at the mods folder at a time, so the last one stands.
+    scan: Mutex<()>,
     dir: PathBuf,
     mods: PathBuf,
     iso: String,
@@ -117,13 +139,13 @@ struct Shared {
 }
 
 impl Inner {
-    /// What the panel's records depend on.
-    fn view_key(&self) -> ViewKey {
-        (self.query_ver, self.cat.version, self.dq.ver)
+    /// What the panel's records and the page's states depend on.
+    fn view_key(&self) -> (ViewKey, u64) {
+        ((self.query_ver, self.cat.version, self.mods_ver), self.dq.ver)
     }
     /// What the list of matches depends on.
-    fn list_key(&self) -> (u64, u64) {
-        (self.query_ver, self.cat.version)
+    fn list_key(&self) -> ViewKey {
+        (self.query_ver, self.cat.version, if self.query.tab == Some(catalog::TAB_INSTALLED) { self.mods_ver } else { 0 })
     }
     /// The last session's sync state: its failure still counts while the wait after it is not over. A stop is none.
     fn saved_state(&mut self, s: &SyncState) {
@@ -151,6 +173,41 @@ impl Shared {
     fn stopped(&self) -> bool {
         self.quit.load(Relaxed) || self.online.load(Relaxed)
     }
+    /// The menu page's A and X, see [`Engine::act`].
+    fn act(&self, a: Act) -> bool {
+        let Ok(mut g) = self.st.try_lock() else { return false };
+        let g = &mut *g;
+        let _s = melee_engine::arena::SysScope::enter();
+        let (Act::Press(id) | Act::Remove(id)) = a;
+        g.said.remove(&id);
+        g.mods_ver += 1;
+        let queued = g.dq.find(id).map(|at| g.dq.it[at].state);
+        if self.online.load(Relaxed) {
+            g.said.insert(id, ONLINE.into());
+        } else if matches!(queued, Some(St::Queued | St::Running)) {
+            if matches!(a, Act::Press(_)) {
+                // out of the queue at once; a running install sees `cancel`, and puts nothing back
+                g.dq.remove(id);
+                self.cancel.fetch_or(queued == Some(St::Running), Relaxed);
+            }
+        } else if g.mods.iter().any(|m| m.post == id) {
+            g.dq.remove(id); // it is over, and so is what it said
+            g.acts.push(a);
+        } else if let (Act::Press(_), Some(at)) = (a, g.cat.find(id)) {
+            let m = &g.cat.m[at];
+            if catalog::why_not(m).is_empty() {
+                g.dq.toggle(id, &m.title, &m.author, catalog::now());
+                g.dq.processing = true;
+            }
+        }
+        g.dq_dirty = true;
+        self.wake.notify_one();
+        true
+    }
+    /// The running install is to end here.
+    fn halted(&self) -> bool {
+        self.stopped() || self.cancel.load(Relaxed)
+    }
 }
 
 /// What the browser shows, copied out under the lock (the game thread).
@@ -163,6 +220,8 @@ pub struct View {
     pub query: Query,
     /// Every match, for the menu page.
     pub all: Arc<Vec<Row>>,
+    /// The page's word on every mod that is installed or on its way.
+    pub states: Arc<HashMap<i64, Status>>,
     /// The saved catalog was read (and listed).
     pub loaded: bool,
     /// A sync is running or about to.
@@ -213,7 +272,7 @@ impl Engine {
             http::set_override(&api);
         }
         let cache_cap = std::env::var("MELEE_NUCLEUS_CACHE_MB").ok().and_then(|v| v.parse::<u64>().ok()).filter(|&v| v > 0).unwrap_or(200) << 20;
-        let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), wake: Condvar::new(), get: Box::new(site_get), sleep: sleep_unless, ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), dir, mods, iso, api, cache_cap });
+        let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), wake: Condvar::new(), get: Box::new(|_, u, c, p| http::get(u, c, p)), sleep: sleep_unless, ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), cancel: AtomicBool::new(false), scan: Mutex::new(()), dir, mods, iso, api, cache_cap });
         Engine { sh, network: false, seen_ver: 0, seen_installed: 0 }
     }
 
@@ -306,7 +365,7 @@ impl Engine {
         let loaded = g.loaded && !(g.all.is_empty() && g.list_built != g.list_key());
         // a saved failure is told with the saved list, not before it
         let (syncing, sync_failed) = (g.syncing || g.sync_want != 0, g.sync_failed && loaded);
-        Some(View { results: g.view.clone(), queue, state, installed, query: g.view_query.clone(), all: g.all.clone(), loaded, syncing, sync_failed })
+        Some(View { results: g.view.clone(), queue, state, installed, query: g.view_query.clone(), all: g.all.clone(), states: g.states.clone(), loaded, syncing, sync_failed })
     }
 
     /// The next `view` hands the records out even if nothing changed: a browser that asked again needs its answer.
@@ -332,6 +391,20 @@ impl Engine {
             self.sh.wake.notify_one();
         }
         true
+    }
+
+    /// What the running game uses, when that changed. False: a worker holds the lock, call again.
+    pub fn set_loaded(&mut self, l: Loaded) -> bool {
+        let Ok(mut g) = self.sh.st.try_lock() else { return false };
+        (g.loaded_mods, g.rescan) = (l, true);
+        drop(g);
+        self.sh.wake.notify_one();
+        true
+    }
+
+    /// The menu page's A and X. False: a worker holds the lock, call again.
+    pub fn act(&mut self, a: Act) -> bool {
+        self.sh.act(a)
     }
 
     /// A on a mod: queue it, or take it out again.
@@ -485,7 +558,7 @@ fn sleep_unless(sh: &Shared, ms: u64) {
 // ---------------------------------------------------------------- the catalog thread
 
 fn site_get(sh: &Shared, url: &str) -> http::Resp {
-    let r = http::get(url, &HTTP_NUCLEUS_API, &mut |_, _| sh.stopped());
+    let r = (sh.get)(sh, url, &HTTP_NUCLEUS_API, &mut |_, _| sh.stopped());
     if r.status == 0 {
         sh.log(format!("net: {}", if r.err.is_empty() { "no answer" } else { &r.err }));
     }
@@ -495,7 +568,7 @@ fn site_get(sh: &Shared, url: &str) -> http::Resp {
 struct Io<'a>(&'a Shared);
 impl catalog::SyncIo for Io<'_> {
     fn fetch(&self, url: &str) -> http::Resp {
-        (self.0.get)(self.0, url)
+        site_get(self.0, url)
     }
     /// Told at once: the retries can take minutes.
     fn reached(&self, ok: bool) {
@@ -537,6 +610,7 @@ fn sync_thread(sh: Arc<Shared>) {
     let state = st.as_deref().map(SyncState::from_json);
     let stale = state.as_ref().is_none_or(|s| s.stale);
     let mut cat = None;
+    rescan(&sh); // before the first list, which shows what is installed
     if stale {
         if std::fs::remove_file(sh.p("catalog.jsonl")).is_ok() {
             sh.log("catalog: the cache is from an older version and was discarded; syncing again".into());
@@ -611,12 +685,13 @@ fn sync_once(sh: &Shared, force: bool) {
 
 fn view_thread(sh: Arc<Shared>) {
     while !sh.quit.load(Relaxed) {
+        run_acts(&sh);
         build_view(&sh);
         // a cooldown: a sync that changes the catalog every page re-filters at most 4 times a second; a new question
-        // does not wait for it
+        // or press does not wait for it
         let until = std::time::Instant::now() + std::time::Duration::from_millis(250);
         let mut g = sh.lock();
-        while g.view_built.0 == g.query_ver && !sh.quit.load(Relaxed) {
+        while (g.view_built.0 .0, g.view_built.0 .2, g.view_built.1) == (g.query_ver, g.mods_ver, g.dq.ver) && g.acts.is_empty() && !g.rescan && !sh.quit.load(Relaxed) {
             let left = until.saturating_duration_since(std::time::Instant::now());
             if left.is_zero() {
                 break;
@@ -624,6 +699,64 @@ fn view_thread(sh: Arc<Shared>) {
             g = sh.wake.wait_timeout(g, left).map_or_else(|e| e.into_inner().0, |r| r.0);
         }
     }
+}
+
+/// Read the mods folder again.
+fn rescan(sh: &Shared) {
+    let _one = sh.scan.lock();
+    let loaded = sh.lock().loaded_mods.clone();
+    let mods = installed::scan(&sh.mods, &loaded);
+    let mut g = sh.lock();
+    if g.mods != mods {
+        g.mods = mods;
+        g.mods_ver += 1;
+        sh.wake.notify_one();
+    }
+}
+
+/// The page's presses on installed mods, in their order: each acts on what the one before it left.
+fn run_acts(sh: &Shared) {
+    let acts = {
+        let mut g = sh.lock();
+        if !std::mem::take(&mut g.rescan) && g.acts.is_empty() {
+            return;
+        }
+        std::mem::take(&mut g.acts)
+    };
+    if acts.is_empty() {
+        return rescan(sh);
+    }
+    for a in acts {
+        let (Act::Press(id) | Act::Remove(id)) = a;
+        let Some(m) = sh.lock().mods.iter().find(|m| m.post == id).cloned() else { continue };
+        let r = match a {
+            _ if sh.online.load(Relaxed) => Err(ONLINE.into()),
+            Act::Remove(_) => installed::mark_removed(&sh.mods, &m.ids).map(|_| String::new()),
+            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.next),
+        };
+        rescan(sh);
+        let (Ok(note) | Err(note)) = r;
+        if !note.is_empty() {
+            let mut g = sh.lock();
+            g.said.insert(id, note);
+            g.mods_ver += 1;
+        }
+    }
+}
+
+/// The page's word on every mod that is installed or on its way.
+fn states_of(g: &Inner) -> HashMap<i64, Status> {
+    let queued = |id| g.dq.find(id).map(|at| &g.dq.it[at]);
+    let mut all: HashMap<i64, Status> = g.mods.iter().filter_map(|m| Some((m.post, installed::status(queued(m.post), Some(m))?))).collect();
+    for t in &g.dq.it {
+        if let Some(s) = installed::status(Some(t), None) {
+            all.entry(t.id).or_insert(s);
+        }
+    }
+    for (id, note) in &g.said {
+        all.entry(*id).or_insert(Status { state: State::Failed, note: String::new() }).note = note.clone();
+    }
+    all
 }
 
 /// Filter, sort and write out the list if the question or the catalog changed, and the panel's records if the queue did.
@@ -654,6 +787,7 @@ fn build_view(sh: &Shared) -> bool {
         recs.push(rec(&["0", &format!("... {} more: type more words to narrow it", g.idx.len() - VIEW_MAX), "", "", "", "0", "0", "0", "", "0", ""]));
     }
     g.view = recs;
+    g.states = Arc::new(states_of(g));
     g.view_built = key;
     sh.bump();
     true
@@ -661,22 +795,57 @@ fn build_view(sh: &Shared) -> bool {
 
 /// Every match, and the pictures of the first ones.
 fn build_list(g: &mut Inner) {
+    if g.query.tab == Some(catalog::TAB_INSTALLED) {
+        return build_installed(g);
+    }
     let idx = g.cat.filter(&g.query);
     let mut all = Vec::with_capacity(idx.len());
     let mut urls = HashMap::with_capacity(idx.len());
     for (n, &i) in idx.iter().enumerate() {
-        let m = &g.cat.m[i];
-        let url = pic_url(m);
-        let pic = if url.is_empty() { 0 } else { fnv32(&url) };
-        let what = if m.typ == catalog::T_COSTUME { m.files.iter().find_map(|f| f.fighter.filter(|_| f.costume)).map_or("Costume", |f| catalog::FIGHTERS[f].label) } else { catalog::TYPE_LABEL[m.typ] };
+        let (r, url) = row_of(&g.cat.m[i]);
+        let pic = r.pic;
         if pic != 0 {
             if n < VIEW_MAX {
                 g.pics.entry(pic).or_insert_with(|| Pic { url: url.clone(), state: 4, ..Default::default() });
             }
             urls.insert(pic, url);
         }
-        all.push(Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic });
+        all.push(r);
     }
+    set_list(g, all, idx, urls);
+}
+
+/// A post's row, and the address of its picture.
+fn row_of(m: &NcMod) -> (Row, String) {
+    let url = pic_url(m);
+    let pic = if url.is_empty() { 0 } else { fnv32(&url) };
+    let what = if m.typ == catalog::T_COSTUME { m.files.iter().find_map(|f| f.fighter.filter(|_| f.costume)).map_or("Costume", |f| catalog::FIGHTERS[f].label) } else { catalog::TYPE_LABEL[m.typ] };
+    (Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic, why: catalog::why_not(m) }, url)
+}
+
+/// The installed mods by title, as the site describes them where it does. Only the search narrows them.
+fn build_installed(g: &mut Inner) {
+    let (mut all, mut urls) = (Vec::new(), HashMap::new());
+    for m in &g.mods {
+        let r = match g.cat.find(m.post) {
+            Some(at) => {
+                let (r, url) = row_of(&g.cat.m[at]);
+                urls.insert(r.pic, url);
+                r
+            }
+            None => Row { id: m.post, title: m.name.clone(), author: m.author.clone(), kind: m.kind.into(), ..Row::default() },
+        };
+        let hay = format!("{} {}", r.title, r.author).to_ascii_lowercase();
+        if g.query.text.to_ascii_lowercase().split(' ').all(|w| hay.contains(w)) {
+            all.push(r);
+        }
+    }
+    all.sort_by_key(|r| (r.title.to_ascii_lowercase(), r.id));
+    urls.remove(&0);
+    set_list(g, all, Vec::new(), urls);
+}
+
+fn set_list(g: &mut Inner, all: Vec<Row>, idx: Vec<usize>, urls: HashMap<u32, String>) {
     // the same rows again (a sync that brought nothing new) stay the same list
     if all != *g.all {
         g.old.push(std::mem::replace(&mut g.all, Arc::new(all)));
@@ -801,7 +970,6 @@ fn pic_thread(sh: Arc<Shared>) {
 // ---------------------------------------------------------------- the files thread (the queue)
 
 fn files_thread(sh: Arc<Shared>) {
-    let n = install::clean_staging(&sh.mods);
     let loaded = match melee_core::inlimits::read_json_file(&sh.p("queue.json")) {
         Ok(t) => match Queue::from_json(&t) {
             Some(q) => Some(q),
@@ -818,11 +986,10 @@ fn files_thread(sh: Arc<Shared>) {
         g.dq = loaded.unwrap_or_default();
         let (cnt, resume) = (g.dq.it.len(), g.dq.processing && g.dq.pending() > 0);
         g.logq.push(format!(
-            "queue: {cnt} entr{} restored{}{}{}",
+            "queue: {cnt} entr{} restored{}{}",
             if cnt == 1 { "y" } else { "ies" },
             if bad { " (queue.json was unreadable and was set aside as queue.json.bad)" } else { "" },
-            if resume { "; downloads were running and resume now" } else { "" },
-            if n > 0 { "; removed an unfinished install folder" } else { "" }
+            if resume { "; downloads were running and resume now" } else { "" }
         ));
     }
     sh.bump();
@@ -849,14 +1016,14 @@ fn item_pct(sh: &Shared, pct: u32) {
 }
 
 /// GET for an install, kept in the dl cache under `tag` (a retry or a re-install of the same version does not download,
-/// and so count, again). Stops when the player goes online (interrupt).
+/// and so count, again). Stops when the player goes online or cancels (interrupt).
 fn dl(sh: &Shared, url: &str, max: usize, tag: &str, pct: (u32, u32)) -> Result<Vec<u8>, u32> {
-    let path = sh.p("dl").join(format!("{:016x}.bin", fnv64(tag)));
+    let path = dl_path(sh, tag);
     if let Ok(b) = std::fs::read(&path) {
         return Ok(b);
     }
-    let r = http::get(url, &HTTP_NUCLEUS_FILE.body(max), &mut |got, exp| {
-        if sh.stopped() {
+    let r = (sh.get)(sh, url, &HTTP_NUCLEUS_FILE.body(max), &mut |got, exp| {
+        if sh.halted() {
             sh.lock().interrupt = true;
             return true;
         }
@@ -875,6 +1042,22 @@ fn dl(sh: &Shared, url: &str, max: usize, tag: &str, pct: (u32, u32)) -> Result<
         let _ = queue::write_atomic(&path, &r.body);
     }
     Ok(r.body)
+}
+
+fn dl_path(sh: &Shared, tag: &str) -> PathBuf {
+    sh.p("dl").join(format!("{:016x}.bin", fnv64(tag)))
+}
+fn zip_tag(m: &NcMod) -> String {
+    format!("z{}_{}", m.id, m.updated)
+}
+fn file_tag(m: &NcMod, f: &catalog::NcFile) -> String {
+    format!("f{}_{}_{}", m.id, f.id, m.updated)
+}
+/// A part of this post did not go in: its downloads may be broken, and the next try fetches them again.
+fn drop_downloads(sh: &Shared, m: &NcMod) {
+    for tag in m.files.iter().map(|f| file_tag(m, f)).chain([zip_tag(m)]) {
+        let _ = std::fs::remove_file(dl_path(sh, &tag));
+    }
 }
 
 fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
@@ -900,16 +1083,17 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
         g.dq.mark_running(id);
         g.cur_id = id;
         g.interrupt = false;
+        sh.cancel.store(false, Relaxed);
         g.dq_dirty = true;
         (id, title, have)
     };
     sh.bump();
     save_queue(sh, false);
     // the record: the catalog's, else (missing, an older cache, or the bulk list's empty early copy) straight from the API
-    let mut msg = String::new();
+    let (mut msg, mut note) = (String::new(), String::new());
     let mut ok = false;
     if !have {
-        let r = http::get(&format!("{}/mods/{id}", sh.api), &HTTP_NUCLEUS_API, &mut |_, _| sh.stopped());
+        let r = (sh.get)(sh, &format!("{}/mods/{id}", sh.api), &HTTP_NUCLEUS_API, &mut |_, _| sh.halted());
         if r.status == 200 {
             catalog::apply_one(&Io(sh), &r.body);
         } else if sh.lock().cat.find(id).is_none() {
@@ -930,15 +1114,26 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
             Some(m) => match install_mod(sh, &m, disc) {
                 Ok(s) => {
                     ok = true;
-                    msg = s;
+                    (msg, note) = s;
+                    rescan(sh); // the page goes from its percent straight to what is there now
                 }
-                Err(s) => msg = s,
+                Err(s) => {
+                    msg = s;
+                    if !sh.halted() {
+                        drop_downloads(sh, &m);
+                    }
+                }
             },
         }
     }
     let mut g = sh.lock();
     g.cur_id = 0;
-    if g.interrupt || sh.quit.load(Relaxed) {
+    if !ok && sh.cancel.load(Relaxed) {
+        // its entry is gone already; one that is there now is a new press, and its turn comes
+        g.logq.push(format!("queue: {id} ({title}) cancelled"));
+        return true;
+    }
+    if !ok && (g.interrupt || sh.stopped()) {
         // the player went online or the game is closing: back in line, nothing failed
         g.dq.requeue(id);
         g.dq_dirty = true;
@@ -947,7 +1142,7 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
         sh.bump();
         return false;
     }
-    g.dq.finish(id, ok, if ok { "" } else { &msg });
+    g.dq.finish(id, ok, if ok { &note } else { &msg });
     if ok {
         g.restart = true;
         g.installed += 1;
@@ -965,20 +1160,24 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     true
 }
 
-fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>) -> Result<String, String> {
+/// The panel's sentence, and what the page adds to the mod's state.
+fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>) -> Result<(String, String), String> {
     let why = catalog::why_not(m);
     if !why.is_empty() {
         return Err(why.into());
     }
+    if install::subdirs(&sh.mods).len() >= melee_data::modreg::MODS_MAX {
+        return Err("The game takes 256 mods. Remove one first.".into());
+    }
     let post = install::Post { id: m.id, title: &m.title, author: &m.author, page: &m.page, updated: &m.updated, installed_at: catalog::iso(catalog::now()) };
     let mut log = |s: String| sh.log(s);
-    let paused = || Err::<String, String>("Paused.".into());
+    let paused = || Err("Paused.".into());
     let mut zip: Option<crate::cosmetics_import::Zip> = None;
     let mut zip_status: Option<u32> = None;
     // the post's own zip (GET /mods/{id}/download), fetched once for every zip-only file
     let get_zip = |zip: &mut Option<crate::cosmetics_import::Zip>, zip_status: &mut Option<u32>| -> bool {
         if zip.is_none() && zip_status.is_none() {
-            match dl(sh, &catalog::download_url(&sh.api, m.id, 0), 160 << 20, &format!("z{}_{}", m.id, m.updated), (5, 80)) {
+            match dl(sh, &catalog::download_url(&sh.api, m.id, 0), 160 << 20, &zip_tag(m), (5, 80)) {
                 Ok(b) => match crate::cosmetics_import::Zip::parse(b) {
                     Ok(z) => *zip = Some(z),
                     Err(e) => {
@@ -997,8 +1196,8 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         }
         item_pct(sh, 85);
         let mut reference = |_: &str| None;
-        let mut env = install::Env { reference: &mut reference, can_commit: &|| !sh.stopped() };
-        return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log);
+        let mut env = install::Env { reference: &mut reference, can_commit: &|| !sh.halted() };
+        return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log).map(|d| (d.msg, d.note));
     }
     // the files: per-file download, else (a zip-only post, or the per-file address failed) an entry of the post's zip
     let usable: Vec<&catalog::NcFile> = m
@@ -1017,7 +1216,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         let cap = if f.cat == catalog::FC_AUDIO { 64 << 20 } else { 32 << 20 };
         let mut data = None;
         if !f.zip {
-            match dl(sh, &catalog::download_url(&sh.api, m.id, f.id), cap, &format!("f{}_{}_{}", m.id, f.id, m.updated), span) {
+            match dl(sh, &catalog::download_url(&sh.api, m.id, f.id), cap, &file_tag(m, f), span) {
                 Ok(b) => data = Some(b),
                 Err(s) => {
                     if sh.lock().interrupt {
@@ -1052,10 +1251,11 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
             got.push((f, d));
         }
     }
-    if sh.stopped() {
+    if sh.halted() {
         return paused();
     }
     item_pct(sh, 90);
+    let missing = total as usize - got.len();
     if got.is_empty() {
         return Err(if first_err.is_empty() { "Nothing in this post could be downloaded.".into() } else { first_err });
     }
@@ -1075,7 +1275,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
                 if let Ok(b) = std::fs::read(&path) {
                     return Some(b);
                 }
-                let r = http::get(&catalog::media_full(u), &HTTP_NUCLEUS_PIC.body(PIC_MAX_BODY_ART), &mut |_, _| sh.stopped());
+                let r = (sh.get)(sh, &catalog::media_full(u), &HTTP_NUCLEUS_PIC.body(PIC_MAX_BODY_ART), &mut |_, _| sh.halted());
                 (r.status == 200).then(|| {
                     let _ = queue::write_atomic(&path, &r.body);
                     r.body
@@ -1085,10 +1285,9 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
             input.push(install::CostumeIn { file_id: f.id, filename: f.filename.clone(), color: f.color.clone(), data: d, csp, stock });
         }
         // a stop or pause during the pictures' fetch installs nothing (as during the downloads)
-        if sh.stopped() {
+        if sh.halted() {
             return paused();
         }
-        let _ = std::fs::create_dir_all(&sh.mods);
         install::install_costumes(&sh.mods, &post, input, &mut log)
     } else {
         let input: Vec<install::LooseIn> = got.into_iter().map(|(f, d)| install::LooseIn { file_id: f.id, cat: f.cat, filename: f.filename.clone(), stem: f.stem.clone(), data: d }).collect();
@@ -1096,11 +1295,15 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
             *disc = melee_engine::gcm::Gcm::open(&sh.iso).ok();
         }
         let mut reference = |p: &str| disc.as_mut().and_then(|d| d.read_vanilla(p).ok());
-        let mut env = install::Env { reference: &mut reference, can_commit: &|| !sh.stopped() };
-        let _ = std::fs::create_dir_all(&sh.mods);
+        let mut env = install::Env { reference: &mut reference, can_commit: &|| !sh.halted() };
         install::install_loose(&sh.mods, &post, &input, &mut env, &mut log)
     };
-    r.map_err(|e| if first_err.is_empty() { e } else { format!("{e} ({first_err})") })
+    let d = r.map_err(|e| if first_err.is_empty() { e } else { format!("{e} ({first_err})") })?;
+    let bad = d.bad + missing;
+    if bad > 0 {
+        drop_downloads(sh, m);
+    }
+    Ok((d.msg, if bad > 0 { format!("{} of {} installed.", d.good, d.good + bad) } else { d.note }))
 }
 
 const PIC_MAX_BODY_ART: usize = 4 << 20;
@@ -1113,11 +1316,13 @@ impl Engine {
         let sh = Shared {
             st: Mutex::new(Inner { loaded: true, ..Default::default() }),
             wake: Condvar::new(),
-            get: Box::new(|_, _| http::Resp::default()),
+            get: Box::new(|_, _, _, _| http::Resp::default()),
             sleep: |_, _| {},
             ver: AtomicU64::new(1),
             quit: AtomicBool::new(false),
             online: AtomicBool::new(false),
+            cancel: AtomicBool::new(false),
+            scan: Mutex::new(()),
             dir: std::env::temp_dir().join("no-such-nucleus-folder"), // nothing is saved
             mods: PathBuf::new(),
             iso: String::new(),
@@ -1138,6 +1343,11 @@ impl Engine {
 
     pub fn built(&self) -> bool {
         build_view(&self.sh)
+    }
+
+    pub fn view_now(&mut self) -> View {
+        self.resend();
+        self.view().unwrap()
     }
 
     pub fn has_pic(&self, key: u32) {
@@ -1258,7 +1468,7 @@ mod tests {
         let (s, new) = (seen.clone(), catalog::iso(catalog::now()));
         let sh = Arc::get_mut(&mut e.sh).unwrap();
         sh.sleep = |_, _| {};
-        sh.get = Box::new(move |sh, url| {
+        sh.get = Box::new(move |sh, url, _, _| {
             s.lock().unwrap().push((url.into(), sh.lock().sync_failed));
             // a new post without files, which the sync asks for again by itself
             let list = !url.contains("updated_since") && !url.contains("/removed");
@@ -1353,7 +1563,7 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty(), "still too soon");
         // the request itself was cut short
         let mut e = Engine::for_test(&[]);
-        Arc::get_mut(&mut e.sh).unwrap().get = Box::new(|sh, _| {
+        Arc::get_mut(&mut e.sh).unwrap().get = Box::new(|sh, _, _, _| {
             sh.online.store(true, Relaxed);
             http::Resp::default()
         });
@@ -1382,6 +1592,161 @@ mod tests {
         assert!(Arc::ptr_eq(&all, &e.view().unwrap().all));
         e.add_mods(&[test_mod(1, "costume", "Redder Fox", FOX)]);
         assert!(!Arc::ptr_eq(&all, &e.view().unwrap().all));
+    }
+
+    // ---- the page's A and X, with the worker's steps made by hand
+
+    use installed::tests::Tmp;
+
+    /// An engine on a mods folder of its own, with a site that serves `zip` for every download and counts them.
+    fn installer(t: &Tmp, zip: Vec<u8>) -> (Engine, Arc<Mutex<Vec<String>>>) {
+        let bundle = |i: i64| format!(r#"{{"id":{i},"type":"other","title":"Pack {i}","author":"Ann","bundle":"pack{i}","updated_at":"u","files":[{{"id":1,"filename":"a.zip","file_type":"other"}}]}}"#);
+        let mut e = Engine::for_test(&[bundle(1), bundle(2), test_mod(3, "patch", "Patch", "")]);
+        let sh = Arc::get_mut(&mut e.sh).unwrap();
+        (sh.mods, sh.dir) = (t.0.join("mods"), t.0.join("nuc"));
+        std::fs::create_dir_all(sh.dir.join("dl")).unwrap();
+        let (seen, zip) = (Arc::<Mutex<Vec<String>>>::default(), Mutex::new(zip));
+        let s = seen.clone();
+        sh.get = Box::new(move |_, url, _, p| {
+            s.lock().unwrap().push(url.into());
+            if p(1, 2) {
+                return http::Resp::default();
+            }
+            http::Resp { status: 200, body: zip.lock().unwrap().clone(), retry_after: 0, err: String::new() }
+        });
+        (e, seen)
+    }
+    fn pack() -> Vec<u8> {
+        crate::cosmetics_import::tests::zip(&[("mods/pack1/mod.json", br#"{"name":"Pack 1"}"#), ("mods/pack1/files/x.dat", b"x")])
+    }
+    fn state(e: &mut Engine, id: i64) -> Option<(State, String)> {
+        run_acts(&e.sh);
+        e.built();
+        let g = e.sh.lock();
+        g.states.get(&id).map(|s| (s.state, s.note.clone()))
+    }
+    const NEXT: Option<(State, String)> = Some((State::OnNext, String::new()));
+
+    #[test]
+    fn press_walks_the_states() {
+        let t = Tmp::new("press");
+        let (mut e, seen) = installer(&t, pack());
+        assert!(e.act(Act::Press(3)) && state(&mut e, 3).is_none(), "cannot be installed");
+        // two presses before the worker runs: nothing; three: once
+        for (n, want) in [(2, 0), (3, 1)] {
+            (0..n).for_each(|_| assert!(e.act(Act::Press(1))));
+            assert_eq!(e.sh.lock().dq.it.len(), want);
+        }
+        assert_eq!(state(&mut e, 1).unwrap().0, State::Waiting);
+        assert!(queue_step(&e.sh, &mut None) && state(&mut e, 1) == NEXT);
+        // installed: a press is on and off, and never a download
+        let n = seen.lock().unwrap().len();
+        for want in [State::Off, State::OnNext] {
+            e.act(Act::Press(1));
+            assert_eq!(state(&mut e, 1).unwrap().0, want);
+        }
+        e.set_loaded(Loaded { boot: vec!["pack1".into()], ..Default::default() });
+        assert_eq!(state(&mut e, 1).unwrap().0, State::On);
+        // two at once act one after the other
+        (e.act(Act::Press(1)), e.act(Act::Press(1)));
+        assert_eq!(state(&mut e, 1).unwrap().0, State::On);
+        for (a, want) in [(Act::Press(1), State::OffNext), (Act::Remove(1), State::Removing), (Act::Press(1), State::On), (Act::Remove(1), State::Removing)] {
+            e.act(a);
+            assert_eq!(state(&mut e, 1).unwrap().0, want);
+        }
+        assert!(t.0.join("mods/pack1/files/x.dat").is_file());
+        assert!(!queue_step(&e.sh, &mut None) && seen.lock().unwrap().len() == n);
+    }
+
+    #[test]
+    fn cancel_stops_a_running_install() {
+        let t = Tmp::new("cancel");
+        let (mut e, _) = installer(&t, pack());
+        let during = Arc::new(AtomicU64::new(0));
+        let (d, get) = (during.clone(), std::mem::replace(&mut Arc::get_mut(&mut e.sh).unwrap().get, Box::new(|_, _, _, _| http::Resp::default())));
+        Arc::get_mut(&mut e.sh).unwrap().get = Box::new(move |sh, u, c, p| {
+            (0..d.swap(0, Relaxed)).for_each(|_| assert!(sh.act(Act::Press(1))));
+            get(sh, u, c, p)
+        });
+        // pressed during the download, once or twice: the old install leaves nothing, and a new entry waits its turn
+        for presses in [1, 2] {
+            e.act(Act::Press(1));
+            during.store(presses, Relaxed);
+            assert!(queue_step(&e.sh, &mut None));
+            assert_eq!(state(&mut e, 1).map(|s| s.0), (presses == 2).then_some(State::Waiting));
+            assert!(install::subdirs(&e.sh.mods).is_empty());
+        }
+        assert!(queue_step(&e.sh, &mut None) && state(&mut e, 1) == NEXT);
+    }
+
+    #[test]
+    fn a_bad_download_is_fetched_again() {
+        let t = Tmp::new("bad");
+        let (mut e, seen) = installer(&t, pack()[..60].to_vec());
+        for n in 1..=2 {
+            e.act(Act::Press(1));
+            queue_step(&e.sh, &mut None);
+            let (s, why) = state(&mut e, 1).unwrap();
+            assert!(s == State::Failed && !why.is_empty());
+            assert_eq!(seen.lock().unwrap().iter().filter(|u| u.contains("download")).count(), n);
+        }
+    }
+
+    #[test]
+    fn nothing_happens_online() {
+        let t = Tmp::new("online");
+        let (mut e, seen) = installer(&t, pack());
+        t.put("mods/by-hand/files/x.dat", "x");
+        rescan(&e.sh);
+        let hand = e.sh.lock().mods[0].post;
+        e.act(Act::Press(1));
+        e.set_online(true);
+        assert!(!queue_step(&e.sh, &mut None));
+        for a in [Act::Press(2), Act::Press(hand), Act::Remove(hand)] {
+            let (Act::Press(id) | Act::Remove(id)) = a;
+            e.act(a);
+            assert_eq!(state(&mut e, id).unwrap().1, ONLINE);
+        }
+        assert_eq!((e.sh.lock().dq.it.len(), seen.lock().unwrap().len()), (1, 0));
+        assert!(e.sh.lock().mods[0].next && !t.0.join("mods/enabled.txt").exists());
+        // said until the next press
+        e.set_online(false);
+        e.act(Act::Remove(2));
+        assert!(state(&mut e, 2).is_none());
+    }
+
+    #[test]
+    fn the_257th_mod_is_refused() {
+        let t = Tmp::new("many");
+        let (mut e, seen) = installer(&t, pack());
+        (0..256).for_each(|n| std::fs::create_dir_all(t.0.join(format!("mods/m{n}"))).unwrap());
+        e.act(Act::Press(1));
+        queue_step(&e.sh, &mut None);
+        let (s, why) = state(&mut e, 1).unwrap();
+        assert!(s == State::Failed && why.contains("256 mods") && !seen.lock().unwrap().iter().any(|u| u.contains("download")));
+    }
+
+    #[test]
+    fn the_installed_tab() {
+        let t = Tmp::new("tab");
+        let (mut e, _) = installer(&t, pack());
+        t.put("mods/a/mod.json", r#"{"name":"Slow Waltz","nucleus":{"id":70,"author":"Bo"}}"#);
+        t.put("mods/b/.nucleus-bundle", "post:2");
+        rescan(&e.sh);
+        let mut titles = |text: &str| {
+            assert!(e.try_search(&Query { tab: Some(catalog::TAB_INSTALLED), text: text.into(), ..Default::default() }));
+            e.built();
+            e.view().unwrap().all.iter().map(|r| (r.id, r.title.clone())).collect::<Vec<_>>()
+        };
+        // what the site knows has the site's name; what is gone from it keeps its own
+        assert_eq!(titles(""), [(2, "Pack 2".to_string()), (70, "Slow Waltz".to_string())]);
+        assert_eq!(titles("wal"), [(70, "Slow Waltz".to_string())]);
+        // a percent is no new list
+        let v = e.view_now();
+        e.act(Act::Press(1));
+        e.built();
+        let w = e.view_now();
+        assert!(Arc::ptr_eq(&v.all, &w.all) && !Arc::ptr_eq(&v.states, &w.states));
     }
 
     /// The game thread is never the last to let go of a list.

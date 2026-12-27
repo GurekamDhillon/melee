@@ -32,6 +32,8 @@ pub const TAB_EFFECTS: usize = 2;
 pub const TAB_MENUS: usize = 3;
 pub const TAB_AUDIO: usize = 4;
 pub const TAB_OTHER: usize = 5;
+/// Not a kind of post: what is in the mods folder.
+pub const TAB_INSTALLED: usize = 6;
 pub const TAB_LABEL: [&str; 6] = ["Costumes", "Stages", "Effects", "Menus", "Audio", "Other"];
 
 pub const FC_OTHER: usize = 0;
@@ -280,14 +282,14 @@ fn file_category(file_type: &str, filename: &str) -> (usize, String, bool) {
 
 pub fn cat_why_not(cat: usize, supported: bool) -> &'static str {
     match cat {
-        FC_STAGE => if supported { "" } else { "Not a retail versus stage file name: needs conversion." },
+        FC_STAGE => if supported { "" } else { "Not a standard stage file." },
         FC_EFFECT | FC_AUDIO | FC_COSTUME => "",
-        FC_MENU => if supported { "" } else { "This menu file is not supported yet (only MnSlChr, MnSlMap, IfAll and GmPause)." },
-        FC_FIGHTER => "Ships a whole fighter file (PlXx.dat): it would replace the fighter itself, not just its look.",
-        FC_IMAGE => "Image / texture files: not installable yet.",
-        FC_PATCH => "Patch file (xdelta / pat): not a mod, it patches the whole disc.",
-        FC_ARCHIVE => "Packed archive (zip / 7z / rar): not unpacked yet.",
-        _ => "Not a file GD can load as a loose override.",
+        FC_MENU => if supported { "" } else { "This menu file doesn't work yet." },
+        FC_FIGHTER => "It replaces the whole fighter.",
+        FC_IMAGE => "Loose pictures don't work yet.",
+        FC_PATCH => "It patches the whole disc.",
+        FC_ARCHIVE => "Packed files don't work yet.",
+        _ => "Not a file the game can load.",
     }
 }
 
@@ -705,7 +707,7 @@ pub fn variant_skip(files: &[NcFile], i: usize) -> bool {
 
 pub fn http_reason(status: u32) -> &'static str {
     match status {
-        404 | 410 => "Nucleus offers no download for this file (the author may have removed it).",
+        404 | 410 => "The author may have removed this file.",
         401 | 403 => "Nucleus does not allow this download.",
         429 => "Nucleus asked us to slow down. Try again in a minute.",
         s if s >= 500 => "Nucleus is not answering right now. Try again later.",
@@ -720,21 +722,21 @@ pub fn why_not(m: &NcMod) -> &'static str {
     if m.typ == T_COSTUME {
         let costumes: Vec<&NcFile> = m.files.iter().filter(|f| f.costume).collect();
         if costumes.is_empty() {
-            return "No costume file in this post.";
+            return "It has no costume file.";
         }
         if !costumes.iter().any(|f| f.fighter.is_some()) {
-            return "Not a retail fighter's costume.";
+            return "Not one of the game's fighters.";
         }
         if costumes.iter().any(|f| f.fighter.is_some_and(|g| FIGHTERS[g].installable)) {
             return "";
         }
-        return "Sheik and Nana costumes come with Zelda and Popo (not yet).";
+        return "Its other half is missing.";
     }
     if m.typ == T_CUSTOM_STAGE {
-        return "Custom stage: needs the m-ex stage runtime, which the Rust build does not run yet.";
+        return "Custom stages don't work yet.";
     }
     if m.typ == T_GAMEPLAY && m.bundle.is_empty() && m.files.iter().any(|f| has_ext(&f.filename, ".zip")) {
-        return "Fighter / gameplay zip: needs the m-ex runtime, which the Rust build does not run yet.";
+        return "Fighter mods don't work yet.";
     }
     if m.typ == T_GAMEPLAY {
         let nz = m.files.iter().filter(|f| has_ext(&f.filename, ".zip") || has_ext(&f.filename, ".dat")).count();
@@ -744,17 +746,17 @@ pub fn why_not(m: &NcMod) -> &'static str {
             .filter(|f| (has_ext(&f.filename, ".txt") || has_ext(&f.filename, ".url")) && ["oogle", "rive", "ega", "ropbox", "ediafire", "ink", "ownload"].iter().any(|w| f.filename.contains(w)))
             .count();
         if nz == 0 && ptr > 0 {
-            return "Download is an external link. GD does not follow external links.";
+            return "The download is on another site.";
         }
     }
     if m.typ == T_PATCH {
-        return "xdelta patch: not a mod (it patches the whole disc).";
+        return "It patches the whole disc.";
     }
     if !m.bundle.is_empty() {
         return "";
     }
     if m.files.is_empty() {
-        return "Nucleus lists no files for this post yet.";
+        return "The site lists no files yet.";
     }
     let mut first = "";
     for f in &m.files {
@@ -767,7 +769,7 @@ pub fn why_not(m: &NcMod) -> &'static str {
         }
     }
     if m.typ == T_GAMEPLAY && !first.is_empty() {
-        return "Gameplay mod: needs conversion (code or game data, not a loose file).";
+        return "It changes the game's own code.";
     }
     first
 }
@@ -1069,6 +1071,18 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The menu page has one line for "Can't be installed: ..." (mnnucleus.rs `sentences_fit_the_bar`).
+    #[test]
+    fn reasons_fit_the_bar() {
+        let src = include_str!("catalog.rs");
+        let body = |name: &str| src.split_once(&format!("pub fn {name}(")).unwrap().1.split("\n}").next().unwrap().to_string();
+        let found: Vec<String> = [body("why_not"), body("cat_why_not")].iter().flat_map(|b| b.split('"').skip(1).step_by(2).map(str::to_string).collect::<Vec<_>>()).filter(|s| s.contains(' ')).collect();
+        assert!(found.len() > 10);
+        for s in found {
+            assert!(s.len() <= 34 && s.ends_with('.') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b" ',-.".contains(&b)), "{s}");
+        }
+    }
     use std::cell::RefCell;
 
     const PAGE1: &str = r#"{"data":[{"id":12816,"title":"Jessie - Princess Peach","author":"SSBM Textures","type":"costume","tags":["Peach"],"created_at":"2020-08-17T20:51:10.000000Z","updated_at":"2026-02-21T04:33:55.000000Z","download_count":42,"like_count":0,"page_url":"https://ssbmnucleus.net/post/12816/x","screenshots":[],"files":[{"id":7271,"filename":"PlPeNr Jessie Peach.dat.dat","file_type":"character_dat","character":"Peach","color":"Default","csp_url":"https://media.ssbmnucleus.net/posts/a_csp.png","stock_url":null,"download_url":"https://ssbmnucleus.net/api/public/v1/mods/12816/download?file=7271","file_url":"x"}]}],"next_cursor":"abc=","total":2}"#;

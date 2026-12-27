@@ -33,12 +33,12 @@ fn turn(at: usize, dir: i32, n: usize) -> usize {
 
 /// Left or right on a row; wraps. False: nothing changed.
 pub fn change(q: &mut PageQuery, row: usize, dir: i32) -> bool {
-    if dir == 0 {
+    if dir == 0 || greyed(q, row) {
         return false;
     }
     match row {
         SORT => q.sort = SORTS[turn(SORTS.iter().position(|s| s.0 == q.sort).unwrap_or(0), dir, SORTS.len())].0,
-        FIGHTER if q.takes_fighter() => {
+        FIGHTER => {
             // Any, then the fighters by name
             let mut ring: std::vec::Vec<Option<u8>> = (0..FIGHTERS.len() as u8).map(Some).collect();
             ring.sort_by_key(|f| FIGHTERS[f.unwrap() as usize]);
@@ -61,10 +61,19 @@ pub fn value(q: &PageQuery, row: usize) -> String {
     }
 }
 
-/// Up or down, round the ends and past a greyed row.
+/// A row that means nothing on this category: greyed and stepped over.
+fn greyed(q: &PageQuery, row: usize) -> bool {
+    match row {
+        FIGHTER => !q.takes_fighter(),
+        SORT | SHOW => q.local(),
+        _ => false,
+    }
+}
+
+/// Up or down, round the ends and past the greyed rows.
 fn next_row(q: &PageQuery, row: usize, dir: i32) -> usize {
     let to = turn(row, dir, OPTION_ROWS);
-    if to == FIGHTER && !q.takes_fighter() { turn(to, dir, OPTION_ROWS) } else { to }
+    if greyed(q, to) { next_row(q, to, dir) } else { to }
 }
 
 /// The description bar's line for a row.
@@ -129,7 +138,7 @@ pub unsafe fn open(q: &PageQuery) {
     mn_804A04F0.hovered_selection = 0;
     mn_804A04F0.entering_menu = 1;
     let rows = build_model();
-    let mut v = View { q: q.clone(), row: SORT, lit: None, rows, head: null_mut(), tab: null_mut(), bar: Bar::new(), left: None };
+    let mut v = View { q: q.clone(), row: next_row(q, CLEAR, 1), lit: None, rows, head: null_mut(), tab: null_mut(), bar: Bar::new(), left: None };
     v.build_texts();
     v.draw();
     VIEW = Some(v);
@@ -246,7 +255,7 @@ impl View {
     unsafe fn draw(&mut self) {
         if self.lit != Some(self.row) {
             for i in 0..OPTION_ROWS {
-                let off = i == FIGHTER && !self.q.takes_fighter();
+                let off = greyed(&self.q, i);
                 let (r, on) = (&self.rows[i], i == self.row);
                 HSD_SisLib_803A74F0(r.label, 0, if on { &BLACK } else if off { &OFF } else { &UNLIT });
                 HSD_SisLib_803A74F0(r.value, 0, if off { &OFF } else { &WHITE });
@@ -423,6 +432,11 @@ mod tests {
             let on = matches!(tab, Tab::All | Tab::Fighters | Tab::Effects);
             assert_eq!(change(&mut q, FIGHTER, 1), on);
             assert_eq!(q.fighter == Some(1), !on);
+            if q.local() {
+                // nothing to choose here but the search's end
+                assert!(!change(&mut q, SORT, 1) && !change(&mut q, SHOW, 1) && next_row(&q, CLEAR, 1) == CLEAR && next_row(&q, CLEAR, -1) == CLEAR);
+                continue;
+            }
             assert_eq!(next_row(&q, SORT, 1), if on { FIGHTER } else { SHOW });
             assert_eq!(next_row(&q, SHOW, -1), if on { FIGHTER } else { SORT });
             assert_eq!((next_row(&q, CLEAR, 1), next_row(&q, SORT, -1)), (SORT, CLEAR));

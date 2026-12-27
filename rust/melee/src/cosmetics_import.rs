@@ -868,7 +868,7 @@ pub fn apply_pictures(read: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A few bytes claiming a huge picture are refused before anything is allocated for it.

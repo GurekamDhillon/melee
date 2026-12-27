@@ -5,15 +5,16 @@
 use super::menu_parts::{glyphs, i4, joint_no, Picture};
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree};
 use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, mn_804A04F0, sfxForward, MainMenuData};
+use super::mnrows::Line;
 use super::mnsettings;
 use super::nucleus_card::first_tobj;
-use super::slippi_online::{row_of, LADDER_ON, MODE_RANKED};
+use super::slippi_online::{enabled, row_of, LADDER_ON, MODE_RANKED};
 use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use melee_runtime::tu::sislib_font::{HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS};
 use melee_types::*;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::vec::Vec;
 
 /// The NUCLEUS row's number, and its light's (`mn_8022BFBC`).
@@ -57,23 +58,42 @@ pub enum Shown {
     On,
 }
 
-static EXTRAS: [Extra; 3] = [
+/// The line of a row that restarts the game, and what it is while nothing can.
+fn line_or_closed(line: &'static str) -> &'static str {
+    host().and_then(|h| (h.closed)()).unwrap_or(line)
+}
+fn restarts() -> Shown {
+    match host() {
+        None => Shown::Hidden,
+        Some(h) => if (h.closed)().is_some() { Shown::Grey } else { Shown::On },
+    }
+}
+
+static EXTRAS: [Extra; 6] = [
     Extra { kind: MENU_KIND_MAIN as i32, sel: NUCLEUS_SEL, label: "Nucleus", line: || "Browse mods from SSBM Nucleus.", shown: || Shown::On, open: super::mnnucleus::open },
     Extra {
         kind: MENU_KIND_1P as i32,
         sel: 5,
         label: "LAB",
-        line: || host().and_then(|h| (h.closed)()).unwrap_or("Practice tools. Restarts the game."),
-        shown: || match host() {
-            Some(h) if (h.lab)() => if (h.closed)().is_some() { Shown::Grey } else { Shown::On },
-            _ => Shown::Hidden,
-        },
+        line: || line_or_closed("Practice tools. Restarts the game."),
+        shown: || if host().is_some_and(|h| (h.lab)()) { restarts() } else { Shown::Hidden },
         open: || {
             let _ = host().map(|h| (h.start)(Start::Lab)); // On: nothing refuses it
             false
         },
     },
     Extra { kind: MENU_KIND_SETTINGS as i32, sel: 3, label: "Game Settings", line: || "Video, audio, controls and more.", shown: || Shown::On, open: mnsettings::open },
+    Extra { kind: MENU_KIND_DATA as i32, sel: 5, label: "Replays", line: || line_or_closed("Watch your saved matches."), shown: restarts, open: super::mnreplays::open },
+    // the last of the Online menu, which only Slippi's files make; without them where retail's 1-P menu has an empty place
+    Extra { kind: MENU_KIND_8 as i32, sel: 5, label: "Direct Connection", line: || line_or_closed("Play by address, without Slippi."), shown: restarts, open: super::mndirect::open },
+    Extra {
+        kind: MENU_KIND_1P as i32,
+        sel: SEL_1P_2 as i32,
+        label: "Online",
+        line: || line_or_closed("Play by address."),
+        shown: || if enabled() { Shown::Hidden } else { restarts() },
+        open: super::mndirect::open,
+    },
 ];
 
 /// Our row at this number of this menu. None: it is retail's, or ours is hidden.
@@ -123,6 +143,8 @@ pub struct Host {
     pub closed: fn() -> Option<&'static str>,         // why nothing can restart now
     pub codes: fn() -> bool,                          // a server is set, so a short code is enough
     pub lab: fn() -> bool,                            // the LAB's own mod is loaded
+    pub read_replays: fn(&'static str),               // the Replays page opens: a worker reads the folder; what A does, for the bar
+    pub replays: fn() -> Option<Arc<Vec<Line>>>,      // its rows, as they come; None: still reading the first
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
@@ -205,23 +227,28 @@ fn paint(words: &str, grey: bool, font: &[TextGlyphTexture]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::mnmain::{ext::H_lbAudioAx_80024030, mn_803EB6B0};
+    use super::super::slippi_online::{ENABLED, ROWS};
     use super::*;
-    use core::cell::Cell;
+    use core::cell::{Cell, RefCell};
     use core::ptr::null_mut;
 
     thread_local! {
         pub static SWITCH: Cell<Option<bool>> = const { Cell::new(None) };
         static LAB: Cell<bool> = const { Cell::new(true) };
-        static CLOSED: Cell<Option<&'static str>> = const { Cell::new(None) };
+        pub static CLOSED: Cell<Option<&'static str>> = const { Cell::new(None) };
         static STARTS: Cell<u32> = const { Cell::new(0) };
-        static HEARD: Cell<i32> = const { Cell::new(-1) };
+        pub static HEARD: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
+    }
+    /// The menu's sounds, for every test that listens: the hook is the process's, what it hears each thread's own.
+    pub unsafe extern "C" fn heard(id: i32) {
+        HEARD.with_borrow_mut(|h| h.push(id));
     }
 
-    fn switch(on: bool) {
+    pub fn switch(on: bool) {
         SWITCH.set(Some(on));
-        set_host(Host { start: |_| Ok(STARTS.set(STARTS.get() + 1)), closed: || CLOSED.get(), codes: || false, lab: || LAB.get() });
+        set_host(Host { start: |_| CLOSED.get().map_or_else(|| Ok(STARTS.set(STARTS.get() + 1)), Err), closed: || CLOSED.get(), codes: || false, lab: || LAB.get(), read_replays: |_| (), replays: || None });
     }
 
     #[test]
@@ -234,7 +261,8 @@ mod tests {
     #[test]
     fn our_rows_stand_where_retail_has_none() {
         for (i, e) in EXTRAS.iter().enumerate() {
-            let retail = unsafe { mn_803EB6B0[e.kind as usize].selection_count as i32 };
+            // the Online menu is Slippi's (slippi_online.rs, `install`)
+            let retail = if e.kind == MENU_KIND_8 as i32 { ROWS.len() as i32 } else { unsafe { mn_803EB6B0[e.kind as usize].selection_count as i32 } };
             // the one after retail's last, or the two mn_80229938 hides
             assert!(e.sel == retail || [(4, 3), (1, 2)].contains(&(e.kind, e.sel)), "{}", e.label);
             assert!(EXTRAS[..i].iter().all(|o| (o.kind, o.sel) != (e.kind, e.sel)), "{}", e.label);
@@ -251,7 +279,7 @@ mod tests {
                 let (at, sh) = i4(32, n % 32, n / 32);
                 block.data[at] |= 15 << sh;
             }
-            for words in EXTRAS.iter().map(|e| e.label).chain(["Ladder", "Game Settings", "Direct Connection"]) {
+            for words in EXTRAS.iter().map(|e| e.label).chain(["Ladder", "Game Settings"]) {
                 let [gx, grey] = [false, true].map(|grey| paint(words, grey, &[block; HSD_SISLIB_FONT_GLYPHS]));
                 assert!(gx.iter().zip(grey).all(|(on, off)| (on & 15, on >> 5) == (off & 15, off >> 4)), "{words}: grey is half as strong");
                 let px = |n: usize| gx[(n / 176 / 4 * 22 + n % 176 / 8) * 32 + n / 176 % 4 * 8 + n % 8];
@@ -272,27 +300,37 @@ mod tests {
             assert!(at(e.kind, e.sel).is_none() && count(e.kind, e.sel) == e.sel, "{}", e.label);
         }
         switch(true);
-        assert!(EXTRAS.iter().all(|e| at(e.kind, e.sel).is_some() && count(e.kind, e.sel) == e.sel + 1));
         LAB.set(false);
         assert!(at(1, 5).is_none(), "the LAB without its mod");
+    }
+
+    /// With Slippi's files the Online menu has Direct Connection, and the 1-P menu's empty place is theirs.
+    #[test]
+    fn one_online_row_either_way() {
+        switch(true);
+        for slippi in [true, false] {
+            ENABLED.store(slippi, Relaxed);
+            for e in &EXTRAS {
+                let there = !(slippi && (e.kind, e.sel) == (1, 2));
+                assert_eq!((at(e.kind, e.sel).is_some(), count(e.kind, e.sel)), (there, e.sel + there as i32), "{}", e.label);
+            }
+        }
+        assert_eq!((at(8, 5).map(|e| e.label), at(1, 2).map(|e| e.label)), (Some("Direct Connection"), Some("Online")));
     }
 
     #[test]
     fn a_grey_row_stays_and_says_why() {
         switch(true);
-        unsafe extern "C" fn heard(id: i32) {
-            HEARD.set(id);
-        }
         let press = |buttons| unsafe {
             H_lbAudioAx_80024030 = Some(heard);
             mn_804A04F0.hovered_selection = 5;
-            (take(null_mut(), 1, buttons as u32), STARTS.get(), HEARD.get())
+            (take(null_mut(), 1, buttons as u32), STARTS.get(), HEARD.take())
         };
-        assert_eq!(press(MenuInput_Down), (false, 0, -1));
+        assert_eq!(press(MenuInput_Down), (false, 0, vec![]));
         CLOSED.set(Some("Not now."));
         assert_eq!(at(1, 5).map(|e| (e.line)()), Some("Not now."));
-        assert_eq!(press(MenuInput_Confirm), (true, 0, 3));
+        assert_eq!(press(MenuInput_Confirm), (true, 0, vec![3]));
         CLOSED.set(None);
-        assert_eq!(press(MenuInput_Confirm), (true, 1, 1));
+        assert_eq!(press(MenuInput_Confirm), (true, 1, vec![1]));
     }
 }

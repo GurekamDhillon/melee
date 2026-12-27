@@ -1,0 +1,29 @@
+# page_check.sh visit replays: the three matches it has recorded; A on the second, to both ends, and out
+# want: relaunch (dry run) for replay:
+# want: --replay Game_20261202T210305.slp
+# want: replays: closed, gobjs 0, texts 0
+# Lines: frames buttons x y.
+until 1 1000 3 40
+200 0000 0 0
+# up to Data, A, up to its last row, A
+3 0008 0 0
+30 0000 0 0
+3 0008 0 0
+30 0000 0 0
+3 0100 0 0
+90 0000 0 0
+3 0008 0 0
+30 0000 0 0
+3 0100 0 0
+120 0000 0 0
+# down, A (nothing restarts in a dry run), right to the last, left to the first, B
+3 0004 0 0
+30 0000 0 0
+3 0100 0 0
+30 0000 0 0
+3 0002 0 0
+30 0000 0 0
+3 0001 0 0
+30 0000 0 0
+3 0200 0 0
+90 0000 0 0

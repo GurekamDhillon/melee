@@ -391,3 +391,36 @@ pub fn install_scene_hooks() {
 pub(crate) fn clear_queue() {
     unsafe { QUEUE.clear() };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::ptr::null_mut;
+    use melee_runtime::tu::lbcardnew::{ext::hook, lbCardNew_AllocWorkArea, lbCardNew_CompleteNextTask, lb_8001BF04, lb_8001BFD8, LbCardResult_Busy};
+    use melee_types::lbCardNew_SnapshotEntry;
+
+    /// What the Snapshots screen lists: the files with a number for a name, and only the game's own. The album then
+    /// waits for a picture in a loop, with no frame in between: a damaged file ends that too.
+    #[test]
+    fn the_games_own_snapshots() {
+        let dir = std::env::temp_dir().join(format!("melee-card-{}", std::process::id()));
+        melee_link::install();
+        install_at(&dir);
+        crate::seams_gen::install_gen();
+        let mut list = [lbCardNew_SnapshotEntry::zeroed(); 0x7F];
+        for (game, name) in [(b"GALE", &b"728000123"[..]), (b"GZLE", b"728000456"), (b"GALE", b"SuperSmashBros0110290334"), (b"GALE", b"728000789")] {
+            card().set_game_and_maker(0, game, b"01");
+            assert_eq!(card().create(0, name, 0x2000, &mut FileInfo::default()), res::READY);
+        }
+        unsafe {
+            hook::HSD_MemAlloc = Some(|n| Vec::leak(vec![0u64; n as usize / 8 + 1]).as_mut_ptr().cast());
+            hook::HSD_Free = Some(|_| ());
+            lbCardNew_AllocWorkArea();
+            assert_eq!(lb_8001BFD8(0, list.as_mut_ptr(), null_mut(), null_mut()), 0);
+            lb_8001BF04(0, c"728000789".as_ptr().cast_mut().cast(), null_mut(), null_mut(), null_mut(), null_mut(), null_mut());
+            assert!((0..99).any(|_| lbCardNew_CompleteNextTask() != LbCardResult_Busy as i32), "the album waits for ever");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(list.map(|e| (e.time, e.file_no))[..3], [(728000789, 3), (728000123, 0), (0, -1)], "the newest first");
+    }
+}

@@ -767,7 +767,7 @@ mod tests {
         Row { id, title: format!("Post {id}"), author: "Ann".into(), pic: id as u32, fighters: fighters.iter().map(|f| 1 << f).sum(), files: files.into(), ..Row::default() }
     }
     fn doing(id: i64, state: S) -> HashMap<i64, Status> {
-        HashMap::from([(id, Status { state, note: String::new() })])
+        HashMap::from([(id, Status { state, note: String::new(), mode: false })])
     }
     fn states(l: &[Look]) -> Vec<(i64, State)> {
         l.iter().map(|l| (l.post, l.state.clone())).collect()
@@ -803,7 +803,7 @@ mod tests {
         for (there, n) in [(&[][..], 1), (&[have(FOX, 4, 1, [10, 0])], 2)] {
             for s in [S::Waiting, S::Running(40), S::Failed] {
                 let l = looks(FOX, 0, there, &[post(1, &[FOX], &[10, 11])], &doing(1, s), &[]);
-                assert_eq!((l.len(), &l[n - 1].state), (n, &State::Doing(Status { state: s, note: String::new() })));
+                assert_eq!((l.len(), &l[n - 1].state), (n, &State::Doing(Status { state: s, note: String::new(), mode: false })));
             }
         }
         // on the disk but off, or refused by the game
@@ -944,7 +944,7 @@ mod tests {
         Look { post: 1, name: "Neon".into(), colour: "Red", by: "Ann".into(), state, safe: true, pic: 0 }
     }
     fn busy(state: S) -> State {
-        State::Doing(Status { state, note: String::new() })
+        State::Doing(Status { state, note: String::new(), mode: false })
     }
 
     #[test]

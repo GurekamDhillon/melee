@@ -238,7 +238,6 @@ impl Settings {
     }
 
     fn save(&mut self) {
-        self.save_ok = false;
         let mut text = HEADER.as_bytes().to_vec();
         for (k, v) in &self.rows {
             text.extend_from_slice(k);
@@ -246,9 +245,10 @@ impl Settings {
             text.extend_from_slice(v);
             text.push(b'\n');
         }
-        if std::fs::write(&self.path, text_mode_write(&text)).is_ok() {
-            self.save_ok = true;
-        }
+        let text = text_mode_write(&text);
+        // through a second file, so a crash in the middle leaves the old one; in place where it is a link, or open elsewhere
+        let plain = std::fs::symlink_metadata(&self.path).map_or(true, |m| m.is_file() && !m.permissions().readonly());
+        self.save_ok = plain && crate::card::write_atomic(&self.path, &text).is_ok() || std::fs::write(&self.path, &text).is_ok();
     }
 
     /// `gw_Settings_Str`: (found in environment or file, value truncated to `cap - 1` bytes).

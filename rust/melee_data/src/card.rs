@@ -723,7 +723,7 @@ fn folder_touched() {
 /// by hand from outside is seen within this time.
 const PROBE_TTL: std::time::Duration = std::time::Duration::from_millis(1000);
 
-fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     folder_touched();
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p)?;

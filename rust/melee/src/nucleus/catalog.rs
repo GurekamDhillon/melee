@@ -1057,6 +1057,9 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str) -> Result<bool,
             };
             let Some((_, next)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
             s.pages += 1;
+            if s.pages > 2000 {
+                fail!("SSBM Nucleus's list has no end.".into(), 0);
+            }
             s.cursor = next.clone();
             if s.pages % 10 == 0 {
                 io.checkpoint(s);

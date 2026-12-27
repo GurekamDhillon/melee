@@ -423,8 +423,7 @@ fn save_queue(sh: &Shared, force: bool) {
         g.dq.to_json()
     };
     if queue::write_atomic(&sh.p("queue.json"), text.as_bytes()).is_err() {
-        sh.log(format!("queue: could not write {}", sh.p("queue.json").display()));
-        sh.lock().dq_dirty = true;
+        sh.log(format!("queue: could not write {}", sh.p("queue.json").display())); // the next change tries again
     }
 }
 

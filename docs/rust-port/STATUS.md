@@ -103,8 +103,8 @@ Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run f
 
 ## Recent features (`git log 2a7bdd9c0..5138e0ba5`)
 - In-game settings (`rust/melee/src/settings_overlay.rs`; the pages: `mnsettings.rs`): VIDEO, AUDIO, OVERLAYS, GAMEPLAY, CONTROLS, CHAT, LADDER;
-  writes settings.cfg; rows marked LIVE apply at once (volume, vsync, frame cap, interpolation, overlays,
-  skins offline), the rest at next launch (MSAA among them).
+  writes settings.cfg; rows marked LIVE apply at once (volume, vsync, frame cap, interpolation, overlays),
+  the rest at next launch (MSAA among them).
 - Display (`rust/melee/src/display.rs`): fps cap above 60, render-only frame interpolation / extrapolation,
   renderer-side widescreen; the sim stays at 60 Hz.
 - Cosmetics: old costume skins, each turned into a skin of its own (`cosmetics_convert.rs`, notes/nucleus-page.md); importers for

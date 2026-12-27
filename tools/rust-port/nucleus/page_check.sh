@@ -137,7 +137,7 @@ while [ $# -gt 0 ]; do
     costumes hidden || continue
     d="$out/hidden"; h="$d/player"; mkdir -p "$h/mods/.removed" "$h/mods/gone/files" "$h/mods/.staging-new-x" "$h/Cosmetics/skins/plfxnr"
     cp "$exe" "$h/"; printf 'x' >"$h/mods/gone/files/x.dat"; printf 'gone\n' >"$h/mods/.removed/pending.txt"; printf 'other\n' >"$h/mods/enabled.txt"
-    printf 'music=100\n' >"$h/settings.cfg"; printf 'rumble 1\n' >"$h/port-controls.ini"; printf 'x=1\n' >"$h/fighter_controls.cfg"
+    printf 'music=100\n' >"$h/settings.cfg"; for f in port-controls.ini controllers.ini fighter_controls.cfg; do printf '# mine\n' >"$h/$f"; done
     for n in 1 2; do stamp "$COSTUMES/PlFxNr.dat" $n "$h/Cosmetics/skins/plfxnr/Old$n.dat"; done
     # the list, then the small list of settings: music down
     { to_portrait; printf '3 0100 0 0\n300 0000 0 0\n3 0200 0 0\n60 0000 0 0\n3 1004 0 0\n60 0000 0 0\n3 0004 0 0\n20 0000 0 0\n3 0001 0 0\n60 0000 0 0\n'; } >"$d/pad.txt"
@@ -146,6 +146,11 @@ while [ $# -gt 0 ]; do
     exe="$h/$(basename "$exe")" play_looks hidden 1200 --headless MELEE_MODS_DIR= MELEE_NUCLEUS_DIR= MELEE_SKIN_SEEDS=1 MELEE_SKIN_PLFXNR=Old1
     grep -aq "^looks: open" "$d/run.log" && ok "the list was used" || bad "no list opened"
     grep -aq "settings overlay: music = " "$d/run.log" && ok "a setting was changed" || bad "no setting was changed"
+    # Game Settings, its Controls page too (the pad goes by the LAB's row)
+    cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/lab.wasm"
+    python "$here/pad_keys.py" "$here/settings_pad.txt" | tr -d '\r' >"$d/pad.txt"
+    exe="$h/$(basename "$exe")" play hidden 40 0 4000 --headless MELEE_TURBO=1 MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$here/settings_pad2.txt" MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d" MELEE_MODS_DIR= MELEE_NUCLEUS_DIR=
+    grep -aq "ctl_bind_0 waits for a press" "$d/run.log" && ok "the controls were changed" || bad "the controls were not changed"
     [ "$(tree)" = "$before" ] && ok "the player's folders and settings are as they were" || bad "the player's folders or settings changed: $(diff <(echo "$before") <(tree) | grep '^[<>]' | cut -d' ' -f2,3 | sort -u | head -5 | tr '\n' ' ')"
     ;;
   norand)

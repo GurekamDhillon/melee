@@ -5,6 +5,8 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
 
 - It builds the game and its tests once, then runs all checks side by side (`gate.py`; the table at its top is the list,
   one reason per check).
+- On the owner's PC (4 build jobs, 12 to 13 GB free, Dec 26 2026): **161 s** after a small change in `melee_modes`, 200 s
+  after a larger rebuild.
 - How many run at a time follows the free memory; two compiles run together only when both fit. Every check has its own
   directory and UDP ports.
 - `--only 'np-*,slippi-*'`, `--skip build`, `--list`. A failed check's log and outputs stay in `build/gate/<step>/`.

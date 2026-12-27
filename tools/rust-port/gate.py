@@ -18,7 +18,8 @@ WIN = os.name == "nt"
 BASH = shutil.which("bash")  # by its path: Windows would start WSL's bash for the bare name
 OUT = REPO / "build" / "gate"
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "build" / "cargo")
-EXE = TARGET / "fast" / ("melee.exe" if WIN else "melee")
+# our own copy (Windows: with its PDB, the rollback mask): on Linux the tests' build puts another exe in its place
+EXE = OUT / "build" / ("melee.exe" if WIN else "melee")
 BUDGET = 180    # seconds
 KEEP_MB = int(os.environ.get("GATE_KEEP_MB", 2000))  # left free for the machine's other programs
 
@@ -26,9 +27,16 @@ GOLDEN = '"$EXE" golden --engine tu --iso "$GW_ISO_VANILLA" --out "$OUT/a.csv" -
 SAME = GOLDEN + ' && "$PY" "$T/compare_golden.py" docs/rust-port/golden/{0}.csv "$OUT/a.csv"'
 SLP = 'bash "$T/slippi/own_slp_check.sh" "$OUT" $PORT'
 CARGO = "cd rust && cargo"
-# the crates whose own tests need no C oracle (the oracle suites: attic.py restore oracles)
-TESTED = ["melee", "melee_core", "melee_net", "melee_gx", "melee_platform", "melee_ladder", "melee_modes", "melee_engine"]
-TESTS = f"{CARGO} test --no-run --message-format=json-render-diagnostics --profile fast"
+# the crates whose own tests need no C oracle (the oracle suites: attic.py restore oracles), with test files and without
+TESTED = "-p melee -p melee_net -p melee_gx -p melee_platform -p melee_engine"
+TESTED_ALL = TESTED + " -p melee_core -p melee_ladder -p melee_modes"
+# name, memory, the step before it, what to build. Three calls, as one takes too much memory beside the games; the slowest
+# tests come first. Always with -p melee: without it cargo picks other features and builds every crate again
+TEST_BUILDS = [
+    ("build-tests", 1500, "build", f"--test '*' {TESTED}"),
+    ("build-tests-lib", 3000, "build-tests", f"--lib {TESTED_ALL}"),
+    ("build-tests-exe", 4300, "build-tests-lib", f"--bins {TESTED_ALL}"),
+]
 
 # name, memory at its peak in MB, command. In a command: $EXE; $OUT, the step's own directory; $PORT, the first of its
 # eight UDP ports; $T, tools/rust-port; $PY.
@@ -40,31 +48,31 @@ GAME = [
     ("interp-sync", 1100, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" sync'),
     ("interp-pair", 2200, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" pair'),
     ("interp-async", 1100, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" async'),
-    # scripted netplay plays the same game whatever the timing and the GX decode path (rv25); six headless pairs: each
-    # delay, native and Slippi wire (rv32, rv36)
-    ("np-play", 4200, 'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" play'),
-    *((f"np-{c}", 1200, f'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" hl-{c}')
-      for c in ("netplay-d2", "netplay-d0", "slippi-d2", "slippi-d0", "slippi-d0v2", "slippi-d2v4")),
+    # scripted netplay plays the same game whatever the timing and the GX decode path (rv25)
+    ("np-play", 3300, 'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" play'),
     # the same over the Slippi wire in the real play loop: two runs equal, the script fed once per frame in order (rv30)
     ("slippi-d2", 3000, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" d2'),
     ("slippi-asym", 3000, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" asym'),
     ("slippi-d0", 1500, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" d0'),
     # our online and offline recordings play back exactly
-    *((f"own-slp-{c}", 1500, f"{SLP} {c}") for c in ("bf", "fd", "fod", "ys", "dl", "ps")),
-    *((f"own-offline-{c}", 800, f'bash "$T/slippi/own_offline_slp_check.sh" "$OUT" {c}') for c in ("mario-fox", "ics-zelda")),
+    *((f"own-slp-{c}", 1300, f"{SLP} {c}") for c in ("bf", "fd", "fod", "ys", "dl", "ps")),
+    *((f"own-offline-{c}", 600, f'bash "$T/slippi/own_offline_slp_check.sh" "$OUT" {c}') for c in ("mario-fox", "ics-zelda")),
+    # headless pairs: each delay, native and Slippi wire (rv32, rv36)
+    *((f"np-{c}", 1200, f'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" hl-{c}')
+      for c in ("netplay-d2", "netplay-d0", "slippi-d2", "slippi-d0", "slippi-d0v2", "slippi-d2v4")),
     # the C build's recorded per-frame hashes
-    ("golden-falcon-fox", 300, SAME.format("pad_falcon_fox_fd", 1801)),
-    ("golden-marth-sheik", 300, SAME.format("pad_marth_sheik_bf", 1801)),
-    ("golden-fox-falco", 300, SAME.format("cpu_fox_falco_dl", 3601)),
-    ("golden-peach-samus", 300, SAME.format("cpu_peach_samus_ys_items", 3601)),
-    ("synctest", 700, '"$EXE" synctest --engine tu --depth 4 --frames 240 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv'),
+    ("golden-falcon-fox", 200, SAME.format("pad_falcon_fox_fd", 1801)),
+    ("golden-marth-sheik", 200, SAME.format("pad_marth_sheik_bf", 1801)),
+    ("golden-fox-falco", 200, SAME.format("cpu_fox_falco_dl", 3601)),
+    ("golden-peach-samus", 200, SAME.format("cpu_peach_samus_ys_items", 3601)),
+    ("synctest", 600, '"$EXE" synctest --engine tu --depth 4 --frames 240 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv'),
     # peers' and files' settings refused or clamped; mutated retail archives through the parser (src/hardening.rs)
-    ("hardening", 700, '"$EXE" hardening-check --iso "$GW_ISO_VANILLA" --fuzz-iters 400'),
+    ("hardening", 300, '"$EXE" hardening-check --iso "$GW_ISO_VANILLA" --fuzz-iters 400'),
     ("gx-tickets", 500, '"$EXE" gx-ticket-check'),
     ("interp-switch", 100, '"$EXE" interp-switch-check'),
     ("gx-mode", 500, 'bash "$T/gx_mode_check.sh" "$EXE" "$OUT"'),
     # the game's own sound calls mix to exactly the C build's capture; no sound without a voice or its bank
-    ("audio", 300, GOLDEN.format("pad_falcon_fox_fd", 1800) + ' --audio --audio-preroll 29 --audio-wav "$OUT/a.wav" '
+    ("audio", 200, GOLDEN.format("pad_falcon_fox_fd", 1800) + ' --audio --audio-preroll 29 --audio-wav "$OUT/a.wav" '
                    '&& [ "$("$PY" "$T/wavhash.py" "$OUT/a.wav" | tee /dev/stderr)" = "6106 0xf4956676e79a4037" ]'),
     ("sfx", 700, 'OUT="$OUT/sfx" bash "$T/sfx/sfx_check.sh"'),
 ]
@@ -139,7 +147,9 @@ def unit_steps(built):
         if m.get("executable") and m["profile"]["test"]:
             pkg = Path(m["manifest_path"]).parent
             big = pkg.name in ("melee", "melee_engine", "melee_modes")
-            out.append(Step(f"unit-{pkg.name}/{m['target']['name']}", 600 if big else 200, [m["executable"]], quiet=True, cwd=pkg,
+            out.append(Step(f"unit-{pkg.name}/{m['target']['name']}", 200, [m["executable"]], quiet=True, cwd=pkg,
+                            # its frame-time limits (acquire.rs) fail beside other work
+                            after=("*",) if m["target"]["name"] == "melee_platform" else (),
                             env={"CARGO_MANIFEST_DIR": str(pkg), "RUST_TEST_THREADS": "4" if big else "8"}))
     return out
 
@@ -156,15 +166,14 @@ def main():
     if WIN and "CARGO_TARGET_DIR" in os.environ and REPO not in TARGET.parents and not os.environ.get("ALLOW_SHARED_TARGET"):
         sys.exit(f"gate: CARGO_TARGET_DIR={TARGET} is outside this worktree (notes/buildspeed.md; ALLOW_SHARED_TARGET=1 allows it)")
 
-    steps = [Step("build", 5000, f"{CARGO} build -p melee --profile fast", limit=3600),
+    steps = [Step("build", 5000, f'{CARGO} build -p melee --profile fast && cp "{(TARGET / "fast").as_posix()}"/{"melee.{exe,pdb}" if WIN else "melee"} "$OUT"', limit=3600),
              # what ships has the real-net feature: its code compiles only here. The same call writes the MIR the
              # console-arithmetic lint reads
              Step("build-check", 4000, '"$PY" "$T/semantics_lint.py"', limit=3600),
              *(Step(*l) for l in LINTS),
-             Step("build-tests", 7000, f"{TESTS} --lib --bins " + " ".join("-p " + c for c in TESTED), after=("build",), limit=3600, quiet=True),
-             Step("build-tests2", 1500, f"{TESTS} --test '*' " + " ".join("-p " + c for c in TESTED if c not in ("melee_core", "melee_ladder", "melee_modes")),
-                  after=("build-tests",), limit=3600, quiet=True),
-             *(Step(*g, after=("build",), env={"MELEE_LADDER_CLIENT_ID": "?"}) for g in GAME)]  # a shipped exe knows the real ladder
+             *(Step(n, mb, f"{CARGO} test --no-run --message-format=json-render-diagnostics --profile fast {c}", after=(a,), limit=3600, quiet=True) for n, mb, a, c in TEST_BUILDS),
+             *(Step(*g, after=("build",),  # a shipped exe knows melee.rs: no ladder, and its uploads and account settings go to a dead port here
+               env={"MELEE_LADDER_CLIENT_ID": "?", "MELEE_LADDER_API_LOOPBACK": "9"}) for g in GAME)]
     if a.exe:
         global EXE
         EXE = a.exe.resolve(strict=True)

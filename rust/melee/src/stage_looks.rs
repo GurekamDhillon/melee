@@ -703,11 +703,12 @@ mod tests {
         t.put("enabled.txt", "nucleus-3-stage-grps");
         t.put("nucleus-3-stage-grps/mod.json", r#"{"kind":"stage","nucleus":{"id":3}}"#);
         t.put("nucleus-3-stage-grps/files/readme.txt", "x");
+        put_look(&t, 1, 64);
         let good = std::fs::read(t.0.join(&a).join("files/GrNBa.dat")).unwrap();
         std::fs::write(t.0.join("nucleus-3-stage-grps/files/GrPs.usd"), &good).unwrap();
         for (n, want) in [(TRANSFORM_MAX, "nucleus-3-stage-grps"), (TRANSFORM_MAX + 0x20, "")] {
             let mut b = melee_runtime::dat::DatBuilder::new();
-            let at = b.alloc(n as usize - b.finish().len() - 24, 4);
+            let at = b.alloc(n as usize - 0x40, 4); // and 49 bytes around it
             b.public("map_head", at);
             let shape = b.finish();
             assert!(shape.len() as u64 <= n && shape.len() as u64 + 0x20 > n);
@@ -765,7 +766,7 @@ mod tests {
         let work = std::thread::spawn(move || w.work(&mut |_| Some(vec![0; 64])));
         GAME.with(|s| *s = Some(g.clone()));
         let match_set_up = || {
-            melee_engine::scenario::install(melee_engine::scenario::Scenario::parse("p1=fox;p2=fox;stage=31").unwrap());
+            melee_engine::scenario::install(melee_engine::scenario::Scenario::parse("p1=fox;p2=fox;stage=bf").unwrap());
             melee_engine::scenario::uninstall();
         };
         let load = || {

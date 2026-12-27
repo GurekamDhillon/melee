@@ -210,7 +210,7 @@ pub fn slippi_block(mods: &Path, boot: &[String], iso: Option<&str>) -> Option<S
     };
     // one whose folder is gone is still mounted
     let found = boot.iter().map(|id| set.find(id.as_bytes()).map(|i| &set.mods[i]));
-    let mut blocking = found.filter(|m| !m.is_some_and(harmless)).peekable();
+    let mut blocking = found.filter(|m| !m.is_some_and(&mut harmless)).peekable();
     blocking.peek()?;
     Some(match blocking.flatten().find(|m| m.enabled_boot) {
         Some(m) => format!("Turn off {} to play on Slippi.", melee_modes::tu::nucleus_page::fit(&String::from_utf8_lossy(&m.name), 24)),

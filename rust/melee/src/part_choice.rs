@@ -279,9 +279,11 @@ impl Parts {
         }
         for ((port, fighter), looks) in new {
             let some = !looks.is_empty();
+            let names: Vec<_> = looks.iter().map(|l| parts::part_name(fighter, l.0)).collect();
             if part_looks::set(port, fighter as i32, looks).is_err() {
                 return;
             }
+            eprintln!("effects: port {} {}: {}", port + 1, FIGHTERS[fighter].label, if some { names.join(", ") } else { "the disc's".into() });
             self.placed.retain(|p| *p != (port, fighter));
             if some {
                 self.placed.push((port, fighter));

@@ -15,7 +15,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #   match    a visit, then the real menus to a VS match on Final Destination: 600 frames of it run
 #   norand   the page's sources never call the game's random numbers
 # WINDOWED=1 plays rounds and match in a hidden window that draws, in real time (rounds: 10 minutes).
-# GW_ISO_VANILLA is never printed. OUT (default build/nucleus-page) is emptied.
+# GW_ISO_VANILLA is never printed. Each check empties its own folder in OUT (default build/nucleus-page).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
@@ -26,7 +26,7 @@ command -v python >/dev/null 2>&1 || python() { python3 "$@"; }
 card=${CARD:-$(dirname "$exe")/card}
 [ -d "$card/USA" ] || { echo "page_check: no memory card at CARD (a folder with USA/Card A)"; exit 2; }
 out=${OUT:-$repo/build/nucleus-page}
-rm -rf "$out"; mkdir -p "$out"; out=$(cd "$out" && pwd)
+mkdir -p "$out"; out=$(cd "$out" && pwd)
 checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand)
 rounds=${ROUNDS:-50}
 fast=--headless; [ "${WINDOWED:-0}" = 1 ] && fast=
@@ -67,6 +67,7 @@ closed_clean() { # LOG WHAT WANT
 }
 
 for c in "${checks[@]}"; do
+  case "$c" in rounds|frames|match) rm -rf "${out:?}/$c" ;; esac
   case "$c" in
   rounds)
     d="$out/rounds"; mkdir -p "$d"; l="$d/run.log"
@@ -81,7 +82,7 @@ for c in "${checks[@]}"; do
     # the last sample on the main menu after a round: the one before the next visit
     live() { awk -v r="$1" '/^nucleus page: open/ {n++; if (n == r + 1) exit} /mem after/ {match($0, /live [0-9]+ KB/); v = substr($0, RSTART + 5, RLENGTH - 8)} END {print v + 0}' "$l"; }
     a=$(live 10); b=$(live "$rounds"); g=$((b - a))
-    [ "$a" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $a KB after round 10, $b KB after round $rounds" || bad "live arena: $a KB after round 10, $b KB after round $rounds (over 64 KB apart)"
+    [ "$rounds" -gt 10 ] && [ "$a" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $a KB after round 10, $b KB after round $rounds" || bad "live arena: $a KB after round 10, $b KB after round $rounds (want 64 KB apart at most, and ROUNDS over 10)"
     ;;
   frames)
     d="$out/frames"; mkdir -p "$d"; l="$d/run.log"
@@ -106,7 +107,12 @@ for c in "${checks[@]}"; do
   norand)
     src="$repo/rust/melee_modes/src/tu"
     n=$(ls "$src"/mnnucleus*.rs "$src/nucleus_page.rs" | wc -l)
-    if grep -n "HSD_Rand" "$src"/mnnucleus*.rs "$src/nucleus_page.rs"; then bad "the page calls HSD_Rand"; else ok "no HSD_Rand in $n files"; fi
+    grep -n "HSD_Rand" "$src"/mnnucleus*.rs "$src/nucleus_page.rs"
+    case $? in
+    1) ok "no HSD_Rand in $n files" ;;
+    0) bad "the page calls HSD_Rand" ;;
+    *) bad "norand: the page's files could not be read" ;;
+    esac
     ;;
   *) bad "unknown check $c" ;;
   esac

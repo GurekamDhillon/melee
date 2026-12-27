@@ -44,6 +44,8 @@ def times(part):
     return iv, [t - float(r["pacing_sleep_ms"]) - float(r["display_wait_ms"]) for t, r in zip(iv, part)]
 
 
+need = (len(rows) - PAGE) // 600
+rule(len(pump) >= need and "nucleus page: closed" not in text, f"the page stayed open and timed: {len(pump)} pump lines, want {need}")
 (menu, menu_work), (page, page_work) = times(rows[MENU[0]:MENU[1]]), times(rows[PAGE:])
 limit = 16.7 + max(0.0, p99(menu) - 16.7) + slack
 rule(p99(page) <= limit, f"frame interval p99: page {p99(page):.2f} ms, plain menu {p99(menu):.2f} ms (limit {limit:.2f}); max {max(page):.1f} / {max(menu):.1f}")

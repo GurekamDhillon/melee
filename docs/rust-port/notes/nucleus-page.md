@@ -17,7 +17,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 - `melee_modes/src/tu/mnnucleus.rs`: the list. `mnnucleus_options.rs`: Sort and filter (Y). `mnnucleus_search.rs` and
   `name_keyboard.rs`: Search (Z), the retail name-entry keyboard. `menu_rows.rs`: the main menu's row.
-- `melee_modes/src/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
+- `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine
   is busy the page keeps what it has and asks again next frame.
@@ -38,8 +38,8 @@ EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash
 
 - 50 rounds of scroll, category, Sort and filter, Search and leave: every close leaves nothing;
 - live arena after round 50 within 64 KB of round 10;
-- during a first sync of 3000 mods, in real time: pump p99 under 1000 us, frame interval p99 within 16.7 ms plus the
-  plain menu's own jitter in the same run;
+- during a first sync of 3000 mods, in real time: pump p99 under 1000 us, no frame with 16 ms or more of work, frame
+  interval p99 within 16.7 ms plus the plain menu's own jitter in the same run plus 0.5 ms (`SLACK_MS`);
 - a match after a visit loads and runs 600 frames;
 - no `HSD_Rand` in the page's files.
 

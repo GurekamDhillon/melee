@@ -160,7 +160,13 @@ fn swap_dir(from: &Path, to: &Path) -> bool {
             return false;
         }
     }
-    if std::fs::rename(from, to).is_err() {
+    let mut put = std::fs::rename(from, to);
+    if put.is_err() {
+        // a virus scanner may still have the new files open: one more try
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        put = std::fs::rename(from, to);
+    }
+    if put.is_err() {
         if had {
             let _ = std::fs::rename(&old, to);
         }
@@ -175,10 +181,10 @@ fn swap_dir(from: &Path, to: &Path) -> bool {
 /// The files of a mod's folder, by their path in it.
 pub type Files<'a> = Vec<(String, std::borrow::Cow<'a, [u8]>)>;
 
-/// Write a mod's folder whole: into `.staging-<id>`, then over the old one in one rename. A folder that has these files
+/// Write a mod's folder whole: into `.staging-new-<id>`, then over the old one in one rename. A folder that has these files
 /// already is left alone. The caller holds [`lock`].
 pub fn put_dir(mods: &Path, id: &str, files: &Files, gate: Gate) -> Result<(), String> {
-    let (dir, stage) = (mods.join(id), mods.join(format!(".staging-{id}")));
+    let (dir, stage) = (mods.join(id), mods.join(format!(".staging-new-{id}")));
     if files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == **b)) {
         return Ok(());
     }
@@ -197,7 +203,7 @@ pub fn put_dir(mods: &Path, id: &str, files: &Files, gate: Gate) -> Result<(), S
             })
         })
         .and_then(|_| gate(id))
-        .and_then(|_| if swap_dir(&stage, &dir) { Ok(()) } else { Err("The old copy is in use. Restart the game first.".into()) });
+        .and_then(|_| if swap_dir(&stage, &dir) { Ok(()) } else { Err(if dir.is_dir() { "The old copy is in use. Restart the game first." } else { NO_WRITE }.into()) });
     if r.is_err() {
         rmtree(&stage);
     }
@@ -894,6 +900,32 @@ mod tests {
             assert_eq!(clean_staging(&t.0), 0);
             drop(held);
             assert_eq!((clean_staging(&t.0), std::fs::read(t.0.join("z/files/a")).unwrap()), (1, b"the only copy".to_vec()));
+        }
+    }
+    /// The game ends while a mod called old-x is written: half of it does not become x.
+    #[test]
+    fn a_half_written_folder_is_not_put_back() {
+        let t = super::super::installed::tests::Tmp::new("half");
+        let next_launch = |_: &str| {
+            clean_staging(&t.0);
+            Ok(())
+        };
+        assert!(put_dir(&t.0, "old-x", &vec![("a".into(), b"a"[..].into())], &next_launch).is_err());
+        assert!(subdirs(&t.0).is_empty());
+    }
+    /// A virus scanner has a new file open: it is waited for a moment, and no old copy is blamed.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_up_rename_is_tried_again() {
+        let t = super::super::installed::tests::Tmp::new("held-up");
+        for (id, ms, want) in [("x", 5000, Err(NO_WRITE.to_string())), ("y", 200, Ok(()))] {
+            let scan = |_: &str| {
+                if let Ok(f) = std::fs::File::open(t.0.join(format!(".staging-new-{id}/a"))) {
+                    std::thread::spawn(move || (std::thread::sleep(std::time::Duration::from_millis(ms)), drop(f)));
+                }
+                Ok(())
+            };
+            assert_eq!(put_dir(&t.0, id, &vec![("a".into(), b"a"[..].into())], &scan), want);
         }
     }
     /// The player's own file: a byte order mark, comments and spaces, as the mount reads it.

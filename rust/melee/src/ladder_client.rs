@@ -2260,8 +2260,8 @@ pub fn ui_tick(o: &mut crate::settings_overlay::Overlay, fight: Fight, notice: O
         Acct::SigningIn => String::new(),
         _ => "Opens your web browser.".into(),
     });
-    // the value has the code, its help the reason
-    o.set_note(LADDER_STATUS, status_text(&v, now));
+    // the value has the code or the state, its help the names and the reason
+    o.set_note(LADDER_STATUS, status_value(&v, now));
     o.set_help(LADDER_STATUS, &strip_text(&v, now));
     save_row_tick(o, &v);
     // the strip is on screen: the reason, never the code (owner Dec 6: codes in the F1 Status and the log only)
@@ -2343,6 +2343,16 @@ fn poll_every(in_match: bool, signed_in: bool, q: &Queue) -> Duration {
 /// The F1 Status: the value and the last fault's code (`Idle  A08`).
 pub fn status_text(v: &View, now: i64) -> String {
     status_with(v, now, true)
+}
+
+/// The Status row's value, in the 16 letters it has: the last fault's code, else the state without names.
+fn status_value(v: &View, now: i64) -> String {
+    match (v.error, &v.acct, &v.queue) {
+        (Some(e), ..) => e.code.into(),
+        (_, Acct::SignedIn { .. }, Queue::Waiting(w)) => format!("Matched {}:{:02}", (w.until - now).max(0) / 60, (w.until - now).max(0) % 60),
+        (_, Acct::SignedIn { .. }, Queue::Matched(m)) => format!("Matched {}-{}", m.wins[0], m.wins[1]),
+        _ => status_text(v, now),
+    }
 }
 
 /// The strip on the menus: the value and the last fault's reason (`Searching 0:42  No connection`).
@@ -2872,9 +2882,11 @@ mod tests {
         assert_eq!(status_text(&v, 142), "Searching 0:42");
         v.queue = Queue::Matched(Matched { set_id: 1, opponent: "Zest".into(), opponent_code: "ZEST#2".into(), best_of: 3, wins: [1, 0], ruleset: None, event: None, rejoin: None, procedure: None, stage: None });
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0");
+        assert_eq!(status_value(&v, 0), "Matched 1-0");
         v.error = Some(N01);
         // the F1 Status carries the code, the strip the reason (owner Dec 6)
         assert_eq!(status_text(&v, 0), "Zest ZEST#2 1-0  N01");
+        assert_eq!(status_value(&v, 0), "N01");
         assert_eq!(strip_text(&v, 0), "Zest ZEST#2 1-0  No connection");
         // a reason the value already says is not repeated
         v.queue = Queue::Cooldown { until: 720 };

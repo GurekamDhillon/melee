@@ -188,7 +188,6 @@ impl Shared {
             let m = &g.cat.m[at];
             if catalog::why_not(m).is_empty() {
                 g.dq.add(id, &m.title, &m.author, catalog::now());
-                g.dq.processing = true;
             }
         }
         g.dq_dirty = true;
@@ -424,8 +423,7 @@ fn save_queue(sh: &Shared, force: bool) {
         g.dq.to_json()
     };
     if queue::write_atomic(&sh.p("queue.json"), text.as_bytes()).is_err() {
-        sh.log(format!("queue: could not write {}", sh.p("queue.json").display()));
-        sh.lock().dq_dirty = true;
+        sh.log(format!("queue: could not write {}", sh.p("queue.json").display())); // the next change tries again
     }
 }
 
@@ -854,7 +852,7 @@ fn files_thread(sh: Arc<Shared>) {
         let mut g = sh.lock();
         let bad = loaded.is_none();
         g.dq = loaded.unwrap_or_default();
-        let (cnt, resume) = (g.dq.it.len(), g.dq.processing && g.dq.pending() > 0);
+        let (cnt, resume) = (g.dq.it.len(), g.dq.next().is_some());
         g.logq.push(format!(
             "queue: {cnt} entr{} restored{}{}",
             if cnt == 1 { "y" } else { "ies" },
@@ -936,18 +934,7 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     }
     let (id, title, have) = {
         let mut g = sh.lock();
-        if !g.dq.processing || !g.loaded {
-            return false;
-        }
-        let Some(i) = g.dq.next() else {
-            if g.dq.pending() == 0 {
-                g.dq.processing = false;
-                g.dq_dirty = true;
-                drop(g);
-                sh.bump();
-            }
-            return false;
-        };
+        let Some(i) = g.dq.next().filter(|_| g.loaded) else { return false };
         let (id, title) = (g.dq.it[i].id, g.dq.it[i].title.clone());
         let have = g.cat.find(id).map(|a| !g.cat.m[a].files.is_empty() || !g.cat.m[a].bundle.is_empty()).unwrap_or(false) && !g.cache_stale;
         g.dq.mark_running(id);
@@ -1020,9 +1007,6 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     if ok {
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
-    }
-    if g.dq.next().is_none() {
-        g.dq.processing = false; // the run is over (failed entries stay for a retry)
     }
     g.dq_dirty = true;
     g.logq.push(format!("queue: {id} ({title}) {}: {msg}", if ok { "installed" } else { "failed" }));

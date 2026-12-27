@@ -555,7 +555,7 @@ fn parse(dat: &[u8]) -> Result<Archive, String> {
 }
 
 /// The most things one model or animation makes in the game. The largest on the disc or in the sample makes 704.
-const MAX_MADE: u32 = 1 << 12;
+pub(crate) const MAX_MADE: u32 = 1 << 12;
 
 /// The largest file read or written, many times what a fighter's is.
 const MAX_FILE: usize = 8 << 20;

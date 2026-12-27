@@ -12,7 +12,7 @@
 //! Links are refused during an online session, a replay, a spectate or a synctest (the pads must not be taken there).
 //!
 //! What each verb does now: a replay (by hash or Slippi game id) or a download relaunches into the replay player with
-//! the link's frames (`browser.rs` relaunch, as the browser's Replays tab); `recap` and `ladder/set` fetch the
+//! the link's frames (`browser.rs` relaunch, as the menus' Replays); `recap` and `ladder/set` fetch the
 //! document from melee.rs in the background (ladder_api.rs; a `real-net` build) and show it on a minimal screen of
 //! this file's own (the confirmation's box: a title, the lines, "B / Esc: close"; it owns the pads while up);
 //! `spectate?code=` asks our own ladder relay first (ladder_relay.rs: the ladder site maps the code to a live set anyone

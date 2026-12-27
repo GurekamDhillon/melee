@@ -43,7 +43,7 @@
   never hand-edit `gen.rs`.
 - Rust replaces the C build: no C-netplay wire compatibility is kept (notes/net.md). The port's own "kit" menus
   (`gmfrontend`) are not ported; retail menus only (notes/menus.md).
-- Nothing outside the sim may change a hash: the settings overlay, cosmetics, UI / LAB mods and the browser work at
+- Nothing outside the sim may change a hash: the settings, cosmetics, UI / LAB mods and the menus' own rows work at
   the render or input boundary only (module docs of `settings_overlay.rs`, `cosmetics.rs`, `browser.rs`).
 - NEVER send OS-level input. Input goes through `MELEE_PAD_SCRIPT`, the Rust `PadSystem` script source or in-process
   hooks; test runs use `MELEE_PAD_IGNORE_ADAPTER=1`, `MELEE_WINDOW_UNFOCUSED=1`, `MELEE_WINDOW_TITLE=<who>:<scenario>`.
@@ -103,8 +103,8 @@ Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run f
 
 ## Recent features (`git log 2a7bdd9c0..5138e0ba5`)
 - In-game settings (`rust/melee/src/settings_overlay.rs`; the pages: `mnsettings.rs`): VIDEO, AUDIO, OVERLAYS, GAMEPLAY, CONTROLS, CHAT, LADDER;
-  writes settings.cfg; rows marked LIVE apply at once (volume, vsync, frame cap, interpolation, overlays,
-  skins offline), the rest at next launch (MSAA among them).
+  writes settings.cfg; rows marked LIVE apply at once (volume, vsync, frame cap, interpolation, overlays),
+  the rest at next launch (MSAA among them).
 - Display (`rust/melee/src/display.rs`): fps cap above 60, render-only frame interpolation / extrapolation,
   renderer-side widescreen; the sim stays at 60 Hz.
 - Cosmetics: old costume skins, each turned into a skin of its own (`cosmetics_convert.rs`, notes/nucleus-page.md); importers for

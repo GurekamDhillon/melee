@@ -87,7 +87,6 @@ mod tests {
     fn keys(lines: &[Line]) -> String {
         let mut k: Vec<&str> = lines.iter().map(|l| &*l.key).collect();
         k.retain(|k| !k.starts_with("portrait_")); // one per folder of pictures
-        k.retain(|k| !k.starts_with("skin_")); // until the skins plan's Task 8
         k.join(" ")
     }
 

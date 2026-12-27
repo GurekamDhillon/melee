@@ -18,8 +18,11 @@ static LAYER: OnceLock<Option<Arc<SysFiles>>> = OnceLock::new();
 /// The default-on applies to play runs only: tools and checks that boot an engine keep the disc's own menus.
 static PLAY_RUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn set_play_run(on: bool) {
-    PLAY_RUN.store(on, std::sync::atomic::Ordering::Relaxed);
+/// Settle that, and whether the menus have our rows, from the command line that is played (main's, or a melee:// link's).
+pub fn settle(args: &[String]) {
+    let play = args.first().is_some_and(|a| a == "play") && !crate::data_home::agent_run(args, &|k| std::env::var(k).ok());
+    PLAY_RUN.store(play, std::sync::atomic::Ordering::Relaxed);
+    melee_modes::tu::menu_rows::PLAYER.store(ours(play, args), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The run has the layer: on by default in a play run ([`default_for`]), `--slippi-menus off` (or
@@ -47,10 +50,6 @@ const DISC_ONLY: [&str; 3] = ["--replay", "--vanilla-only", "--online-test"];
 
 /// Whether the menus of this run have our rows by default: a player's play run that is not a replay's, a check's or a
 /// netplay session's.
-pub fn our_rows(args: &[String]) -> bool {
-    ours(PLAY_RUN.load(std::sync::atomic::Ordering::Relaxed), args)
-}
-
 fn ours(play: bool, args: &[String]) -> bool {
     play && !args.iter().any(|a| ["--headless", "--netplay", "--spectate"].into_iter().chain(DISC_ONLY).any(|f| a == f))
 }

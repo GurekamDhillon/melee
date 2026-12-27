@@ -1955,8 +1955,9 @@ pub unsafe extern "C" fn mn_80229A7C(
         (*data).description = text;
         (*text).font_size.x = 0.0521f32 as f32_0;
         (*text).font_size.y = 0.0521f32 as f32_0;
-        HSD_SisLib_803A6368(text, *sis_idx.offset(nucleus_anim_sel(menu_kind as ::core::ffi::c_int, selection) as isize) as s32);
-        if let Some(row) = menu_rows::at(menu_kind as i32, selection) {
+        let ours = menu_rows::at(menu_kind as i32, selection);
+        HSD_SisLib_803A6368(text, *sis_idx.offset(if ours.is_some() { 1 } else { selection } as isize) as s32); // port: ours borrows the menu's second
+        if let Some(row) = ours {
             // port: our row's own line, in the disc's font: retail's text and line header, our glyphs
             static mut ROW_BUF: [u8; 256] = [0; 256];
             (*text).sis_buffer = line_sis((*text).sis_buffer, (row.line)().as_bytes(), &raw mut ROW_BUF as *mut u8);
@@ -1994,7 +1995,11 @@ pub(crate) unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mu
         h += 1;
     }
     put(&[0x18], BODY);
-    for &c in line {
+    let mut rest = line;
+    while let Some(&c) = rest.first() {
+        // a letter of three bytes is a full width one (U+FF03)
+        let (one, more) = rest.split_at(if c < 0x80 { 1 } else { rest.len().min(3) });
+        rest = more;
         if c == b'\n' {
             put(&[0x03], BODY);
             continue;
@@ -2003,7 +2008,8 @@ pub(crate) unsafe fn line_sis(retail: *mut u8, line: &[u8], buf: *mut u8) -> *mu
             put(&[0x1A], BODY);
             continue;
         }
-        let src = [c, 0u8];
+        let mut src = [0u8; 4];
+        src[..one.len()].copy_from_slice(one);
         let mut out = [0u8; 16];
         let k = melee_runtime::tu::hsd_3A64::HSD_SisLib_803A67EC(out.as_mut_ptr(), src.as_ptr()) as usize;
         let mut i = 0;
@@ -2933,11 +2939,6 @@ pub(super) const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
     menu_rows::count(kind, mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int)
-}
-/// port: the description index for a selection: a row of ours borrows its menu's second, and puts its own line in.
-#[inline]
-unsafe fn nucleus_anim_sel(kind: ::core::ffi::c_int, sel: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    if menu_rows::at(kind, sel).is_some() { 1 } else { sel }
 }
 #[inline]
 pub unsafe extern "C" fn GetSelectionFrameOffset(

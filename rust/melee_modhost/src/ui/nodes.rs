@@ -29,7 +29,6 @@ pub const PAD_LEFT: u16 = 0x1;
 pub const PAD_RIGHT: u16 = 0x2;
 pub const PAD_DOWN: u16 = 0x4;
 pub const PAD_UP: u16 = 0x8;
-pub const PAD_Z: u16 = 0x10;
 pub const PAD_R: u16 = 0x20;
 pub const PAD_L: u16 = 0x40;
 pub const PAD_A: u16 = 0x100;

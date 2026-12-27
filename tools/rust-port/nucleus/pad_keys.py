@@ -2,7 +2,7 @@
 # A pad script with each line "type TEXT" as the presses that type it on Melee's name keyboard, from its A key.
 import sys
 
-KEYS = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ::::", "0123456789", "-+=!?@%&$."]  # the four empty keys type a colon
+KEYS = ["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ    ", "0123456789", "-+=!?@%&$."]  # the four empty keys type a space
 
 
 def presses(text):

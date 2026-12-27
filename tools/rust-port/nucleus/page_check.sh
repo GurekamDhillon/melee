@@ -137,15 +137,20 @@ while [ $# -gt 0 ]; do
     costumes hidden || continue
     d="$out/hidden"; h="$d/player"; mkdir -p "$h/mods/.removed" "$h/mods/gone/files" "$h/mods/.staging-new-x" "$h/Cosmetics/skins/plfxnr"
     cp "$exe" "$h/"; printf 'x' >"$h/mods/gone/files/x.dat"; printf 'gone\n' >"$h/mods/.removed/pending.txt"; printf 'other\n' >"$h/mods/enabled.txt"
-    printf 'music=100\n' >"$h/settings.cfg"
+    printf 'music=100\n' >"$h/settings.cfg"; for f in port-controls.ini controllers.ini fighter_controls.cfg; do printf '# mine\n' >"$h/$f"; done
     for n in 1 2; do stamp "$COSTUMES/PlFxNr.dat" $n "$h/Cosmetics/skins/plfxnr/Old$n.dat"; done
     # the list, then the small list of settings: music down
     { to_portrait; printf '3 0100 0 0\n300 0000 0 0\n3 0200 0 0\n60 0000 0 0\n3 1004 0 0\n60 0000 0 0\n3 0004 0 0\n20 0000 0 0\n3 0001 0 0\n60 0000 0 0\n'; } >"$d/pad.txt"
-    tree() { (cd "$h" && find mods Cosmetics settings.cfg -printf '%p %y %T@\n' && find mods Cosmetics settings.cfg -type f -exec sha256sum {} +) | sort; }
+    tree() { (cd "$h" && find mods Cosmetics ./*.cfg ./*.ini -printf '%p %y %T@\n' && find mods Cosmetics ./*.cfg ./*.ini -type f -exec sha256sum {} +) | sort; }
     before=$(tree)
     exe="$h/$(basename "$exe")" play_looks hidden 1200 --headless MELEE_MODS_DIR= MELEE_NUCLEUS_DIR= MELEE_SKIN_SEEDS=1 MELEE_SKIN_PLFXNR=Old1
     grep -aq "^looks: open" "$d/run.log" && ok "the list was used" || bad "no list opened"
     grep -aq "settings overlay: music = " "$d/run.log" && ok "a setting was changed" || bad "no setting was changed"
+    # Game Settings, its Controls page too (the pad goes by the LAB's row)
+    cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/lab.wasm"
+    python "$here/pad_keys.py" "$here/settings_pad.txt" | tr -d '\r' >"$d/pad.txt"
+    exe="$h/$(basename "$exe")" play hidden 40 0 4000 --headless MELEE_TURBO=1 MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$here/settings_pad2.txt" MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d" MELEE_MODS_DIR= MELEE_NUCLEUS_DIR=
+    grep -aq "ctl_bind_0 waits for a press" "$d/run.log" && ok "the controls were changed" || bad "the controls were not changed"
     [ "$(tree)" = "$before" ] && ok "the player's folders and settings are as they were" || bad "the player's folders or settings changed: $(diff <(echo "$before") <(tree) | grep '^[<>]' | cut -d' ' -f2,3 | sort -u | head -5 | tr '\n' ' ')"
     ;;
   norand)
@@ -188,8 +193,8 @@ while [ $# -gt 0 ]; do
     ! grep -aq "Memory Empty" "$l" && ok "the select's text memory held" || bad "Memory Empty"
     grown() { awk -v from=12 -v to=$((rounds - 1)) '/mem after/ {match($0, /after [0-9]+/); n = substr($0, RSTART + 6, RLENGTH - 6); match($0, /live [0-9]+/); v[n] = substr($0, RSTART + 5, RLENGTH - 5)} END {print v[to] - v[from]}' "$1"; }
     # a skin's textures stay from the first match it is worn in: 384 KB each
-    late=$(awk '/mem after/ {match($0, /after [0-9]+/); n = substr($0, RSTART + 6, RLENGTH - 6)} /loads skin costume/ && !seen[$NF]++ && n + 0 >= 12 {k++} END {print k + 0}' "$l")
-    a=$(grown "$d/without.log"); b=$(($(grown "$l") - late * 385)); g=$((b - a))
+    late=$(awk '/mem after/ {match($0, /after [0-9]+/); n = substr($0, RSTART + 6, RLENGTH - 6)} /loads skin costume/ && !seen[$NF]++ && n + 0 > 12 {k++} END {print k + 0}' "$l")
+    a=$(grown "$d/without.log"); b=$(($(grown "$l") - late * 384)); g=$((b - a))
     [ "$rounds" -gt 20 ] && [ "$b" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $b KB more after round $((rounds - 1)) than after round 12 (and $late skins first worn after it), $a KB without the list" || bad "live arena: $b KB more after round $((rounds - 1)) than after round 12, $a KB without the list (want 64 KB apart at most, and ROUNDS over 20)"
     ;;
   looks-frames)

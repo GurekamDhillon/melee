@@ -20,9 +20,6 @@ type Change = Box<dyn FnOnce(&mut Settings) + Send>;
 static WORKER: SysStatic<Option<mpsc::Sender<Change>>> = SysStatic::new(|| None);
 
 fn apply(change: Change) {
-    if !crate::data_home::may_save_settings() {
-        return eprintln!("settings: not saved in this run (MELEE_SETTINGS_CFG gives it a file of its own)");
-    }
     let mut s = Settings::open_default();
     change(&mut s);
     if !s.last_save_ok() {
@@ -33,6 +30,9 @@ fn apply(change: Change) {
 /// Change the file off the game thread, where a write can take milliseconds: one worker, in the order given. `change` never
 /// calls [`open`], which waits for it.
 pub fn later(change: impl FnOnce(&mut Settings) + Send + 'static) {
+    if !crate::data_home::may_save_settings() {
+        return eprintln!("settings: not saved in this run (MELEE_SETTINGS_CFG gives it a file of its own)");
+    }
     WORKER.with(|w| {
         let worker = w.get_or_insert_with(|| {
             let (tx, rx) = mpsc::channel();

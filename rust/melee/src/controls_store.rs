@@ -22,6 +22,9 @@ fn read(key: &str) -> Option<String> {
 }
 
 fn write(key: &str, value: u32) -> bool {
+    if std::env::var_os("MELEE_CONTROLS_CFG").is_none() && !crate::data_home::may_save_settings() {
+        return false;
+    }
     let mut s = Settings::new(path());
     s.set_str(key, &value.to_string());
     s.last_save_ok()

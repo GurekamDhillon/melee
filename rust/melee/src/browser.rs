@@ -38,16 +38,32 @@ fn log(msg: &str) {
     eprintln!("browser: {msg}");
 }
 
-const LAB_SCENE: &str = "mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd";
+/// Set for a replay that the menus' Replays row started: it ends in the menus again, by itself and on Start.
+pub(crate) const REPLAY_BACK: &str = "MELEE_REPLAY_BACK";
 
-/// One start's options and its `MELEE_SCENE`.
-fn start_args(s: &Start) -> (Vec<String>, Option<&'static str>) {
-    match s {
-        Start::Lab => (Vec::new(), Some(LAB_SCENE)),
-        Start::Replay(p) => (vec!["--replay".into(), p.to_string_lossy().into_owned()], None),
-        Start::Again => (Vec::new(), None),
+/// This run's options for another start of the game: without those that name what it was started for.
+pub(crate) fn plain_args() -> Vec<String> {
+    let mut args = Vec::new();
+    let mut cur = std::env::args().skip(1);
+    while let Some(a) = cur.next() {
+        let skip = match a.as_str() {
+            "--netplay" => if cur.next().is_some_and(|m| m == "join") { 1 } else { 0 },
+            "--replay" | "--spectate" | "--max-frames" | "--quit-after-matches" | "--record" | "--np-spectate" | "--np-spectate-bind" | crate::ladder_relay::FLAG => 1,
+            "--np-css" | "--np-lab" | "--quit-at-results" => 0,
+            _ => {
+                args.push(a);
+                0
+            }
+        };
+        (0..skip).for_each(|_| drop(cur.next()));
     }
+    if args.first().is_none_or(|a| a != "play") {
+        args.insert(0, "play".into());
+    }
+    args
 }
+
+const LAB_SCENE: &str = "mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd";
 
 /// Why nothing can restart now.
 fn closed(app: bool, online: bool) -> Option<&'static str> {
@@ -102,15 +118,15 @@ impl RetailPlay {
 
     /// A start, asked for by a menu's row.
     fn browser_start(&mut self, s: Start) {
-        match &s {
+        let (args, scene, what) = match &s {
+            Start::Lab => (vec![], Some(LAB_SCENE), "mode lab"),
             Start::Replay(p) if !p.is_file() => return crate::replays::gone(p), // the new game would only close
-            _ => {}
-        }
-        let what = match &s { Start::Lab => "mode lab", Start::Replay(_) => "replay", Start::Again => "mod mode" };
+            Start::Replay(p) => (vec!["--replay".into(), p.to_string_lossy().into_owned()], None, "replay"),
+            Start::Again => (vec![], None, "mod mode"),
+        };
         if !self.browser_offline() {
             return log("Finish the online session or replay first.");
         }
-        let (args, scene) = start_args(&s);
         self.relaunch(&args, scene, false, what);
     }
 
@@ -675,6 +691,9 @@ impl RetailPlay {
                 a.pause(false);
                 a.match_leave();
             }
+            if self.cur.0 as u32 == melee_types::GM_MENU {
+                melee_modes::tu::mn_22EC::mn_8022F268(); // from a menu page the scene would come back on Options, Language
+            }
             self.e.as_mut().unwrap().goto_mode(melee_types::GM_MENU as u8);
             return;
         }
@@ -687,29 +706,7 @@ impl RetailPlay {
             log("not available in the YouGame app");
             return None;
         }
-        let mut args: Vec<String> = Vec::new();
-        let cur: Vec<String> = std::env::args().skip(1).collect();
-        let mut i = 0;
-        while i < cur.len() {
-            let a = cur[i].as_str();
-            let skip = match a {
-                "--netplay" => {
-                    if cur.get(i + 1).is_some_and(|m| m == "join") { 3 } else { 2 }
-                }
-                "--replay" | "--spectate" | "--max-frames" | "--quit-after-matches" | "--record" | "--np-spectate" | "--np-spectate-bind" | crate::ladder_relay::FLAG => 2,
-                "--np-css" | "--np-lab" | "--quit-at-results" => 1,
-                _ => 0,
-            };
-            if skip > 0 {
-                i += skip;
-                continue;
-            }
-            args.push(cur[i].clone());
-            i += 1;
-        }
-        if args.first().is_none_or(|a| a != "play") {
-            args.insert(0, "play".into());
-        }
+        let mut args = plain_args();
         args.extend_from_slice(extra);
         // the log never shows the disc path (or any path after --iso), and of a replay only the name
         let shown: Vec<&str> = args.iter().enumerate().map(|(k, a)| if k > 0 && args[k - 1] == "--iso" { "<iso>" } else if extra.iter().any(|e| e == a) && a.contains(['/', '\\']) { a.rsplit(['/', '\\']).next().unwrap() } else { a.as_str() }).collect();
@@ -727,7 +724,10 @@ impl RetailPlay {
         };
         crate::cfg::flush();
         let mut cmd = std::process::Command::new(exe);
-        cmd.args(&args).env_remove("MELEE_PAD_SCRIPT");
+        cmd.args(&args).env_remove("MELEE_PAD_SCRIPT").env_remove(REPLAY_BACK);
+        if what == "replay" {
+            cmd.env(REPLAY_BACK, "1");
+        }
         // the Slippi match process carries the select's search on to the select it relaunches (slippi_css_host::LAST_ENV);
         // no other relaunch gets it
         match crate::slippi_css_host::last_search_env().filter(|_| what == "the Slippi match") {

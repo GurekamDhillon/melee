@@ -3,7 +3,8 @@
 //! reason. `queue.json` is written atomically after every change, so a crash or a power cut leaves the last complete
 //! queue. On load a RUNNING entry is QUEUED again (its install left only a `.staging-*` folder, which the engine
 //! removes), a DONE one is dropped, a FAILED one stays. A on a running entry takes it out (the worker sees it).
-//! The `processing` flag is saved too: a restart picks the downloads up where they were. Same JSON as the C client.
+//! A restart picks the downloads up where they were. Same JSON as the C client, whose `processing` was its Start: what
+//! an older version left without it is dropped.
 use super::catalog::{ascii, q};
 use crate::cosmetics_import::Json;
 
@@ -38,16 +39,12 @@ pub struct Item {
 #[derive(Clone, Debug, Default)]
 pub struct Queue {
     pub it: Vec<Item>,
-    pub processing: bool,
     pub ver: u64,
 }
 
 impl Queue {
     pub fn find(&self, id: i64) -> Option<usize> {
         self.it.iter().position(|t| t.id == id)
-    }
-    pub fn pending(&self) -> usize {
-        self.it.iter().filter(|t| matches!(t.state, St::Queued | St::Running)).count()
     }
     fn item(id: i64, title: &str, author: &str, now: i64) -> Item {
         Item { id, state: St::Queued, pct: 0, attempts: 0, added: now, title: ascii(title, 80), author: ascii(author, 40), reason: String::new() }
@@ -106,7 +103,7 @@ impl Queue {
     }
 
     pub fn to_json(&self) -> String {
-        let mut b = format!("{{\"schema\":1,\"processing\":{},\"items\":[", self.processing as i32);
+        let mut b = String::from("{\"schema\":1,\"processing\":1,\"items\":[");
         for (i, t) in self.it.iter().enumerate() {
             b += &format!(
                 "{}\n{{\"id\":{},\"state\":{},\"attempts\":{},\"added\":{},\"title\":{},\"author\":{},\"reason\":{}}}",
@@ -129,7 +126,7 @@ impl Queue {
         let j = Json::parse(text.trim()).ok()?;
         let Some(Json::Arr(items)) = j.get("items") else { return None };
         let num = |e: &Json, k: &str| if let Some(Json::Num(n)) = e.get(k) { *n as i64 } else { 0 };
-        let mut q = Queue { processing: num(&j, "processing") != 0, ..Default::default() };
+        let (started, mut q) = (num(&j, "processing") != 0, Queue::default());
         for e in items {
             let id = num(e, "id");
             if id <= 0 || q.find(id).is_some() || q.it.len() >= MAX {
@@ -138,7 +135,7 @@ impl Queue {
             let st = e.get("state").and_then(|s| s.str()).unwrap_or("queued");
             let Some(s) = NAMES.iter().position(|n| *n == st) else { continue };
             let state = [St::Queued, St::Queued, St::Done, St::Failed][s];
-            if state == St::Done {
+            if state == St::Done || state == St::Queued && !started {
                 continue;
             }
             let mut t = Queue::item(id, e.get("title").and_then(|s| s.str()).unwrap_or(""), e.get("author").and_then(|s| s.str()).unwrap_or(""), num(e, "added"));
@@ -171,13 +168,13 @@ mod tests {
         q.add(7, "C", "z", 3);
         q.mark_running(5);
         q.finish(6, true, "");
-        q.processing = true;
         let r = Queue::from_json(&q.to_json()).unwrap();
-        assert!(r.processing);
         assert_eq!(r.it.iter().map(|t| (t.id, t.state)).collect::<Vec<_>>(), vec![(5, St::Queued), (7, St::Queued)]);
         let mut r = r;
         r.add(5, "A", "x", 4);
         assert_eq!(r.it.iter().map(|t| t.id).collect::<Vec<_>>(), [7, 5]);
+        // the old panel's queue, never started there
+        assert!(Queue::from_json(&q.to_json().replace("\"processing\":1", "\"processing\":0")).unwrap().it.is_empty());
         assert!(Queue::from_json("not json").is_none());
     }
 }

@@ -78,7 +78,7 @@ pub(crate) fn set_pad_swap(script: Option<String>) {
 const ARM_FRAMES: u32 = 1;
 
 #[path = "browser.rs"]
-mod browser;
+pub(crate) mod browser;
 #[path = "ladder_ranked.rs"]
 pub(crate) mod ladder_ranked;
 #[path = "link_host.rs"]
@@ -390,7 +390,7 @@ pub struct RetailPlay {
     seek_base: Option<melee_engine::snapshot::Base>,
     /// (feed tick, memory, frames, ended, the sound objects: host state the memory snapshot skips, as `ModesSnap`'s)
     seek_snaps: Vec<(usize, melee_engine::snapshot::SnapRef, u32, bool, Option<std::sync::Arc<melee_audio::posobj::SoundObjsSave>>)>,
-    /// gd-ui-v1.2 host side of the in-game browser (browser.rs).
+    /// The Nucleus engine and what the menus ask to start (browser.rs).
     browser: browser::State,
     /// The settings overlay's SESSION exit picked this tick (true: main menu, false: quit), run after the step.
     exit_req: Option<bool>,
@@ -1163,6 +1163,9 @@ impl RetailPlay {
                 log(&f.summary());
                 if f.bad > 0 || f.rebad > 0 {
                     self.failed = Some(format!("replay diverged at tick {}", f.first_bad.map_or(0, |b| b.0)));
+                }
+                if std::env::var_os(browser::REPLAY_BACK).is_some() {
+                    self.relaunch(&[], None, true, "the main menu");
                 }
                 self.quit = true;
                 self.on_quit();

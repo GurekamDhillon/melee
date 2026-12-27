@@ -3729,7 +3729,7 @@ mod skin_identity_tests {
             assert_ne!(mods_identity_mode(&args, melee_data::netid::Mode::Force).unwrap().0, 0, "{block}: a room asks both players for it");
             let mut disc = |_: &str| Some(crate::stage_check::tests::Stage::new().dat());
             let select = crate::nucleus::installed::slippi_block(&t.0, &["other".into()], &mut disc);
-            assert_eq!(select.as_deref(), Some("Turn off other to play on Slippi."), "{block}");
+            assert_eq!(select.as_deref(), Some("Turn off other to play online."), "{block}");
         }
     }
 }

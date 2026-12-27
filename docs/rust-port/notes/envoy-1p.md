@@ -1,5 +1,7 @@
 # Envoy single-player slice (port/envoy1p, 2026-11-09)
 
+(The in-game browser on Z, which this note names, is gone: 2026-12-27.)
+
 A playable 1-player Envoy run as two wasm mods, built on the tag fighter (`tag_swap`) and stage switch (`stage_hop`)
 work. Spec: envoy-plan.md (port/envoyplan) with the owner's answers of 2026-11-09 (E8 20 s / offer 0, E10 own % +
 shared pool + in place, E12 D-pad down / ~5 s / air, E13 60 / 90 frames, E16 run-triggered switches, E17 wipe and

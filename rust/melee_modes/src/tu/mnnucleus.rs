@@ -198,7 +198,7 @@ unsafe fn leave(away: bool) {
     v.left = Some(Left { texts: v.list.as_mut().map_or(0, |l| l.free()) + rest, frames: 0 });
 }
 
-/// The page or one of its own pages has the menu, and Z.
+/// The page or one of its own pages has the menu.
 pub fn up() -> bool {
     UP.load(Ordering::Relaxed)
 }

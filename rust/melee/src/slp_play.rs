@@ -91,6 +91,8 @@ struct SlpPlay {
     failed: Option<String>,
     /// A file still being written (raw length 0: a live spectator's, Hero's "Watch live"): read again as it grows.
     live: Option<Live>,
+    /// Started from the menus: this process's environment as it was, for the game that goes back there.
+    back: Option<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
     /// `--max-frames N`: stop after N engine ticks (benchmarks; the window closes at once).
     max_frames: Option<u64>,
     /// `--replay-end F` (a melee:// link's `end=`): pause once at match frame F (engine tick F + 124)
@@ -198,7 +200,13 @@ impl SlpPlay {
 impl SlpPlay {
     fn tick_inner(&mut self, pads: &mut PadSystem) {
         let mut st = [pad_disconnected(); PAD_CHANMAX];
-        pads.read(&mut st); // the replay's own inputs drive the match; the pads are read only to keep the queue drained
+        pads.read(&mut st); // the replay's own inputs drive the match; the pads are read to keep the queue drained, and for Start
+        if self.end_age.is_some_and(|t| t >= 119) || st.iter().any(|p| p.err == 0 && p.button & PAD_BUTTON_START != 0) {
+            if let Some(env) = self.back.take() {
+                self.quit = true;
+                to_the_menus(env);
+            }
+        }
         crate::hang::beat();
         self.tick_no += 1;
         // the window's keys always go to the replay controls (no UI here holds them)
@@ -263,6 +271,19 @@ impl SlpPlay {
         if let Some(a) = self.audio.as_mut() {
             a.tick();
         }
+    }
+}
+
+/// A new game, which starts in the menus.
+fn to_the_menus(env: Vec<(std::ffi::OsString, std::ffi::OsString)>) {
+    use crate::retail_flow::browser::{plain_args, REPLAY_BACK};
+    if std::env::var("MELEE_BROWSER_DRY_RUN").is_ok_and(|v| v == "1") {
+        return log("relaunch (dry run) for the main menu");
+    }
+    let start = |exe| std::process::Command::new(exe).args(plain_args()).env_clear().envs(env).env("MELEE_BOOT_MENU", "1").env_remove(REPLAY_BACK).spawn();
+    match std::env::current_exe().and_then(start) {
+        Ok(_) => log("back to the main menu"),
+        Err(e) => log(&format!("the main menu could not start: {e}")),
     }
 }
 
@@ -382,6 +403,7 @@ impl Game for SlpPlay {
 pub fn play(args: &[String], path: &str) -> ExitCode {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let has = |k: &str| args.iter().any(|a| a == k);
+    let back = std::env::var_os(crate::retail_flow::browser::REPLAY_BACK).map(|_| std::env::vars_os().collect());
     match crate::display::setup(args) {
         Ok(d) => crate::profile::start(&d, args),
         Err(e) => {
@@ -545,6 +567,7 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         quit: false,
         failed: None,
         live,
+        back,
         max_frames: get("--max-frames").and_then(|v| v.parse().ok()),
         end_pause: get("--replay-end").and_then(|v| v.parse::<u64>().ok()).map(|f| f + 124),
         pcheck: [0; 4],

@@ -6697,11 +6697,11 @@ unsafe fn nd_frame() {
     let mut mask = 0u8;
     if let Some(nd) = (*addr_of_mut!(ND)).as_ref() {
         if let Some(d) = nd.open {
-            mask |= 1 << (d.port & 7);
+            mask |= 1 << (d.port & 7); // semantics: allow(below 8)
         }
         for p in 0..4 {
             if nd.hold[p] {
-                mask |= 1 << p;
+                mask |= 1 << p; // semantics: allow(below 4)
             }
         }
     }
@@ -6907,7 +6907,7 @@ unsafe fn nd_portrait(nd: &mut Nd, state: Option<super::nucleus_drawer::RowState
     // the inset is 16 x 10 units: keep the image's own aspect (a portrait CSP is narrower), same height
     let aspect = (*img).width as f32 / ((*img).height.max(1)) as f32;
     let mut sc = nd.portrait_scale;
-    sc.x *= (aspect / 1.6).min(1.0);
+    sc.x *= (aspect / 1.6).min(1.0); // semantics: allow(menu drawing)
     super::hsd::HSD_JObjSetScale(nd.portrait, &sc);
     ext::HSD_JObjClearFlagsAll(nd.portrait, JOBJ_HIDDEN as u32);
 }

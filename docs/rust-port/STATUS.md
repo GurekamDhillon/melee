@@ -94,7 +94,7 @@ Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run f
 - Play: `melee play` (title to results, scripts in `tools/rust-port/play/`; settings overlay: F1, or hold D-pad Down
   and press Start; browser: Z on the main menu; notes/play.md), `melee view-golden --scenario <scn>`.
 - Netplay / rollback: `melee synctest`, `melee netplay` (notes/net.md, notes/spectate-replay.md). Record goldens from C: `tools/rust-port/golden/record.sh`.
-- Cosmetics: `melee cosmetics import|list|select|portrait|check` (module doc of `rust/melee/src/cosmetics.rs`).
+- Cosmetics: `melee cosmetics import|list|portrait|check|unconvert` (module doc of `rust/melee/src/cosmetics.rs`).
 
 ## Consolidation status (re-checked 2026-11-04)
 - Steps 1-22 done; 23 (TU-to-TU dedupe) in progress; 24 (lint enforcing, empty baseline) not started.

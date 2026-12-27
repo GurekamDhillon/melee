@@ -12,9 +12,13 @@ use std::sync::Arc;
 /// On the system heap: a rollback load must not rewind it (`melee_engine::arena::SysStatic`).
 static MAIL: melee_engine::arena::SysStatic<Mailbox> = melee_engine::arena::SysStatic::new(Mailbox::default);
 
-/// Give the page and the select's looks lists their host.
+/// Give the page and the select's looks lists their host, once, before the game boots.
 pub fn init() {
-    unsafe { melee_modes::tu::skins_view::ROWS = Some(installed) };
+    unsafe {
+        melee_modes::tu::skins_view::ROWS = Some(installed);
+        // the lists' texts share the selects' small text heap
+        melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2;
+    }
     nucleus_page::set_host(Host {
         open: |q| MAIL.with(|m| m.open(q)),
         close: || MAIL.with(|m| m.close()),

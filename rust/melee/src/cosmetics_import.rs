@@ -9,14 +9,13 @@
 //!   `filename`, `costume_code`, `has_csp`, `has_stock`), each `filename` a nested ZIP holding one costume archive,
 //!   its pictures beside it as `<stem>_csp.png` / `<stem>_stc.png`. The whole vault is planned and checked before
 //!   anything is written: it goes in whole or not at all. Effects and stages in a vault are not imported (counted).
-//! * Pictures: `skins/<slot>/<name>.csp.png|.stock.png` (the skin's own), `portraits/<slot>/csp.png|stock.png` (the
-//!   costume's, switched by `portrait_<slot>=on|off`). The selected skin's own picture wins; the costume's fills in.
-//!   They are drawn by texture override (melee_gx `tex_override`): the character select file's portrait and stock
+//! * Pictures: `skins/<slot>/<name>.csp.png|.stock.png` (the skin's own, which its slot takes along),
+//!   `portraits/<slot>/csp.png|stock.png` (the costume's, switched by `portrait_<slot>=on|off`). The costume's are drawn by texture override (melee_gx `tex_override`): the character select file's portrait and stock
 //!   animations say which texture is a slot's (frame = fighter column + 30 * costume, read through the animation's
 //!   keys); the renderer uploads the PNG in place of that payload. Render-only: nothing reaches the simulation, so a
 //!   picture is a local choice even online.
-//! * Safety: the skeleton rule of cosmetics.rs still decides mounting (an import only checks that a costume parses;
-//!   `melee cosmetics check` and the boot compare it with the disc). Caps: 512 MB archive, 4096 entries, 64 MB per
+//! * Safety: an import only checks that a costume parses; `melee cosmetics check` and the skin registry compare it with the
+//!   disc (cosmetics.rs has the rule). Caps: 512 MB archive, 4096 entries, 64 MB per
 //!   member, 16 MB metadata, pictures up to 1024x1024.
 //!
 //! Reference (behaviour only, reimplemented): Hero's melee-unlocked `cosmetic_mods.cpp` (mod ZIP / vault import,

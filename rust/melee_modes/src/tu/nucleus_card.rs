@@ -22,7 +22,7 @@ const GX_QUADS: u8 = 0x80;
 /// jobj.h `JOBJ_OPA`.
 const JOBJ_OPA: u32 = 1 << 18;
 
-/// The opaque RGB5A3 colours of the probe's card (cyan / cobalt) and of the drawer plate (two navies).
+/// The opaque RGB5A3 colours of the probe's card (cyan / cobalt) and of its list's plate (two navies).
 pub const CARD_COLORS: [u16; 2] = [0x83ff, 0x9599];
 pub const PLATE_COLORS: [u16; 2] = [0x8cef, 0x88ab];
 

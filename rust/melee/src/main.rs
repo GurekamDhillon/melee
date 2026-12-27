@@ -787,12 +787,12 @@ fn main_inner() -> ExitCode {
     // after the launcher's and YouGame's own choices (each default only where its variable is unset)
     data_home::apply(&args);
     // after settings.cfg and data_home, which may name the mods folder
-    if matches!(args.first().map(String::as_str), Some("play" | "spectate" | "clip" | "spectate-follow")) {
-        nucleus::installed::start(&args);
+    match args.first().map(String::as_str) {
+        Some("play" | "spectate") => nucleus::installed::start(&args, true),
+        Some("clip" | "spectate-follow") => nucleus::installed::start(&args, false),
+        _ => {}
     }
-    crate::nucleus_page_host::init();
-    // the lists' texts share the selects' small text heap
-    unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
+    nucleus_page_host::init();
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
     // the disc's menus unless they ask (their goldens and determinism pairs are of those)
     slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));

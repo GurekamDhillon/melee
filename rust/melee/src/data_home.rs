@@ -195,19 +195,22 @@ pub fn agent_run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> bool 
     input_none || marker || args.iter().any(|a| a == "--headless" || a == "--max-frames")
 }
 
-/// Whether a run may change its mods folder. Only a start of the game (`start`; tools and checks are none) by a player may,
-/// and any run its own: one it was given, by `--mods` or `MELEE_MODS_DIR`.
-fn may_change_mods(args: &[String], env: &dyn Fn(&str) -> Option<String>, start: bool) -> bool {
-    args.iter().any(|a| a == "--mods") || env("MELEE_MODS_DIR").is_some_and(|v| !v.is_empty()) || start && !agent_run(args, env)
+/// Whether a run may change its mods folder. A player's game may (`game`: tools, checks and what runs unattended are none), and
+/// any run its own: one it was given, by `--mods` or `MELEE_MODS_DIR`.
+fn may_change_mods(args: &[String], env: &dyn Fn(&str) -> Option<String>, game: bool) -> bool {
+    args.iter().any(|a| a == "--mods") || env("MELEE_MODS_DIR").is_some_and(|v| !v.is_empty()) || game && !agent_run(args, env)
 }
 
 /// The player's mods folder in a run that may not change it.
 static READ_ONLY: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
 
-/// Settle that for this run and its mods folder. The first call counts: a start of the game comes before anything mounts.
-pub fn settle_mods(mods: &Path, args: &[String], start: bool) {
-    READ_ONLY.get_or_init(|| (!may_change_mods(args, &|k| std::env::var(k).ok(), start)).then(|| mods.to_path_buf()));
+/// Settle that for this run and its mods folder. The first call counts: a start comes before anything mounts.
+pub fn settle_mods(mods: &Path, args: &[String], game: bool) {
+    READ_ONLY.get_or_init(|| (!may_change_mods(args, &|k| std::env::var(k).ok(), game)).then(|| mods.to_path_buf()));
 }
+
+/// For the log.
+pub const READS_ONLY: &str = "this run only reads the mods folder (MELEE_MODS_DIR gives it one of its own)";
 
 pub fn may_write(p: &Path) -> bool {
     !matches!(READ_ONLY.get(), Some(Some(d)) if p.starts_with(d))
@@ -279,16 +282,19 @@ mod tests {
     fn who_may_change_the_mods_folder() {
         let none = |_: &str| None::<String>;
         let given = |k: &str| (k == "MELEE_MODS_DIR").then(|| "x".to_string());
+        let empty = |k: &str| (k == "MELEE_MODS_DIR").then(String::new);
         let script = |k: &str| (k == "MELEE_PAD_SCRIPT").then(|| "p.txt".to_string());
-        for (args, env, start, may) in [
+        for (args, env, game, may) in [
             (&["play"][..], &none as &dyn Fn(&str) -> Option<String>, true, true),
             (&["play", "--headless"], &none, true, false),
             (&["play"], &script, true, false),
             (&["golden"], &none, false, false),
+            (&["clip"], &none, false, false),
+            (&["play", "--headless"], &empty, true, false),
             (&["play", "--headless"], &given, true, true),
             (&["golden", "--mods", "x"], &none, false, true),
         ] {
-            assert_eq!(may_change_mods(&a(args), env, start), may, "{args:?}");
+            assert_eq!(may_change_mods(&a(args), env, game), may, "{args:?}");
         }
     }
 

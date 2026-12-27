@@ -288,7 +288,7 @@ impl Engine {
             self.network = true;
             let sh = self.sh.clone();
             if !crate::data_home::may_write(&sh.mods) {
-                sh.log("not started: this run only reads the mods folder (MELEE_MODS_DIR gives it one of its own)".into());
+                sh.log(format!("not started: {}", crate::data_home::READS_ONLY));
                 return true;
             }
             sh.log(format!("browser started; cache {}, api {}, user agent {}", sh.dir.display(), sh.api, http::user_agent()));

@@ -172,7 +172,7 @@ impl Queue {
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     if !crate::data_home::may_write(path) {
-        return Err(std::io::Error::other("this run only reads the mods folder"));
+        return Err(std::io::Error::other(crate::data_home::READS_ONLY));
     }
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;

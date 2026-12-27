@@ -328,25 +328,34 @@ fn finish_removals(mods: &Path) -> usize {
 }
 
 /// Every start that mounts mods, before anything else reads them: [`at_launch`] for the folder they are in, if this run may
-/// change it.
-pub fn start(args: &[String]) {
-    let dir = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(PathBuf::from);
-    if let Some(d) = dir.or_else(crate::skin_store::player_mods_dir) {
-        crate::data_home::settle_mods(&d, args, true);
-        if crate::data_home::may_write(&d) {
-            at_launch(&d);
-        }
+/// change it. `game`: a player's, not one that runs unattended.
+pub fn start(args: &[String], game: bool) {
+    let given = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    // the page's installs go there even when nothing mounts
+    let Some(dir) = given.clone().or_else(crate::skin_store::mods_dir).or_else(crate::skin_store::exe_mods_dir) else { return };
+    crate::data_home::settle_mods(&dir, args, game);
+    if given.is_none() && crate::skin_store::player_mods_dir().is_none() {
+        return;
+    }
+    if crate::data_home::may_write(&dir) {
+        at_launch(&dir);
+    } else if let Ok(f) = std::fs::File::open(dir.join(IN_USE)) {
+        let _ = f.lock_shared();
+        std::mem::forget(f);
     }
 }
 
+/// Every game that has the folder's mods mounted holds this file, shared, until it closes.
+const IN_USE: &str = ".in-use";
+
 /// Before the mods mount: finish the removals and tidy up after a crash. Not while another game has this folder's mods
-/// mounted: every one holds `.in-use`, shared, until it closes. A game that restarts itself is still closing when the
+/// mounted ([`IN_USE`]). A game that restarts itself is still closing when the
 /// new one is here, so a removal waits for it a moment.
 pub fn at_launch(mods: &Path) {
     if !mods.is_dir() {
         return;
     }
-    let Ok(f) = std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(".in-use")) else { return };
+    let Ok(f) = std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(IN_USE)) else { return };
     let tries = if pending(mods).is_empty() { 1 } else { 20 };
     if (0..tries).any(|n| {
         std::thread::sleep(std::time::Duration::from_millis(100 * n.min(1)));
@@ -617,7 +626,7 @@ pub(crate) mod tests {
     #[test]
     fn a_start_tidies_and_holds_the_folder() {
         let t = Tmp::new("start");
-        let go = |d: &str| start(&ids(&["play", "--mods", t.0.join(d).to_str().unwrap()]));
+        let go = |d: &str| start(&ids(&["play", "--mods", t.0.join(d).to_str().unwrap()]), true);
         let held = |d: &str| std::fs::File::options().write(true).open(t.0.join(d).join(".in-use")).is_ok_and(|f| f.try_lock().is_err());
         t.put("one/x/files/a", "new");
         t.put("one/.staging-old-x/files/a", "old");

@@ -1344,7 +1344,7 @@ pub struct SkinRow {
     pub source: Option<SkinSource>,
 }
 
-/// The skin rows of `ck` in cycle order: the drawer's installed list. Empty without skins for that fighter.
+/// The skin rows of `ck` in cycle order: the looks list's installed ones. Empty without skins for that fighter.
 pub fn SkinRowsCK(ck: i32) -> Vec<SkinRow> {
     let fk = sk_fk(ck);
     let Some(r) = live().filter(|_| fk >= 0) else { return Vec::new() };

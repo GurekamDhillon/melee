@@ -381,7 +381,7 @@ fn pick(body: Vec<u8>, sha: &[u8; 32]) -> Option<Vec<u8>> {
 }
 
 fn touch(p: &Path) {
-    if let Ok(f) = std::fs::File::options().append(true).open(p) {
+    if let (true, Ok(f)) = (crate::data_home::may_write(p), std::fs::File::options().append(true).open(p)) {
         let _ = f.set_modified(std::time::SystemTime::now());
     }
 }

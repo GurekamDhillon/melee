@@ -191,6 +191,9 @@ pub type Files<'a> = Vec<(String, std::borrow::Cow<'a, [u8]>)>;
 /// Write a mod's folder whole: into `.staging-new-<id>`, then over the old one in one rename. A folder that has just these
 /// files already is left alone. The caller holds [`lock`].
 pub fn put_dir(mods: &Path, id: &str, files: &Files, gate: Gate) -> Result<(), String> {
+    if !crate::data_home::may_write(mods) {
+        return Err(crate::data_home::READS_ONLY.into());
+    }
     let (dir, stage) = (mods.join(id), mods.join(format!(".staging-new-{id}")));
     let mut have = Vec::new();
     list_files(&dir, "", 0, &mut have);

@@ -11,6 +11,7 @@ use crate::stage_looks;
 use melee_data::modreg::{Mod, ModSet};
 use melee_engine::skins_host::Verdict;
 use melee_modes::tu::nucleus_page::{State, Status};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -60,6 +61,8 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
     let mut disc = stage_looks::disc_of(set.mods.iter().any(|m| live_mods::kind(m) == Some(Kind::Stage)).then_some(iso));
     let pending = pending(mods);
     let mut out: Vec<Installed> = Vec::new();
+    // the reason of a post's first refused part, which its row says while another part is in use
+    let mut why: HashMap<i64, String> = HashMap::new();
     for (i, m) in set.mods.iter().enumerate() {
         let id = m.id_str();
         let j = meta(mods, &id);
@@ -99,13 +102,16 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
             removing: has(&pending, &id) && !m.enabled_boot,
             ids: vec![id],
         };
+        if let Some(r) = one.refused.clone().filter(|r| !r.is_empty()) {
+            why.entry(one.post).or_insert(r);
+        }
         match out.iter_mut().find(|o| o.post == one.post) {
             Some(o) => {
                 // a post is live only if every part of it is
                 let waits = |m: &Installed| m.on && !m.now && m.refused.is_none();
                 let wait = waits(o) || waits(&one);
                 if o.note != one.note {
-                    o.note = o.refused.clone().or(one.refused.clone()).unwrap_or_default();
+                    o.note.clear();
                 }
                 o.refused = o.refused.take().and(one.refused);
                 o.now = (o.now || one.now) && !wait;
@@ -116,6 +122,9 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
             }
             None => out.push(one),
         }
+    }
+    for o in &mut out {
+        o.note = why.remove(&o.post).filter(|_| o.refused.is_none()).unwrap_or(std::mem::take(&mut o.note));
     }
     out
 }
@@ -529,6 +538,17 @@ pub(crate) mod tests {
         assert_eq!(s(), Status { state: State::On, note: String::new() });
         t.put("nucleus-7-audio/files/audio/us/fox.ssm", "x");
         assert_eq!(s().state, State::OnNext);
+    }
+
+    #[test]
+    fn a_refused_part_says_why_beside_any_number_of_good_ones() {
+        let t = Tmp::new("refused-part");
+        t.put("nucleus-7-audio/mod.json", r#"{"nucleus":{"id":7},"requires":["missing"]}"#);
+        for part in ["fx", "menu"] {
+            t.put(&format!("nucleus-7-{part}/mod.json"), r#"{"nucleus":{"id":7}}"#);
+            t.put(&format!("nucleus-7-{part}/files/{}", if part == "fx" { "EfFxData.dat" } else { "MnSlChr.usd" }), "x");
+            assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::On, note: "It needs missing, not installed.".into() });
+        }
     }
 
     #[test]

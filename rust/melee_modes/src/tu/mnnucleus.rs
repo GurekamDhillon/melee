@@ -156,7 +156,7 @@ static mut AWAY: Option<Page> = None;
 static mut CON_EV: StaticModelDesc = StaticModelDesc { joint: null_mut(), animjoint: null_mut(), matanim_joint: null_mut(), shapeanim_joint: null_mut() };
 
 /// The main menu's NUCLEUS row was picked. The caller frees its own think object, as for any page.
-pub unsafe fn open() {
+pub unsafe fn open() -> bool {
     finish_now();
     UP.store(true, Ordering::Relaxed);
     let page = Page::new(LAST.clone().unwrap_or_default());
@@ -165,6 +165,7 @@ pub unsafe fn open() {
     }
     start(page, 0x14);
     eprintln!("nucleus page: open");
+    true
 }
 
 /// Back from the Sort and filter page or the keyboard, which frees its own objects. The list is as it was left; another

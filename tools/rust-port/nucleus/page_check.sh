@@ -14,6 +14,9 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #            exe, on a quiet machine
 #   match    a visit, then the real menus to a VS match on Final Destination: 600 frames of it run
 #   norand   the page's sources never call the game's random numbers
+#   visit NAME   (not by default) plays NAME_pad.txt on port 1 and NAME_pad2.txt, if there is one, on port 2, with settings
+#            files of its own and no real restart: each "# want: TEXT" line of NAME_pad.txt is in the log, and every page
+#            closes with nothing left. LAB_WASM (default build/mods/lab.wasm) is the LAB's mod, for the LAB row
 # WINDOWED=1 plays rounds and match in a hidden window that draws, in real time (rounds: 10 minutes).
 # GW_ISO_VANILLA is never printed. Each check empties its own folder in OUT (default build/nucleus-page).
 set -u
@@ -27,7 +30,7 @@ card=${CARD:-$(dirname "$exe")/card}
 [ -d "$card/USA" ] || { echo "page_check: no memory card at CARD (a folder with USA/Card A)"; exit 2; }
 out=${OUT:-$repo/build/nucleus-page}
 mkdir -p "$out"; out=$(cd "$out" && pwd)
-checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand)
+[ $# -gt 0 ] || set -- rounds frames match norand
 rounds=${ROUNDS:-50}
 fast=--headless; [ "${WINDOWED:-0}" = 1 ] && fast=
 exe_banner page_check
@@ -50,7 +53,7 @@ play() { # NAME MODS SLOW_MS FRAMES --headless|"" ENV...: with $out/NAME/pad.txt
   start_site "$d" "$mods" "$slow"
   (cd "$d" && env -u MELEE_WASM_MODS -u MELEE_ENVOY_CAMP MELEE_NUCLEUS_PAGE=1 MELEE_VOLUME=0 MELEE_FULLSCREEN=off MELEE_WINDOW_UNFOCUSED=1 \
     MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_TITLE="nucleus-page agent: page_check $(basename "$d")" MELEE_NUCLEUS_API="http://127.0.0.1:$port" \
-    MELEE_NUCLEUS_DIR="$d/nucleus" MELEE_NUCLEUS_PERF=1 MELEE_NETPLAY_BIND=127.0.0.1 MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_ACCOUNT="$d/ladder-account.json" MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$d/pad.txt" MELEE_PAD_CHANNELS=01 "$@" \
+    MELEE_NUCLEUS_DIR="$d/nucleus" MELEE_NUCLEUS_PERF=1 MELEE_NETPLAY_BIND=127.0.0.1 MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_ACCOUNT="$d/ladder-account.json" MELEE_LADDER_ISSUER=http://127.0.0.1:9 MELEE_LADDER_NO_BROWSER=1 MELEE_CARD_PATH="$d/card" MELEE_PAD_SCRIPT="$d/pad.txt" MELEE_PAD_CHANNELS=01 "$@" \
     timeout "${RUN_TIMEOUT:-900}" "$exe" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio $head --max-frames "$frames" >"$d/run.log" 2>&1)
   local rc=$?
   stop_site
@@ -66,7 +69,8 @@ closed_clean() { # LOG WHAT WANT
   if [ "$all" = "$3" ] && [ "$left" = 0 ]; then ok "$2: closed $all times, nothing left"; else bad "$2: closed $all times (want $3), $left with something left"; fi
 }
 
-for c in "${checks[@]}"; do
+while [ $# -gt 0 ]; do
+  c=$1; shift
   case "$c" in rounds|frames|match) rm -rf "${out:?}/$c" ;; esac
   case "$c" in
   rounds)
@@ -113,6 +117,18 @@ for c in "${checks[@]}"; do
     0) bad "the page calls HSD_Rand" ;;
     *) bad "norand: the page's files could not be read" ;;
     esac
+    ;;
+  visit)
+    [ -f "$here/${1:-}_pad.txt" ] || { bad "visit: no ${1:-}_pad.txt"; break; }
+    v=$1; shift; d="$out/visit-$v"; rm -rf "$d"; mkdir -p "$d/mods"; l="$d/run.log"
+    tr -d '\r' <"$here/${v}_pad.txt" >"$d/pad.txt"
+    cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/mods/lab.wasm" 2>/dev/null
+    n=$(awk '/^[0-9]/ {n += $1} END {print n + 1200}' "$d/pad.txt")
+    play "visit-$v" 120 0 "$n" "$fast" MELEE_TURBO=1 MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$(ls "$here/${v}_pad2.txt" 2>/dev/null)" \
+      MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d/mods" MELEE_SETTINGS_CFG="$d/settings.cfg" MELEE_AUDIO_CFG="$d/audio.cfg"
+    while read -r want; do grep -aqF -- "$want" "$l" && ok "$v: $want" || bad "$v: not in the log: $want"; done < <(sed -n 's/^# want: //p' "$d/pad.txt")
+    n=$(grep -a ": closed, gobjs" "$l" | grep -vc "gobjs 0, texts 0")
+    [ "$n" = 0 ] && ok "$v: every page closed with nothing left" || bad "$v: $n pages left something"
     ;;
   *) bad "unknown check $c" ;;
   esac

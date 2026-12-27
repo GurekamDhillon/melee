@@ -12,6 +12,7 @@
 //!     these are boot-time modes of `melee play`, so the game relaunches itself with the same options plus the new ones
 //!     (`--replay`, `--netplay host|join CODE --np-css`, `--spectate`, `MELEE_SCENE=mode=lab..`) and this run quits.
 //!     `MELEE_BROWSER_DRY_RUN=1` logs the relaunch instead (the headless checks). The log never shows the disc path.
+//!     The rows of ours on the game's menus ask for the same starts (`menu_rows::Host`), with or without a mod.
 //!   - The Modes list has only rows that start and can be left (the settings overlay's SESSION page exits any of them);
 //!     MELEE_DEV_MODES=1 adds the dev rows: the workbench (two CPUs, no human port) and the modes that cannot launch.
 //!   - MOD_SET: enabled.txt for the next launch (`installed::switch`).
@@ -25,6 +26,7 @@ use super::RetailPlay;
 static MATCH_ARGS: melee_engine::arena::SysStatic<Vec<String>> = melee_engine::arena::SysStatic::new(Vec::new);
 
 static PENDING_GOTO: std::sync::Mutex<Option<(u8, u32)>> = std::sync::Mutex::new(None);
+use melee_modes::tu::menu_rows::{self, Start};
 use melee_modhost::ui::{self as mui, PresHost};
 
 #[derive(Default)]
@@ -115,10 +117,55 @@ fn code_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_alphanumeric() || b".:-_/[]".contains(&b))
 }
 
+const LAB_SCENE: &str = "mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd";
+
+/// One start's options and its `MELEE_SCENE`. Err: what the player is told.
+fn start_args(s: &Start, server: Option<&str>) -> Result<(Vec<String>, Option<&'static str>), &'static str> {
+    let code = |c: &String| if code_ok(c) { Ok(c.clone()) } else { Err("Type the room code or an address.") };
+    let args = match s {
+        Start::Lab | Start::Again => Vec::new(),
+        Start::Replay(p) => vec!["--replay".into(), p.to_string_lossy().into_owned()],
+        Start::Host => vec!["--netplay".into(), "host".into(), "--np-css".into()],
+        Start::Join(c) => vec!["--netplay".into(), "join".into(), code(c)?, "--np-css".into()],
+        Start::Spectate(c) => {
+            let c = code(c)?;
+            let at = if c.contains(':') { c } else { format!("relay:{}/{c}", server.ok_or("A spectate code needs a server.")?) };
+            vec!["--spectate".into(), at]
+        }
+    };
+    Ok((args, matches!(s, Start::Lab).then_some(LAB_SCENE)))
+}
+
+/// Why nothing can restart now.
+fn closed(app: bool, online: bool) -> Option<&'static str> {
+    if app { Some("Not available in the YouGame app.") } else { online.then_some("Finish the online session first.") }
+}
+
+/// What the menus' rows are told, renewed once a tick, and the start they asked for (`menu_rows::Host`): they run inside
+/// the step, where this run is out of reach.
+#[derive(Default)]
+struct Menus {
+    closed: Option<&'static str>,
+    lab: bool,
+    server: Option<String>,
+    start: Option<Start>,
+}
+static MENUS: melee_engine::arena::SysStatic<Menus> = melee_engine::arena::SysStatic::new(|| Menus { server: np_server(), ..Default::default() });
+
+impl Menus {
+    fn ask(&mut self, s: &Start) -> Result<(), &'static str> {
+        self.closed.map_or(Ok(()), Err)?;
+        start_args(s, self.server.as_deref())?;
+        self.start = Some(s.clone()); // the menu's own is in the game's memory
+        Ok(())
+    }
+}
+
 impl RetailPlay {
     /// After each present: the Nucleus engine for whichever browser uses it, the catalogs on first use, then this
     /// present's requests.
     pub(super) fn browser_tick(&mut self) {
+        self.menus_tick();
         self.nucleus_tick();
         let Some(u) = self.ui.as_mut() else { return };
         if !u.wants_host() {
@@ -131,6 +178,35 @@ impl RetailPlay {
         let reqs = self.ui.as_mut().unwrap().take_requests();
         for r in reqs {
             self.browser_request(r.op, &r.arg);
+        }
+    }
+
+    /// The menus' rows that restart the game.
+    fn menus_tick(&mut self) {
+        menu_rows::set_host(menu_rows::Host {
+            start: |s| MENUS.with(|m| m.ask(&s)),
+            closed: || MENUS.with(|m| m.closed),
+            codes: || MENUS.with(|m| m.server.is_some()),
+            lab: || MENUS.with(|m| m.lab),
+        });
+        let closed = closed(melee_platform::yougame::sandboxed(), !self.browser_offline());
+        // as the LAB's match asks before it takes the engine (`RetailPlay::step`)
+        let lab = self.rollback_mode && self.ui.as_ref().is_some_and(|u| u.lab.is_some());
+        let start = MENUS.with(|m| {
+            (m.closed, m.lab) = (closed, lab);
+            m.start.take()
+        });
+        if let Some(s) = start {
+            self.browser_start(s);
+        }
+    }
+
+    /// A start, asked for by a menu's row or the panel.
+    fn browser_start(&mut self, s: Start) {
+        let what = match &s { Start::Lab => "mode lab", Start::Replay(_) => "replay", Start::Host => "online host", Start::Join(_) => "online join", Start::Spectate(_) => "spectate", Start::Again => "mod mode" };
+        match start_args(&s, np_server().as_deref()) {
+            Ok((args, scene)) => self.browser_relaunch(&args, scene, what),
+            Err(e) => self.ui_status(1, e),
         }
     }
 
@@ -271,7 +347,7 @@ impl RetailPlay {
             v.push(rec(&[id, group, title, desc, if avail { "1" } else { "0" }, note]));
             ids.push((id.to_string(), l));
         };
-        push(&mut v, "lab", "Training", "LAB", "Geno's LAB: freeze, frame step, rewind, savestates and frame data (Fox vs a Falco CPU on Final Destination).", Launch::Scene("mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd"));
+        push(&mut v, "lab", "Training", "LAB", "Geno's LAB: freeze, frame step, rewind, savestates and frame data (Fox vs a Falco CPU on Final Destination).", Launch::Scene(LAB_SCENE));
         for &(id, group, title, mode, desc) in RETAIL_MODES {
             let ok = melee_modes::menuguard::KNOWN_WORKING.contains(&mode);
             push(&mut v, id, group, title, desc, if ok { Launch::Retail(mode) } else { Launch::Unavailable("Not ported yet: the menu refuses it too.") });
@@ -393,8 +469,7 @@ impl RetailPlay {
                 let Some((path, kind)) = self.browser.replays.get(i.wrapping_sub(1)).cloned() else { return st(self, 1, "no such replay") };
                 // .mrpl and .slp both go to `play --replay`, which picks the player by extension (play.rs, slp_play.rs)
                 let _ = kind;
-                let p = path.to_string_lossy().into_owned();
-                self.browser_relaunch(&["--replay".into(), p], None, "replay")
+                self.browser_start(Start::Replay(path))
             }
             mui::REQ_SKIN_SET => {
                 let (slot, name) = arg.split_once('\0').unwrap_or((arg, "none"));
@@ -423,20 +498,9 @@ impl RetailPlay {
                 self.browser_fill_skins();
                 st(self, 0, &format!("{} -> {name}: {note}", crate::cosmetics::slot_file(&slot)));
             }
-            mui::REQ_NET_HOST => self.browser_relaunch(&["--netplay".into(), "host".into(), "--np-css".into()], None, "online host"),
-            mui::REQ_NET_JOIN => {
-                if !code_ok(arg) {
-                    return st(self, 1, "Type the room code (or HOST:PORT).");
-                }
-                self.browser_relaunch(&["--netplay".into(), "join".into(), arg.into(), "--np-css".into()], None, "online join")
-            }
-            mui::REQ_NET_SPECTATE => {
-                if !code_ok(arg) {
-                    return st(self, 1, "Type the spectate code (or HOST:PORT).");
-                }
-                let target = if arg.contains(':') { arg.to_string() } else if let Some(s) = np_server() { format!("relay:{s}/{arg}") } else { return st(self, 1, "A spectate code needs the server (MELEE_NP_SERVER); or type HOST:PORT.") };
-                self.browser_relaunch(&["--spectate".into(), target], None, "spectate")
-            }
+            mui::REQ_NET_HOST => self.browser_start(Start::Host),
+            mui::REQ_NET_JOIN => self.browser_start(Start::Join(arg.into())),
+            mui::REQ_NET_SPECTATE => self.browser_start(Start::Spectate(arg.into())),
             mui::REQ_NC_SEARCH => {
                 if !self.browser_offline() {
                     return st(self, 1, "SSBM Nucleus is offline-only: finish the online session first.");
@@ -1078,6 +1142,48 @@ mod code_tests {
         }
         for bad in ["-x", "--mods", "--netplay", "-", "", "a b"] {
             assert!(!super::code_ok(bad), "{bad}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    /// The options, joined, and the scene.
+    fn args(s: Start, server: Option<&str>) -> Result<(String, Option<&'static str>), &'static str> {
+        start_args(&s, server).map(|(a, scene)| (a.join(" "), scene))
+    }
+
+    #[test]
+    fn starts_are_the_panels_own() {
+        assert_eq!(args(Start::Lab, None), Ok(("".into(), Some("mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd"))));
+        for (s, want) in [
+            (Start::Replay("Replays/Game_1.slp".into()), "--replay Replays/Game_1.slp"),
+            (Start::Host, "--netplay host --np-css"),
+            (Start::Join("room-7".into()), "--netplay join room-7 --np-css"),
+            (Start::Spectate("1.2.3.4:2626".into()), "--spectate 1.2.3.4:2626"),
+            (Start::Again, ""),
+        ] {
+            assert_eq!(args(s, None), Ok((want.into(), None)));
+        }
+    }
+
+    #[test]
+    fn a_bad_code_starts_nothing() {
+        for bad in ["", "-x", "a b", &"A".repeat(65)] {
+            assert!(args(Start::Join(bad.into()), Some("s")).is_err() && args(Start::Spectate(bad.into()), Some("s")).is_err(), "{bad}");
+        }
+        assert!(args(Start::Spectate("AB12".into()), None).is_err());
+        assert_eq!(args(Start::Spectate("AB12".into()), Some("s")), Ok(("--spectate relay:s/AB12".into(), None)));
+    }
+
+    #[test]
+    fn nothing_restarts_online_or_in_the_app() {
+        assert_eq!(closed(false, false), None);
+        for (app, online) in [(true, false), (false, true)] {
+            let mut m = Menus { closed: closed(app, online), ..Default::default() };
+            assert!(m.closed.is_some() && m.ask(&Start::Lab).err() == m.closed && m.start.is_none());
         }
     }
 }

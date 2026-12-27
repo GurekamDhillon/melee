@@ -155,7 +155,10 @@ impl Parts {
     pub fn found<'a>(&mut self, have: Vec<Have>, picks: BTreeMap<Place, String>, waits: impl Iterator<Item = (&'a str, bool)>) {
         self.have = have;
         for (id, on) in waits {
-            self.have.iter_mut().filter(|h| h.id == id).for_each(|h| h.on = on);
+            let of: Vec<usize> = self.have.iter().filter(|h| h.part == Part::Bank && h.id == id).map(|h| h.fighter).collect();
+            for h in self.have.iter_mut().filter(|h| h.part == Part::Bank && of.contains(&h.fighter)) {
+                h.on = if h.id == id { on } else { h.on && !on }; // one at a time
+            }
         }
         if !self.save {
             self.picks = picks;
@@ -439,7 +442,7 @@ mod tests {
         assert_eq!(p.choose(0, 22, Part::Bank, &id(2), true), [(id(2), true)]);
         assert_eq!((on(&mut p, 22), p.due), (vec![false, false, true], false));
         // the folder is read before that is written
-        p.found(have(&t.0, &ModSet::load(&t.0, false)), BTreeMap::new(), [(id(1), false), (id(2), true)].iter().map(|w| (w.0.as_str(), w.1)));
+        p.found(have(&t.0, &ModSet::load(&t.0, false)), BTreeMap::new(), std::iter::once((id(2).as_str(), true)));
         assert_eq!(on(&mut p, 22), [false, false, true]);
         assert_eq!(p.choose(0, 22, Part::Bank, "", true), [(id(2), false)]);
         assert!(on(&mut p, 22)[0]);

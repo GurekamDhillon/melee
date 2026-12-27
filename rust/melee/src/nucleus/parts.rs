@@ -540,10 +540,11 @@ pub fn take(fighter: usize, disc: &[u8], file: &[u8]) -> Result<Report, String> 
 pub fn fits(fighter: usize, part: looks::Part, disc: &[u8], look: &[u8]) -> Result<(), String> {
     let looks::Part::Item(slot) = part else { return Ok(()) };
     let (d, l) = (parse(disc)?, Archive::parse(look)?);
-    let root = |a: &Archive, name: &str| a.roots.iter().find(|r| r.0.starts_with(name)).map(|r| r.1).ok_or(format!("no {name}"));
+    let data = d.roots.iter().find(|r| r.0.starts_with("ftData")).ok_or("no fighter data")?.1;
+    let model = l.roots.iter().find(|r| r.0 == "look_joint").ok_or("no model")?.1;
     let to = |at: u32| d.ptr(at)?.ok_or(format!("{} has no such part", FIGHTERS[fighter].label));
-    let article = to(to(root(&d, "ftData")? + ITEMS)? + 4 * slot as u32)?;
-    walk(&d, &l, &[(to(to(article + 0x10)?)?, root(&l, "look_joint")?)], None)?;
+    let article = to(to(data + ITEMS)? + 4 * slot as u32)?;
+    walk(&d, &l, &[(to(to(article + 0x10)?)?, model)], None)?;
     crate::skin_guard::check(look, "look_joint", None)?;
     Ok(())
 }
@@ -1029,7 +1030,7 @@ pub(crate) mod tests {
     /// Needs the disc (`GW_ISO_VANILLA`) and `MELEE_FX_SAMPLE`, a folder of fighter files from the site named
     /// `<Pl>_<post>_<file>.bin`: `cargo test -p melee parts::tests::sample -- --ignored --nocapture`. Every model on the
     /// disc survives the copy whole, and every file of the sample is taken or refused with a reason. `MELEE_FX_OUT`: a
-    /// folder to write the looks to, one folder per file, for `MELEE_PART_TEST`.
+    /// folder to write the looks to, one folder per file.
     #[test]
     #[ignore]
     fn sample() {

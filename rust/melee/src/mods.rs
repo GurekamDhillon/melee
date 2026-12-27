@@ -126,7 +126,7 @@ impl Mods {
         let mut log = Vec::new();
         for f in &self.overlay.files {
             let name = f.disc.rsplit('/').next().unwrap_or(&f.disc);
-            if crate::cosmetics::slot_of(name).is_none() {
+            if in_skins(f) || crate::cosmetics::slot_of(name).is_none() {
                 continue;
             }
             let Some(retail) = vanilla(name) else { continue };
@@ -173,14 +173,20 @@ impl Mods {
     }
 
     /// The file that an entry of `list` names in mod `id`. The players' identities leave out names that start with a dot
-    /// (`netid::walk`): the other player's game would not notice such a file.
+    /// and folders that are links (`netid::walk`): the other player's game would not notice such a file.
     fn own_file(&self, id: &str, list: &str, file: &str) -> Result<PathBuf, String> {
-        if file.starts_with(['/', '\\']) || file.contains(':') || file.split(['/', '\\']).any(|c| c.starts_with('.')) {
+        let dir = self.dir.join(id);
+        let path = dir.join(file);
+        if file.starts_with(['/', '\\'])
+            || file.contains(':')
+            || file.split(['/', '\\']).any(|c| c.starts_with('.'))
+            || path.ancestors().skip(1).take_while(|p| *p != dir).any(Path::is_symlink)
+        {
             return Err(format!(
-                "mod {id}: {list}: \"{file}\" must be a path inside the mod folder, without a name that starts with a dot"
+                "mod {id}: {list}: \"{file}\" must be a path inside the mod folder, without a linked folder or a name that starts with a dot"
             ));
         }
-        Ok(self.dir.join(id).join(file))
+        Ok(path)
     }
 
     /// TARGET_PC (notes/anim-overrides.md): every mounted mod's `anim_overrides`, in mount order (a later mod wins), each
@@ -256,7 +262,14 @@ mod tests {
     #[test]
     fn an_override_names_a_file_that_the_identity_covers() {
         let t = Tmp::new("override-names");
-        for file in ["a/.x/b.dat", "../b.dat", "/b.dat", "C:b.dat"] {
+        t.put("to/in/b.dat", "");
+        t.put("m/mod.json", "");
+        let (link, to) = (t.0.join("m").join("link"), t.0.join("to"));
+        #[cfg(windows)]
+        std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &to]).output().unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&to, &link).unwrap();
+        for file in ["a/.x/b.dat", "../b.dat", "/b.dat", "C:b.dat", "link/in/b.dat"] {
             let list = format!(r#"[{{"fighter":"marth","clip":{{"row":1}},"file":"{file}"}}]"#);
             t.put("m/mod.json", &format!(r#"{{"anim_overrides":{list},"script_overrides":{list}}}"#));
             let m = Mods::open(&t.0, None).unwrap();
@@ -317,8 +330,9 @@ mod tests {
         let d = std::env::temp_dir().join(format!("melee-mods-costume-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let r = d.join("ca-mod");
-        std::fs::create_dir_all(r.join("files")).unwrap();
+        std::fs::create_dir_all(r.join("files/skins/x")).unwrap();
         std::fs::write(r.join("mod.json"), r#"{"kind":"base"}"#).unwrap();
+        std::fs::write(r.join("files/skins/x/PlCaNr.dat"), b"a skin's file: skins_host checks it, not this").unwrap();
         let full = ["PlyCaptain5K_Share_joint", "PlyCaptain5K_Share_matanim_joint"];
         std::fs::write(r.join("files/PlCaNr.dat"), dat(&["PlyCaptain5K_Share_joint"], 1)).unwrap(); // no matanim
         std::fs::write(r.join("files/PlCaRe.dat"), b"no archive at all, but long enough for its header").unwrap();
@@ -340,6 +354,7 @@ mod tests {
         assert!(log.iter().any(|l| l.contains("PlCaRe.dat") && l.contains("is not an archive")), "{log:?}");
         assert!(m.lookup("PlCaNr.dat").is_none() && m.lookup("/PlCaRe.dat").is_none(), "refused: the disc answers");
         assert!(m.lookup("PlCaGr.dat").is_some() && m.lookup("PlCaAJ.dat").is_some(), "a good costume and a non-costume file stay");
+        assert!(m.lookup("skins/x/PlCaNr.dat").is_some());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

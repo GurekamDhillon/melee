@@ -16,9 +16,9 @@ the offset or size words in `Pl??.dat`. Code: `rust/melee_fighter/src/anim_overr
 - `fighter`: the scenario names (`marth`, `falcon`, `ics`/`popo`, `nana`, `gw`, ...; `anim_override::kind_by_name`).
 - `clip`: a FigaTree symbol name, which replaces EVERY motion row that plays that clip (and demo / result rows with that symbol),
   or `{"row": N}`, which replaces only row N of the fighter's motion table (`pose-dump` `index.json` lists the rows and symbols).
-- `file`: a path inside the mod folder (next to mod.json; `..`, absolute paths and names that start with a dot are
-  refused). Keep it outside `files/`: anything under the payload folder is also mounted as a disc path (harmless, but
-  pointless).
+- `file`: a path inside the mod folder (next to mod.json; `..`, absolute paths, linked folders and names that start with
+  a dot are refused). Keep it outside `files/`: anything under the payload folder is also mounted as a disc path
+  (harmless, but pointless).
 - The file is ONE standalone HSD archive holding the FigaTree (the bytes a bank slice would hold: big-endian archive header).
 
 ## Rules

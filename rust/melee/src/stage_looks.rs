@@ -439,7 +439,7 @@ impl Game {
                 }
                 file.bytes = stage_check::join(name, &disc(name).ok_or("the disc has no such file")?, &file.bytes)?.into();
                 file.sha256 = melee_data::sysfiles::sha256(&file.bytes);
-            } else if stage_check::parse(&file.bytes).is_some_and(|a| stage_check::endless(&a)) {
+            } else if stage_check::parse(&file.bytes).is_none_or(|a| stage_check::endless(&a)) {
                 return Err(format!("the game would not finish loading {name}"));
             }
             Ok((name.clone(), file))
@@ -938,16 +938,16 @@ mod tests {
     fn online_uses_only_checked_files() {
         use crate::stage_check::tests::Stage;
         let t = Tmp::new("stage-online");
-        let put = |post: u32, block: &str| {
+        let put = |post: u32, block: &str, v: u32| {
             let (id, mut s) = (format!("nucleus-{post}-stage-grze"), Stage::new());
-            s.put(block, 0xC, 0xF00D);
+            s.put(block, 0xC, v);
             t.put(&format!("{id}/mod.json"), &format!(r#"{{"kind":"stage","nucleus":{{"id":{post}}}}}"#));
             std::fs::create_dir_all(t.0.join(&id).join("files")).unwrap();
             let file = t.0.join(&id).join("files/GrZe.dat");
             std::fs::write(&file, s.dat()).unwrap();
             (id, file)
         };
-        let ((look, file), (other, _)) = (put(1, "pixels"), put(2, "head"));
+        let ((look, file), (other, _)) = (put(1, "pixels", 0xF00D), put(2, "head", 1));
         let g = game_of(&t);
         let two = |strict| {
             let (mut turns, mut bags) = (HashMap::new(), BTreeMap::new());
@@ -971,7 +971,7 @@ mod tests {
         assert!(ask(true).is_empty() && !ask(false).is_empty());
         // another file in its place, which nobody can tell without reading it
         let when = std::fs::metadata(&file).unwrap().modified().unwrap();
-        put(1, "head");
+        put(1, "head", 1);
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
         assert_eq!(two(true), ["", ""]);
     }

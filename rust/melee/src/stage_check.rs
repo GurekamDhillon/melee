@@ -8,13 +8,12 @@
 
 use crate::cosmetics::{class_like, classical_scale_free, Archive, Walk, JOBJ_CLASSICAL_SCALE, JOBJ_PTCL, JOBJ_SPLINE, RENDER_FLAGS};
 use crate::live_mods;
-use crate::nucleus::parts::MAX_MADE;
 use crate::skin_share::{Cache, Entry};
-use melee_engine::dat_custom::{ptcl_places, Bounds};
+use melee_engine::dat_custom::{ptcl_places, Bounds, STATE_LIST};
 use melee_runtime::dat::DatBuilder;
 use melee_runtime::jobj::{make_matrix_local, JOBJ_HIDDEN, JOBJ_USE_QUATERNION};
 use melee_runtime::mtx::{Quaternion, Vec3};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
@@ -22,6 +21,8 @@ use std::path::Path;
 /// The rule's version. Raise it when the check, or `archive::check_loadable`, changes what passes: every file is then
 /// checked again.
 pub const STAGE_RULE: u32 = 6;
+
+use Count::*;
 
 /// Why a file is refused, as the player reads it.
 type Why = &'static str;
@@ -40,14 +41,32 @@ fn need(same: bool, why: Why) -> Check {
 
 /// The largest file read. It keeps every sum of offsets far inside a u32.
 const MAX_FILE: usize = 64 << 20;
-/// The most list items read in one file, several times what the largest stage needs. A list can run in a circle.
-const MAX_STEPS: usize = 1 << 22;
+/// What is counted over a whole file. The numbers are what the largest real one has.
+#[derive(Clone, Copy)]
+enum Count {
+    /// List items, joints and animation sets that are looked at here (12,312). A list can run in a circle.
+    Steps,
+    /// What the game makes: joints, meshes, polygons, pictures, lights, animations and their tracks, as often as they are
+    /// named (3,951, and 6,013 in the disc's test stage). The largest takes 290 bytes.
+    Things,
+    /// In display lists and keys (901,089).
+    Bytes,
+    /// Of joints on polygons (1,379, in a costume 11,379).
+    Weights,
+    /// In pictures, each picture once (12,406,848).
+    Pixels,
+}
+const MOST: [usize; 5] = [1 << 20, 1 << 14, 1 << 22, 1 << 16, 1 << 26];
 /// The most joints of a model: its cost grows with the square of a chain of them (20,000 ate 40 GB). Real ones need 209.
 pub(crate) const MAX_JOINTS: usize = 1 << 10;
 /// The most joints from the root down to one. Real ones need 16.
 const MAX_DEPTH: usize = 64;
 /// The most lights in a list. Real ones have 6.
 const MAX_LIGHTS: usize = 64;
+/// The most vertex attributes of a polygon. GX has 26, and real ones need 12.
+const MAX_ATTRS: usize = 64;
+/// The points that a mesh with shapes can have: the game's buffer (`drawShapeAnim`).
+const MAX_SHAPED: usize = 2000;
 /// The animation sets of a model that are read. The stages' code asks for none past them: the disc's have up to 22.
 const MAX_SETS: usize = 64;
 const JOBJ_INSTANCE: u32 = 1 << 12;
@@ -104,9 +123,8 @@ struct File<'a> {
     starts: Bounds,
     /// The places that wait for another file's symbol. The game sets them to NULL.
     waiting: HashSet<u32>,
-    steps: Cell<usize>,
-    /// Something was more than the game is given: a list in a circle, or one of the numbers above.
-    endless: Cell<bool>,
+    counts: [Cell<usize>; 5],
+    pictures: RefCell<HashSet<u32>>,
 }
 
 impl<'a> File<'a> {
@@ -120,7 +138,7 @@ impl<'a> File<'a> {
                 at = arc.word(at).map_err(|_| UNKNOWN)?;
             }
         }
-        Ok(File { arc, starts: arc.bounds(), waiting, steps: Cell::new(0), endless: Cell::new(false) })
+        Ok(File { arc, starts: arc.bounds(), waiting, counts: Default::default(), pictures: Default::default() })
     }
 
     fn word(&self, at: u32) -> Result<u32, Why> {
@@ -140,20 +158,88 @@ impl<'a> File<'a> {
         self.arc.roots.iter().find(|r| r.0 == name).map(|r| r.1)
     }
 
-    fn most(&self, n: usize, limit: usize) -> Check {
-        self.endless.set(self.endless.get() || n > limit);
-        need(n <= limit, UNKNOWN)
+    /// `n` more of these.
+    fn count(&self, what: Count, n: usize) -> Check {
+        let all = &self.counts[what as usize];
+        all.set(all.get() + n);
+        need(all.get() <= MOST[what as usize], UNKNOWN)
     }
 
     /// The items of a list. Each has the place of the next one at `next`.
     fn list(&self, first: Option<u32>, next: u32) -> Result<Vec<u32>, Why> {
         let (mut items, mut at) = (Vec::new(), first);
         while let Some(item) = at {
-            self.most(self.steps.replace(self.steps.get() + 1), MAX_STEPS)?;
+            self.count(Steps, 1)?;
             items.push(item);
             at = self.ptr(item + next)?;
         }
         Ok(items)
+    }
+
+    /// The lists of `map_head`: points, splines, light switches, lights' animations, shadow materials, and each record's
+    /// points. The game reads as many as the file says.
+    fn ground(&self, head: u32) -> Check {
+        for k in [4, 0x14, 0x1C, 0x24, 0x2C] {
+            self.count(Steps, self.word(head + k)? as usize)?;
+        }
+        (0..self.word(head + 4)?).try_for_each(|r| self.count(Steps, self.word(self.ptr(head)?.ok_or(UNKNOWN)? + 0xC * r + 8)? as usize))
+    }
+
+    /// No constraints there. They lead to lists of their own, and no real file has one.
+    fn free(&self, constraints: u32) -> Check {
+        need(self.ptr(constraints)?.is_none(), UNKNOWN)
+    }
+
+    /// A picture's description: {pixels, width and height, format, ...}.
+    fn picture(&self, at: Option<u32>) -> Check {
+        let Some(at) = at.filter(|at| self.pictures.borrow_mut().insert(*at)) else { return Ok(()) };
+        let size = self.word(at + 4)?;
+        self.count(Pixels, (size >> 16) as usize * (size as u16 as usize))
+    }
+
+    /// A polygon: {class, next, vertex attributes, flags and display list's length in 32 bytes, display list, weights or shapes}.
+    fn polygon(&self, at: u32) -> Check {
+        let flags = self.word(at + 0xC)?;
+        self.count(Things, 1)?;
+        self.count(Bytes, 32 * (flags as u16 as usize))?;
+        if let Some(attrs) = self.ptr(at + 8)? {
+            let ends = (0..=MAX_ATTRS as u32).map(|k| self.word(attrs + 0x18 * k)).find(|kind| *kind == Ok(0xFF) || kind.is_err());
+            ends.ok_or(UNKNOWN)??;
+        }
+        match (flags >> 16 & 0x3000, self.ptr(at + 0x14)?) {
+            // {how many shapes, points, ..., normals}
+            (0x1000, Some(shapes)) => {
+                self.count(Things, self.word(shapes)? as u16 as usize)?;
+                let (points, normals) = (self.word(shapes + 4)? as usize, self.word(shapes + 0x10)? as usize);
+                need(points.max(3 * normals) <= MAX_SHAPED, UNKNOWN)?;
+            }
+            // lists of {joint, weight}, each up to a NULL
+            (0x2000, Some(mut lists)) => {
+                while let Some(mut weight) = self.ptr(lists)? {
+                    self.count(Weights, 1)?;
+                    while self.ptr(weight)?.is_some() {
+                        self.count(Weights, 1)?;
+                        weight += 8;
+                    }
+                    lists += 4;
+                }
+            }
+            // the game stops at one of kind 0x3000
+            (kind, _) => need(kind != 0x3000, UNKNOWN)?,
+        }
+        Ok(())
+    }
+
+    /// An animation: its tracks, their keys, and the joint whose spline it follows, a tree of its own.
+    fn animation(&self, at: u32) -> Check {
+        self.count(Things, 1)?;
+        for track in self.list(self.ptr(at + 8)?, 0)? {
+            let (keys, n) = (self.ptr(track + 0x10)?, self.word(track + 4)? as usize);
+            need(keys.is_none_or(|keys| keys as usize + n <= self.arc.data.len()), UNKNOWN)?;
+            self.count(Things, 1)?;
+            self.count(Bytes, n)?;
+        }
+        self.ptr(at + 0xC)?.map_or(Ok(()), |joint| Model::new(self, Some(joint), Vec::new(), Vec::new()).map(drop))
     }
 }
 
@@ -189,36 +275,40 @@ struct Model<'a> {
     joints: Vec<Joint>,
     /// Per set: does it play over and over?
     loops: Vec<u8>,
-    /// How many joints, meshes, polygons and pictures the game makes of it.
-    made: usize,
 }
 
 impl<'a> Model<'a> {
     /// The records are found as `HSD_JObjAddAnimAll` does: child by child beside the joints. Nothing on the disc has
     /// constraints, instances or HSD class names here. They could run other code or crash, so a file that has one is refused.
     fn new(f: &'a File<'a>, root: Option<u32>, sets: Vec<[Option<u32>; 3]>, loops: Vec<u8>) -> Result<Model<'a>, Why> {
-        let (mut joints, mut depths, mut drawn, mut made) = (Vec::new(), Vec::<usize>::new(), HashSet::new(), 0);
+        let (mut joints, mut depths, mut drawn) = (Vec::new(), Vec::<usize>::new(), HashSet::new());
         let mut todo: Vec<_> = root.map(|r| (r, None, sets)).into_iter().collect();
         while let Some((at, above, sets)) = todo.pop() {
             let flags = f.word(at + 4)?;
-            // what the game makes of it: a list counts each time that something names it
-            made += 1;
-            f.most(joints.len() + 1, MAX_JOINTS)?;
             depths.push(above.map_or(1, |i: usize| depths[i] + 1));
-            f.most(depths[joints.len()], MAX_DEPTH)?;
+            need(joints.len() < MAX_JOINTS && depths[joints.len()] <= MAX_DEPTH, UNKNOWN)?;
+            f.count(Steps, 1 + sets.len())?;
+            f.count(Things, 1)?;
+            f.free(at + 0x3C)?;
             let named = f.arc.class_name(at).map_err(|_| UNKNOWN)?.is_some_and(class_like);
-            need(!named && flags & JOBJ_INSTANCE == 0 && f.ptr(at + 0x3C)?.is_none(), UNKNOWN)?;
-            if flags & (JOBJ_PTCL | JOBJ_SPLINE) == 0 {
+            need(!named && flags & JOBJ_INSTANCE == 0, UNKNOWN)?;
+            if flags & JOBJ_SPLINE != 0 {
+                // {type, how many points}
+                f.count(Things, f.ptr(at + 0x10)?.map_or(Ok(0), |spline| f.word(spline))? as u16 as usize)?;
+            } else if flags & JOBJ_PTCL != 0 {
+                f.count(Things, f.list(f.ptr(at + 0x10)?, 0)?.len())?;
+            } else {
                 Walk::draw_objs(f.arc, f.ptr(at + 0x10)?, &mut drawn).map_err(|_| UNKNOWN)?;
-                // refuses a list that runs in a circle: the game would never finish loading it
-                let meshes = f.list(f.ptr(at + 0x10)?, 4)?;
-                for mesh in meshes {
-                    made += 1 + f.list(f.ptr(mesh + 0xC)?, 4)?.len();
+                for mesh in f.list(f.ptr(at + 0x10)?, 4)? {
+                    f.count(Things, 1)?;
+                    f.list(f.ptr(mesh + 0xC)?, 4)?.into_iter().try_for_each(|polygon| f.polygon(polygon))?;
                     if let Some(material) = f.ptr(mesh + 8)? {
-                        made += f.list(f.ptr(material + 8)?, 4)?.len();
+                        for picture in f.list(f.ptr(material + 8)?, 4)? {
+                            f.count(Things, 1)?;
+                            f.picture(f.ptr(picture + 0x4C)?)?;
+                        }
                     }
                 }
-                f.most(made, MAX_MADE as usize)?;
             }
             let step = |k: u32| -> Result<Vec<[Option<u32>; 3]>, Why> {
                 let mut to = vec![[None; 3]; sets.len()];
@@ -236,17 +326,23 @@ impl<'a> Model<'a> {
             }
             joints.push(Joint { at, above, sets });
         }
-        let model = Model { f, joints, loops, made };
-        // the same for the keys, and for the joints whose spline an animation follows: a tree of their own
+        let model = Model { f, joints, loops };
         for s in 0..model.loops.len() {
-            let mut things = 0;
-            for anim in model.hangs(0..model.joints.len(), s, 7)?.into_values() {
-                things += 1 + f.list(f.ptr(anim + 8)?, 0)?.len();
-                if let Some(joint) = f.ptr(anim + 0xC)? {
-                    things += Model::new(f, Some(joint), Vec::new(), Vec::new())?.made;
+            // the pictures that a material can change to, also of an animation that hangs on nothing
+            for joint in &model.joints {
+                for record in f.list(joint.sets[s][1].map_or(Ok(None), |r| f.ptr(r + 8))?, 0)? {
+                    for change in f.list(f.ptr(record + 8)?, 0)? {
+                        // {next, the picture's number, animation, pictures, palettes, how many of each}
+                        let n = f.word(change + 0x14)? >> 16;
+                        f.count(Things, n as usize)?;
+                        for k in 0..n {
+                            let table = f.ptr(change + 0xC)?.ok_or(UNKNOWN)?;
+                            f.picture(f.ptr(table + 4 * k)?)?;
+                        }
+                    }
                 }
-                f.most(things, MAX_MADE as usize)?;
             }
+            model.hangs(0..model.joints.len(), s, 7)?.into_values().try_for_each(|anim| f.animation(anim))?;
         }
         Ok(model)
     }
@@ -254,11 +350,12 @@ impl<'a> Model<'a> {
     /// The animation sets of a model with three tables of them, `least` or more. The game takes a set by its number and does
     /// not check it against the table, so a shorter table is refused.
     fn sets(f: &File, at: u32, least: usize) -> Result<Vec<[Option<u32>; 3]>, Why> {
+        f.count(Steps, 3 * MAX_SETS)?;
         let mut sets = vec![[None; 3]; MAX_SETS];
         for (t, k) in [4, 8, 0xC].into_iter().enumerate() {
             let Some(table) = f.ptr(at + k)? else { continue };
             // the engine's table ends with its first empty place, wherever the next block starts (`ptr_table_arrays`)
-            let long = (f.len(table) / 4).max(1);
+            let long = (f.len(table) / 4).clamp(1, MAX_SETS as u32 + 1);
             let full = (0..long).take_while(|s| f.arc.relocs.contains(&(table + 4 * s))).count();
             need(least <= (long as usize).min(full + 1), PARTS)?;
             for s in 0..full.min(MAX_SETS) {
@@ -283,7 +380,7 @@ impl<'a> Model<'a> {
     /// model is at 0x10.
     fn item(f: &'a File<'a>, article: u32, states: u32) -> Result<Model<'a>, Why> {
         let (at, model) = f.ptr(article + 0xC)?.zip(f.ptr(article + 0x10)?).ok_or(UNKNOWN)?;
-        let sets = (0..states).map(|k| Ok([f.ptr(at + 0x10 * k)?, f.ptr(at + 0x10 * k + 4)?, None]));
+        let sets = (0..states.min(*STATE_LIST.end() as u32)).map(|k| Ok([f.ptr(at + 0x10 * k)?, f.ptr(at + 0x10 * k + 4)?, None]));
         let sets = sets.collect::<Result<Vec<_>, Why>>()?;
         let loops = vec![0; sets.len()];
         Model::new(f, f.ptr(model)?, sets, loops)
@@ -311,15 +408,18 @@ impl<'a> Model<'a> {
                     for (t, picture) in f.list(f.ptr(material + 8)?, 4)?.into_iter().enumerate() {
                         // the first one for the picture's id (lookupTextureAnim)
                         let id = f.word(picture + 8)?;
+                        f.count(Steps, pictures.len())?;
                         if let Some(p) = pictures.iter().find(|p| f.word(*p + 4) == Ok(id)) {
+                            // the picture gets the palettes for its own
+                            f.count(Things, f.word(p + 0x14)? as u16 as usize)?;
                             on.insert((i, d + 1, t + 1), f.ptr(p + 8)?);
                         }
                     }
                 }
                 if let (Some(record), Some(polygons), 4) = (shapes.get(d), f.ptr(mesh + 0xC)?, kinds & 4) {
-                    if let (Some(first), 0x1000) = (f.ptr(record + 4)?, f.word(polygons + 0xC)? >> 16 & 0x3000) {
-                        // no file has one for the second polygon
-                        need(f.ptr(first)?.is_none(), UNKNOWN)?;
+                    if let Some(first) = f.ptr(record + 4)? {
+                        // no file has one for the second polygon, and the game stops at one for another kind
+                        need(f.ptr(first)?.is_none() && f.word(polygons + 0xC)? >> 16 & 0x3000 == 0x1000, UNKNOWN)?;
                         on.insert((i, d + 1, usize::MAX), f.ptr(first + 4)?);
                     }
                 }
@@ -537,6 +637,7 @@ impl<'a> Pair<'a> {
         for r in 0..a.word(x + 4)? {
             need(Self::set_by(a, x, r)? == Self::set_by(b, y, r)?, POINTS)?;
         }
+        b.ground(y)?;
         // {the lights' switches, how many, the lights' animations, how many}
         let (switches, anims) = (b.ptr(y + 0x18)?, b.ptr(y + 0x20)?);
         need(switches.is_some() || b.word(y + 0x1C)? == 0, UNKNOWN)?;
@@ -671,7 +772,8 @@ impl<'a> Pair<'a> {
 fn lights(f: &File, list: u32, known: &HashSet<Option<u32>>) -> Check {
     let mut all = Vec::new();
     while let Some(entry) = f.ptr(list + 4 * all.len() as u32)? {
-        f.most(all.len() + 1, MAX_LIGHTS)?;
+        need(all.len() < MAX_LIGHTS, UNKNOWN)?;
+        f.count(Things, 1)?;
         all.push((f.ptr(entry)?.ok_or(UNKNOWN)?, f.ptr(entry + 4)?));
     }
     let kind = |light: u32| f.word(light + 8).map(|flags| flags >> 16 & 3);
@@ -680,20 +782,19 @@ fn lights(f: &File, list: u32, known: &HashSet<Option<u32>>) -> Check {
     let animated = all.iter().all(|l| l.1.is_some() == anims.is_some()) || anims.is_none() && kind(first)? == 0;
     need(animated && (all.len() as u32) < f.len(list) / 4, UNKNOWN)?;
     for (light, anims) in all {
-        f.list(Some(light), 4)?; // not in a circle
         // nothing on the disc has a class name (0) or a next light (4) here. Kinds 2 and 3 have their distances at 0x18
         need(f.ptr(light)?.or(f.ptr(light + 4)?).is_none() && (kind(light)? < 2 || f.ptr(light + 0x18)?.is_some()), UNKNOWN)?;
         // where it is and where it shines to, without a class name or constraints
         for place in [f.ptr(light + 0x10)?, f.ptr(light + 0x14)?].into_iter().flatten() {
-            need(f.ptr(place)?.or(f.ptr(place + 0x10)?).is_none(), UNKNOWN)?;
+            need(f.ptr(place)?.is_none(), UNKNOWN)?;
+            f.free(place + 0x10)?;
         }
         let Some(anim) = anims.map_or(Ok(None), |a| f.ptr(a))? else { continue };
         need(known.is_empty() || known.contains(&Some(anim)), UNKNOWN)?;
         // {next, the colour's animation, the two places'}
         let place = |at: u32| f.ptr(at)?.map_or(Ok(None), |p| f.ptr(p));
         for anim in [f.ptr(anim + 4)?, place(anim + 8)?, place(anim + 0xC)?].into_iter().flatten() {
-            f.list(f.ptr(anim + 8)?, 0)?;
-            Model::new(f, f.ptr(anim + 0xC)?, Vec::new(), Vec::new())?;
+            f.animation(anim)?;
         }
     }
     Ok(())
@@ -701,33 +802,48 @@ fn lights(f: &File, list: u32, known: &HashSet<Option<u32>>) -> Check {
 
 /// A stage's file, as the game takes it.
 pub(crate) fn parse(file: &[u8]) -> Option<Archive<'_>> {
+    (file.len() <= MAX_FILE).then_some(())?;
     Some(Archive { lax: true, ..Archive::parse(file).ok()? })
 }
 
-/// Whether the game would not finish loading the stage's models and lights, or stand still over them ([`File::endless`]).
+/// Whether the game would not finish loading the stage's models and lights, or stand still over them, or whether this file
+/// cannot tell: what it cannot read can hide the rest.
 pub(crate) fn endless(arc: &Archive) -> bool {
-    let Ok(f) = File::new(arc) else { return false };
-    let root = |name: &str| f.root(name);
-    // what else is wrong with them is another question
-    let shine = |list: Option<u32>| drop(list.map(|l| lights(&f, l, &HashSet::new())));
-    shine(root("map_plit"));
-    let sets = root("quake_model_set").and_then(|at| Some((at, Model::sets(&f, at, 0).ok()?)));
-    let quake = sets.map(|(at, sets)| (f.ptr(at).ok().flatten(), vec![0; sets.len()], sets));
-    for (root, loops, sets) in quake.into_iter().chain(root(STAR).map(|at| (Some(at), Vec::new(), Vec::new()))) {
-        let _ = Model::new(&f, root, sets, loops);
+    File::new(arc).and_then(|f| ends(&f)).is_err()
+}
+
+fn ends(f: &File) -> Check {
+    f.root("map_plit").map_or(Ok(()), |list| lights(f, list, &HashSet::new()))?;
+    Model::new(f, f.root(STAR), Vec::new(), Vec::new())?;
+    if let Some(quake) = f.root("quake_model_set") {
+        let sets = Model::sets(f, quake, 0)?;
+        let loops = vec![0; sets.len()];
+        Model::new(f, f.ptr(quake)?, sets, loops)?;
     }
-    for item in (0..).map_while(|i| f.ptr(root("itemdata")? + 4 * i).ok()?) {
-        if let Some((article, states)) = f.ptr(item + 4).ok().flatten().and_then(|a| Some((a, f.ptr(a + 0xC).ok()??))) {
-            let _ = Model::item(&f, article, f.len(states) / 0x10);
+    if let Some(items) = f.root("itemdata") {
+        for item in (0..).map_while(|i| f.ptr(items + 4 * i).transpose()) {
+            let article = f.ptr(item? + 4)?.ok_or(UNKNOWN)?;
+            Model::item(f, article, f.ptr(article + 0xC)?.map_or(0, |states| f.len(states) / 0x10))?;
         }
     }
-    if let Some((at, n)) = root("map_head").and_then(|h| Some((arc.ptr(h + 8).ok()??, arc.word(h + 0xC).ok()?))) {
-        for at in (0..n).map(|k| at + 0x34 * k).take_while(|_| !f.endless.get()) {
-            let _ = Model::entry(&f, at, 0);
-            shine(arc.ptr(at + 0x18).ok().flatten());
+    let Some(head) = f.root("map_head") else { return Ok(()) };
+    f.ground(head)?;
+    for k in 0..f.word(head + 0xC)? {
+        let at = f.ptr(head + 8)?.ok_or(UNKNOWN)? + 0x34 * k;
+        Model::entry(f, at, 0)?;
+        // the ground's lines that move with its joints
+        f.count(Steps, f.word(at + 0x24)? as usize)?;
+        f.ptr(at + 0x18)?.map_or(Ok(()), |list| lights(f, list, &HashSet::new()))?;
+        // the joints with a shadow: the engine has the first one only
+        need(f.word(at + 0x30)? <= 1, UNKNOWN)?;
+        // the camera's two places
+        if let Some(camera) = f.ptr(at + 0x10)? {
+            for place in [f.ptr(camera + 0x18)?, f.ptr(camera + 0x1C)?].into_iter().flatten() {
+                f.free(place + 0x10)?;
+            }
         }
     }
-    f.endless.get()
+    Ok(())
 }
 
 /// What tells the stages apart (`map_head`): how many points, models, splines, lights and shadows, and which models have
@@ -1571,8 +1687,26 @@ pub(crate) mod tests {
         assert_eq!(online(None, &Stage::new(), cut), Err(UNKNOWN), "one with more pictures than the file");
     }
 
-    /// Offline and at an install only this is refused: lists that run in a circle, and more than the game could finish in
-    /// time or on its stack.
+    /// What a whole file counts, and whether the game can finish it.
+    fn counts(dat: &[u8]) -> ([usize; 5], bool) {
+        let arc = parse(dat).unwrap();
+        let f = File::new(&arc).unwrap();
+        let fine = ends(&f).is_ok();
+        (f.counts.clone().map(Cell::into_inner), fine)
+    }
+
+    /// The most `edit` can add: each one more counts as much as the second.
+    fn most(what: Count, edit: &dyn Fn(&mut Stage, usize)) -> usize {
+        let of = |n| {
+            let mut s = Stage::new();
+            edit(&mut s, n);
+            counts(&s.dat()).0[what as usize]
+        };
+        1 + (MOST[what as usize] - of(1)) / (of(2) - of(1))
+    }
+
+    /// Offline and at an install only this is refused: lists that run in a circle, more than the game could finish in
+    /// time or on its stack, and what cannot be read.
     #[test]
     fn what_never_ends_is_refused_offline_too() {
         let runs_on = |change: &dyn Fn(&mut Stage)| {
@@ -1583,7 +1717,7 @@ pub(crate) mod tests {
         for (at, next) in [("mesh", 4), ("polygons", 4), ("picture", 4), ("glow", 0), ("m1", 0xC), ("lamp", 4)] {
             assert!(runs_on(&|s| s.lead(at, next, at)), "{at}");
         }
-        assert!(!runs_on(&|_| ()) && !runs_on(&|s| s.lead("m2", 0, "class")));
+        assert!(!runs_on(&|_| ()) && runs_on(&|s| s.lead("m2", 0, "class")));
         // `n` more behind the last one
         let chain = |s: &mut Stage, last: &'static str, size: usize, next: usize, n: usize| -> Vec<&'static str> {
             let names: Vec<&'static str> = (0..n).map(|i| &*Box::leak(format!("{last} {i}").into_boxed_str())).collect();
@@ -1594,10 +1728,13 @@ pub(crate) mod tests {
             names
         };
         // model 1 has three joints, and one mesh with a picture and polygons on the first
-        for (last, size, next, most) in [("m2", 0x40, 0xC, MAX_JOINTS - 3), ("m2", 0x40, 8, MAX_DEPTH - 2), ("mesh", 0x10, 4, MAX_MADE as usize - 6), ("picture", 0x5C, 4, MAX_MADE as usize - 6)] {
+        let things = |last, size| most(Things, &|s, n| drop(chain(s, last, size, 4, n)));
+        for (last, size, next, most) in [("m2", 0x40, 0xC, MAX_JOINTS - 3), ("m2", 0x40, 8, MAX_DEPTH - 2), ("mesh", 0x10, 4, things("mesh", 0x10)), ("picture", 0x5C, 4, things("picture", 0x5C))] {
             assert!(!runs_on(&|s| drop(chain(s, last, size, next, most))) && runs_on(&|s| drop(chain(s, last, size, next, most + 1))), "{last}");
-            assert_eq!(answer(Some(&FREE), &Stage::new(), |s| drop(chain(s, last, size, next, most + 1))), Err(UNKNOWN), "{last}");
+            // not every light is read there, so a few more fit
+            assert_eq!(answer(Some(&FREE), &Stage::new(), |s| drop(chain(s, last, size, next, most + 50))), Err(UNKNOWN), "{last}");
         }
+        assert!(runs_on(&|s| drop(chain(s, "mesh", 0x10, 4, crate::cosmetics::MAX_OBJS + 1))), "more meshes than are looked at");
         // a joint whose spline an animation follows, an item's joint, the earthquake's and a star
         for (own, at, name) in [("move", 0xC, ""), ("lasts", 0xC, ""), ("item model", 0, ""), ("shake", 0, "quake_model_set"), ("shake", 8, STAR)] {
             for circle in [false, true] {
@@ -1616,9 +1753,144 @@ pub(crate) mod tests {
         }
         // a list that many joints name counts for each of them
         assert!(runs_on(&|s| {
-            chain(s, "mesh", 0x10, 4, 400);
+            chain(s, "mesh", 0x10, 4, MOST[Things as usize] / 10);
             chain(s, "m2", 0x40, 8, 10).into_iter().for_each(|joint| s.lead(joint, 0x10, "mesh"));
         }));
+    }
+
+    /// The check itself ends too: what many entries name counts for each of them, and an item has as many states as the
+    /// engine reads.
+    #[test]
+    fn the_check_ends() {
+        let mut s = Stage::new();
+        s.resize("states", 0x10 * 1000);
+        let dat = s.dat();
+        let arc = parse(&dat).unwrap();
+        let f = File::new(&arc).unwrap();
+        let article = f.ptr(f.ptr(f.root("itemdata").unwrap()).unwrap().unwrap() + 4).unwrap().unwrap();
+        assert_eq!(Model::item(&f, article, 1000).unwrap().loops.len(), *STATE_LIST.end());
+        // the same item a thousand times, with 32 states and 61 joints more
+        let item = s.ptrs.iter().find(|p| p.0 == "items" && p.1 == 0).unwrap().2;
+        let mut last = s.ptrs.iter().find(|p| p.0 == "item model" && p.1 == 0).unwrap().2;
+        for i in 0..61 {
+            let next = &*Box::leak(format!("more {i}").into_boxed_str());
+            s.add(next, 0x40);
+            s.lead(last, 0xC, next);
+            last = next;
+        }
+        assert!(counts(&s.dat()).1);
+        s.resize("items", 4 * 1001);
+        (0..1000).for_each(|i| s.lead("items", 4 * i, item));
+        let (counts, fine) = counts(&s.dat());
+        assert!(!fine && counts[Steps as usize] < 2 * MOST[Steps as usize]);
+        // a whole archive, but for its size
+        let mut big = vec![0; MAX_FILE + 1];
+        for (at, n) in [(0, big.len()), (4, 0x20)] {
+            big[at..at + 4].copy_from_slice(&(n as u32).to_be_bytes());
+        }
+        assert!(Archive::parse(&big).is_ok() && parse(&big).is_none());
+    }
+
+    /// Each count and size at its limit and one above it.
+    #[test]
+    fn every_count_has_a_limit() {
+        type Edit<'a> = &'a dyn Fn(&mut Stage, usize);
+        let attrs: Edit = &|s, n| {
+            s.add("attrs", 0x18 * (n + 1));
+            s.put("attrs", 0x18 * n, 0xFF);
+            s.lead("polygons", 8, "attrs");
+        };
+        // one polygon with as much as it can say, one with half of that, and the rest
+        let display: Edit = &|s, n| {
+            for (last, next, len) in [("polygons", "polygons 2", 0x8000), ("polygons 2", "polygons 3", n)] {
+                s.add(next, 0x18);
+                s.lead(last, 4, next);
+                s.put(next, 0xC, len as u32);
+            }
+            s.put("polygons", 0xC, 0xFFFF);
+        };
+        let keys: Edit = &|s, n| {
+            s.resize("glow keys", MOST[Bytes as usize] / 2 + 50);
+            s.add("glow 2", 0x14);
+            s.lead("glow", 0, "glow 2");
+            s.lead("glow 2", 0x10, "glow keys");
+            s.put("glow", 4, (MOST[Bytes as usize] / 2) as u32);
+            s.put("glow 2", 4, n as u32);
+        };
+        let weights: Edit = &|s, n| {
+            // one list with `n` - 1 weights: the list counts too
+            s.add("lists", 8);
+            s.add("weights", 8 * n);
+            s.lead("polygons", 0x14, "lists");
+            s.lead("lists", 0, "weights");
+            s.put("polygons", 0xC, 0x2000_0000);
+            (0..n - 1).for_each(|k| s.ptrs.push(("weights", 8 * k, "m0")));
+        };
+        let shapes = |at: usize| {
+            move |s: &mut Stage, n: usize| {
+                s.add("shapes", 0x1C);
+                s.lead("polygons", 0x14, "shapes");
+                s.put("polygons", 0xC, 0x1000_0000);
+                s.put("shapes", at, n as u32);
+            }
+        };
+        let pixels: Edit = &|s, n| {
+            s.add("image 2", 0x18);
+            s.add("picture 2", 0x5C);
+            s.lead("picture", 4, "picture 2");
+            s.lead("picture 2", 0x4C, "image 2");
+            s.put("image", 4, 0x1FFF_2000);
+            s.put("image 2", 4, 0x2000 << 16 | n as u32);
+        };
+        let changes: Edit = &|s, n| {
+            s.add("table", 4 * n);
+            s.put("picture anim", 0x14, (n as u32) << 16);
+            s.lead("picture anim", 0xC, "table");
+        };
+        let palettes: Edit = &|s, n| s.put("picture anim", 0x14, n as u32);
+        let shadows: Edit = &|s, n| s.put("models", 0x64, n as u32);
+        let sum = |what, edit: Edit| most(what, edit);
+        let cases: [(&str, Edit, usize); 11] = [
+            ("vertex attributes", attrs, MAX_ATTRS), ("points", &shapes(4), MAX_SHAPED), ("normals", &shapes(0x10), MAX_SHAPED / 3), ("shadows", shadows, 0),
+            ("shapes", &shapes(0), sum(Things, &shapes(0))), ("display lists", display, sum(Bytes, display)), ("keys", keys, sum(Bytes, keys)),
+            ("weights", weights, sum(Weights, weights)), ("pixels", pixels, 1), ("pictures to change to", changes, sum(Things, changes)),
+            ("palettes to change to", palettes, sum(Things, palettes)),
+        ];
+        for (what, edit, most) in cases {
+            for (n, over) in [(most, false), (most + 1, true)] {
+                let mut s = Stage::new();
+                edit(&mut s, n);
+                // one shadow is fine, but it has to be there
+                let n = if what == "shadows" && over { edit(&mut s, 2); 2 } else { n };
+                assert_eq!(endless(&parse(&s.dat()).unwrap()), over, "{what}: {n}");
+                if over {
+                    assert_eq!(answer(Some(&FREE), &Stage::new(), |s| edit(s, n + 50)), Err(UNKNOWN), "{what}: {n}, online");
+                }
+            }
+        }
+        // what cannot be read, and what ends the game
+        let runs_on = |change: &dyn Fn(&mut Stage)| {
+            let mut s = Stage::new();
+            change(&mut s);
+            endless(&parse(&s.dat()).unwrap())
+        };
+        assert!(runs_on(&|s| s.put("glow", 4, 1 << 20)), "keys past the end");
+        assert!(runs_on(&|s| s.lead("m1", 0x3C, "keys")), "a joint with a constraint");
+        for (block, at) in [("head", 0x1C), ("head", 0x24), ("head", 0x2C), ("points", 8), ("models", 0x58)] {
+            assert!(runs_on(&|s| s.put(block, at, MOST[Steps as usize] as u32)), "{block} {at:#x}");
+            assert!(block != "head" || online(Some(&FREE), &Stage::new(), |s| s.put(block, at, MOST[Steps as usize] as u32)) == Err(UNKNOWN), "{at:#x}, joined");
+        }
+        assert!(runs_on(&|s| {
+            s.put("m1", 4, JOBJ_PTCL);
+            s.lead("m1", 0x10, "links");
+            s.lead("links", 0, "links");
+        }), "a joint's particles in a circle");
+        assert!(runs_on(&|s| s.put("polygons", 0xC, 0x3000_0000)), "a polygon of no kind");
+        assert!(runs_on(&|s| {
+            s.add("long", 0x200);
+            (0..0x1F8).step_by(4).for_each(|k| s.put("long", k, 0x6161_6161));
+            s.lead("m2", 0, "long");
+        }), "a class name that is too long");
     }
 
     #[test]
@@ -1696,7 +1968,9 @@ pub(crate) mod tests {
         let mut refused = Vec::new();
         for name in &names {
             let data = disc.read(name).unwrap();
-            assert!(!parse(&data).is_some_and(|a| endless(&a)), "{name}");
+            let (counts, fine) = counts(&data);
+            println!("{name} counts {counts:?}");
+            assert!(fine, "{name}");
             if let Err(why) = join(name, &data, &data) {
                 refused.push(format!("{name}: {why}"));
             }
@@ -1707,8 +1981,8 @@ pub(crate) mod tests {
         for skin in std::fs::read_dir(std::env::var("MELEE_SKIN_CORPUS").unwrap()).unwrap().flatten().map(|e| e.path()) {
             let name = skin.file_name().unwrap().to_string_lossy();
             let v = verdict(&mods.0, &format!("{}.dat", name.split('_').next().unwrap()), &skin, &mut |n| disc.read(n).ok());
-            let endless = parse(&std::fs::read(&skin).unwrap()).is_some_and(|a| endless(&a));
-            println!("{name} {}{}", v.why.unwrap_or("ok"), if endless { ", refused offline" } else { "" });
+            let (counts, fine) = counts(&std::fs::read(&skin).unwrap());
+            println!("{name} {}{}\n{name} counts {counts:?}", v.why.unwrap_or("ok"), if fine { "" } else { ", refused offline" });
             // "GrPs_12953_7417.bin": the stage, the post and its file on Nucleus
             skins.push((name.split_once('_').unwrap().1.trim_end_matches(".bin").to_string(), v.why.is_none()));
         }

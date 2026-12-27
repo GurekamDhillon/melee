@@ -109,6 +109,8 @@ const IKHINT_SIZE: u32 = 8;
 const JOINT_SIZE: u32 = 0x40;
 /// The most joints / constraints / draw objects one archive may hold (a cycle or a runaway chain stops here).
 pub(crate) const MAX_OBJS: usize = 1 << 16;
+/// The longest class name. The game's own have up to 24 letters.
+const MAX_NAME: usize = 256;
 
 /// A parsed HSD archive, its tables checked: the header sizes add up to the file, every relocation site is an aligned
 /// word inside the data whose pointer lands inside the data, and every root / extern entry and name is in bounds.
@@ -195,7 +197,8 @@ impl<'a> Archive<'a> {
     pub fn class_name(&self, at: u32) -> Result<Option<&'a [u8]>, String> {
         let Some(p) = self.ptr(at)? else { return Ok(None) };
         let s = &self.data[p as usize..];
-        let n = s.iter().position(|&c| c == 0).ok_or("an unterminated class name")?;
+        // each name is read again for every object that has it
+        let n = s.iter().take(MAX_NAME).position(|&c| c == 0).ok_or("an unterminated class name")?;
         Ok(Some(&s[..n]))
     }
 

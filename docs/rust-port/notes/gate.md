@@ -5,7 +5,8 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
 
 - It builds the game and its tests once, then runs all checks side by side (`gate.py`; the table at its top is the list,
   one reason per check).
-- How many run at a time follows the free memory. Every check has its own directory and UDP ports.
+- How many run at a time follows the free memory; two compiles run together only when both fit. Every check has its own
+  directory and UDP ports.
 - `--only 'np-*,slippi-*'`, `--skip build`, `--list`. A failed check's log and outputs stay in `build/gate/<step>/`.
 
 ## What makes it fast
@@ -17,8 +18,9 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
 | arithmetic lint | its own toolchain, clippy, then eight MIR dumps (about 7 minutes) | the MIR one `cargo check` of the shipped feature set writes |
 | game checks | one at a time | all at once |
 
-`fast` and release give byte-identical output (notes/buildspeed.md). A release is checked itself: `release.py ship` runs the
-game checks and the rollback speed guard (`gate.sh --exe FILE`) on the exe players download.
+`fast` and release give byte-identical output (notes/buildspeed.md). A release is checked itself: `release.py ship` unpacks the
+package and runs the game checks and the rollback speed guard on it (`gate.sh --exe FILE`). An exe beside its PDB is not
+what players have: every package up to 0.1.8 lacked `melee.snapmask`, and only this run showed it.
 
 ## Rules for a new check
 

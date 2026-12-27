@@ -747,7 +747,7 @@ impl Joined {
                 }
             }
             if at != Some(x) {
-                j.starts.push(x);
+                j.names.push((j.names.len().to_string(), x));
             }
             j.names.extend(at.map(|at| (name.to_string(), at)));
         }
@@ -808,12 +808,14 @@ impl Joined {
         let mut dat = DatBuilder::new();
         dat.data = self.data;
         self.ptrs.into_iter().for_each(|(at, to)| dat.put_ptr(at, to));
+        self.names.iter().for_each(|(name, at)| dat.public(name, *at));
+        // the look's last block, and an array in it, ends here too
         let end = dat.alloc(0, 4);
+        dat.public("end", end);
         for to in self.starts.into_iter().chain([end]) {
             let at = dat.alloc(4, 4);
             dat.put_ptr(at, to);
         }
-        self.names.iter().for_each(|(name, at)| dat.public(name, *at));
         dat.finish()
     }
 }
@@ -1051,7 +1053,7 @@ pub(crate) mod tests {
     fn differ(a: &[u8], b: &[u8]) -> Vec<String> {
         let (a, b) = (Archive::parse(a).unwrap(), Archive::parse(b).unwrap());
         let same = |r: &&(String, u32)| b.roots.iter().find(|q| q.0 == r.0).is_some_and(|q| same_graph(&a, r.1, &b, q.1));
-        a.roots.iter().filter(|r| r.0.parse::<u32>().is_err() && !same(r)).map(|r| r.0.clone()).collect()
+        a.roots.iter().filter(|r| r.0.parse::<u32>().is_err() && r.0 != "end" && !same(r)).map(|r| r.0.clone()).collect()
     }
 
     #[test]
@@ -1159,6 +1161,19 @@ pub(crate) mod tests {
             s.lead("item model", 0, "m2");
         };
         assert_eq!(answer(None, &disc, shared), Err(PARTS));
+    }
+
+    /// The engine reads a set's records up to the next name.
+    #[test]
+    fn no_array_runs_on_into_the_other_file_or_past_the_look() {
+        let (disc, look) = (Stage::new().dat(), Stage::new().dat());
+        let joined = online(None, &Stage::new(), |_| ()).unwrap();
+        let (disc, look, joined) = (Archive::parse(&disc).unwrap(), Archive::parse(&look).unwrap(), Archive::parse(&joined).unwrap());
+        let base = (disc.data.len() as u32).next_multiple_of(0x20);
+        let end = base + look.data.len() as u32;
+        let named = |at: u32| joined.roots.iter().any(|r| r.1 == at);
+        assert!(named(base) && named(end) && look.roots.iter().all(|r| named(base + r.1)));
+        assert!((end..joined.data.len() as u32).step_by(4).all(|at| joined.relocs.contains(&at)));
     }
 
     #[test]

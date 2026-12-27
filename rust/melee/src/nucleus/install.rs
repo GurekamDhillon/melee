@@ -367,15 +367,6 @@ pub(crate) fn name_stem(filename: &str) -> String {
     b.trim_matches(|c: char| c == ' ' || c == '_' || c == '-' || c == '.').to_string()
 }
 
-/// Popo -> Nana, Zelda -> Sheik (FIGHTERS order).
-fn costume_partner(f: usize) -> Option<usize> {
-    match f {
-        10 => Some(11),
-        19 => Some(7),
-        _ => None,
-    }
-}
-
 /// A post's costume files -> additive skins_host skins (skins everywhere, plan Task 5): each one
 /// `<mods>/skins-nucleus-<sha16>/` through skin_store::write_mod, its `source` the post id, the file id and the SHA-256
 /// of its bytes, enabled, and queued for the registry (it joins at the next between-matches point on the game thread).
@@ -421,7 +412,7 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, gate: G
             fail(&mut first_err, &f, format!("{} costumes come with another fighter (not yet).", FIGHTERS[fighter].label), log);
             continue;
         }
-        let partner = match costume_partner(fighter) {
+        let partner = match catalog::costume_partner(fighter) {
             None => None,
             Some(pf) => {
                 // no guessing: with one main and one partner file for this colour slot they pair; with more of either,
@@ -465,7 +456,7 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, gate: G
         };
         if let Some(why) = crate::skin_exchange::blocked(&src) {
             log(format!("install {}: file {}: blocked: {why}", post.id, f.file_id));
-            first_err = "This skin crashes the game.".into();
+            first_err = "This skin is blocked.".into();
             continue;
         }
         let prov = crate::skin_store::Provenance { title: costume_name(post.title, &f.color, several), author: post.author.to_string(), page_url: post.page.to_string() };
@@ -808,10 +799,10 @@ pub fn clean_staging(mods: &Path) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::path::PathBuf;
-    fn dat(syms: &[&str]) -> Vec<u8> {
+    pub fn dat(syms: &[&str]) -> Vec<u8> {
         // header, no data, no relocs, n public roots, string table
         let mut strings = Vec::new();
         let mut roots = Vec::new();
@@ -952,6 +943,14 @@ mod tests {
         t.put("mods", "");
         let r = install_costumes(&t.0.join("mods"), &post(1), vec![cin(1, &["PlyFox5K_Share_joint"])], &|_| Ok(()), &mut |_| {});
         assert_eq!(r.unwrap_err(), NO_WRITE);
+    }
+    #[test]
+    fn a_blocked_skin_is_not_installed() {
+        let t = super::super::installed::tests::Tmp::new("blocked");
+        let bad = cin(1, &["PlyFox5K_Share_joint", "blocked"]);
+        assert_eq!(melee_engine::skins_host::hex32(&melee_data::sysfiles::sha256(&bad.data)), crate::skin_exchange::BLOCKED.last().unwrap().0);
+        assert_eq!(install_costumes(&t.0, &post(1), vec![bad], &|_| Ok(()), &mut |_| {}).unwrap_err(), "This skin is blocked.");
+        assert!(subdirs(&t.0).is_empty());
     }
     #[test]
     fn paths_are_checked() {

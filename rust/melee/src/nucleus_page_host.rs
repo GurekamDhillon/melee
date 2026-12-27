@@ -76,15 +76,15 @@ struct Mailbox {
     /// Ticks since the question, until its first real answer is taken; then that number, for the perf log.
     waited: Option<u32>,
     took: Option<u32>,
-    /// The picture to fetch; 0 = none, or it arrived.
-    want: u32,
-    pic: Option<(u32, Arc<Vec<u8>>)>,
+    /// The pictures still to come, and those that did.
+    want: Vec<u32>,
+    pics: Vec<(u32, Arc<Vec<u8>>)>,
 }
 
 impl Mailbox {
     fn open(&mut self, q: &PageQuery) {
         (self.is_open, self.used, self.opening) = (true, true, true);
-        self.want(0);
+        self.want(&[]);
         self.ask(q);
     }
 
@@ -107,13 +107,14 @@ impl Mailbox {
         Some(f)
     }
 
-    /// A new picture under the cursor; 0 when the row has none.
-    fn want(&mut self, key: u32) {
-        (self.want, self.pic) = (key, None);
+    /// All the pictures the page still lacks; 0 is none.
+    fn want(&mut self, keys: &[u32]) {
+        self.pics.retain(|p| keys.contains(&p.0));
+        self.want = keys.iter().copied().filter(|k| *k != 0 && !self.pics.iter().any(|p| p.0 == *k)).collect();
     }
 
     fn pic(&mut self) -> Option<(u32, Arc<Vec<u8>>)> {
-        self.pic.take()
+        self.pics.pop()
     }
 
     fn pass_acts(&mut self, e: &mut Engine) {
@@ -131,16 +132,14 @@ impl Mailbox {
             self.asking = false;
             e.resend();
         }
-        if self.want != 0 {
-            e.want_pics(&[self.want]);
-        }
+        e.want_pics(&self.want);
     }
 
     /// Say so once per question, which stays to be asked.
     fn no_engine(&mut self) {
         self.acts.clear();
         if self.is_open && self.given.is_none() {
-            let f = Feed { query: Some(self.query.clone()), net: Net::Unreachable, ..Feed::default() };
+            let f = Feed { query: Some(self.query.clone()), net: Net::Online, ..Feed::default() };
             self.given = Some(f.clone());
             self.feed = Some(f);
         }
@@ -160,9 +159,9 @@ impl Mailbox {
     }
 
     fn offer_pic(&mut self, key: u32, px: &Arc<Vec<u8>>) {
-        if key != 0 && key == self.want {
-            self.want = 0;
-            self.pic = Some((key, px.clone()));
+        if let Some(at) = self.want.iter().position(|k| *k == key) {
+            self.want.swap_remove(at);
+            self.pics.push((key, px.clone()));
         }
     }
 }
@@ -353,7 +352,7 @@ mod tests {
         b.open(&PageQuery::default());
         b.no_engine();
         let f = b.feed().unwrap();
-        assert!(f.net == Net::Unreachable && f.query == Some(PageQuery::default()));
+        assert!(f.net == Net::Online && f.query == Some(PageQuery::default()));
         b.no_engine();
         assert!(b.feed().is_none(), "told once");
         turn(&mut e, &mut b, &mut s, false);
@@ -408,7 +407,7 @@ mod tests {
         b.open(&PageQuery::default());
         turn(&mut e, &mut b, &mut s, false);
         let key = b.feed().unwrap().rows[0].pic;
-        b.want(key);
+        b.want(&[key]);
         turn(&mut e, &mut b, &mut s, false);
         assert!(b.pic().is_none());
         e.has_pic(key);
@@ -417,12 +416,33 @@ mod tests {
         turn(&mut e, &mut b, &mut s, false);
         assert!(b.pic().is_none() && e.ready_pics(2).is_empty());
         // the page threw its copy away and asks again; another picture is not for it
-        b.want(key);
+        b.want(&[key]);
         b.offer_pic(key ^ 1, &Default::default());
         turn(&mut e, &mut b, &mut s, false);
         assert_eq!(b.pic().unwrap().0, key);
-        b.want(0);
+        b.want(&[0]);
         b.offer_pic(key, &Default::default());
         assert!(b.pic().is_none());
+    }
+
+    /// Four lists, a picture each: all of them come, except one nobody wants any more.
+    #[test]
+    fn four_pictures_at_once() {
+        let (mut e, mut b, mut s) = (engine(), Mailbox::default(), Turns::default());
+        e.add_mods(&(4..=8).map(|i| test_mod(i, "costume", "Fox", FOX)).collect::<Vec<_>>());
+        b.open(&PageQuery::default());
+        turn(&mut e, &mut b, &mut s, false);
+        let keys: Vec<u32> = b.feed().unwrap().rows.iter().map(|r| r.pic).collect();
+        b.want(&keys[..4]);
+        turn(&mut e, &mut b, &mut s, false);
+        keys[..4].iter().for_each(|k| e.has_pic(*k));
+        turn(&mut e, &mut b, &mut s, false);
+        b.want(&keys[1..5]); // the first list moved on
+        turn(&mut e, &mut b, &mut s, false);
+        let mut got: Vec<u32> = std::iter::from_fn(|| b.pic()).map(|p| p.0).collect();
+        got.sort();
+        let mut want = keys[1..4].to_vec();
+        want.sort();
+        assert_eq!(got, want);
     }
 }

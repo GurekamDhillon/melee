@@ -46,6 +46,8 @@ pub const BLOCKED: &[(&str, &str)] = &[
     // game at about tick 3038 of an items replay, a render assertion at pobj.rs:315 (`envelopemtx` null); found by
     // the skins-judge-v4 lane, Dec 13, a crash lane is on it. Remove this row once that fix lands.
     ("37f5d409832a55785ce2d46259a02f9fbc0272707bc832f25aa9b69d7029088d", "aborts the game in a match (pobj envelopemtx null)"),
+    #[cfg(test)]
+    ("a1848119fa6e49df55351f51779b5e784dce4c13805a8bb11d740c2b0749edc6", "nucleus/install.rs, a_blocked_skin_is_not_installed"),
 ];
 
 /// The mod folders (skin_store::mod_id) the blocked skins install as: main.rs leaves them out of the skin registry, so
@@ -341,7 +343,7 @@ mod tests {
         // the table is data: any hash in it, either case
         let up: &'static str = Box::leak(src(3, false).hex().to_uppercase().into_boxed_str());
         assert_eq!(blocked_in(&[(up, "why")], &src(3, false)), Some("why"));
-        assert_eq!(blocked_mod_ids(), ["skins-nucleus-37f5d409832a5578", "skins-local-37f5d409832a5578"]);
+        assert_eq!(blocked_mod_ids()[..2], ["skins-nucleus-37f5d409832a5578", "skins-local-37f5d409832a5578"]);
         // every row is a full SHA-256
         for b in BLOCKED {
             assert!(SkinSource::parse_hex(b.0).is_some(), "{}", b.0);

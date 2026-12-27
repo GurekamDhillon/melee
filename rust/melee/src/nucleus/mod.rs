@@ -173,12 +173,12 @@ impl Shared {
     fn stopped(&self) -> bool {
         self.quit.load(Relaxed) || self.online.load(Relaxed)
     }
-    /// The menu page's A and X, see [`Engine::act`].
+    /// The menu page's A and X, and the looks list's A, see [`Engine::act`].
     fn act(&self, a: Act) -> bool {
         let Ok(mut g) = self.st.try_lock() else { return false };
         let g = &mut *g;
         let _s = melee_engine::arena::SysScope::enter();
-        let (Act::Press(id) | Act::Remove(id)) = a;
+        let id = a.id();
         g.note = None;
         g.mods_ver += 1;
         let queued = g.dq.find(id).map(|at| g.dq.it[at].state);
@@ -190,10 +190,10 @@ impl Shared {
                 g.dq.remove(id);
                 self.cancel.fetch_or(queued == Some(St::Running), Relaxed);
             }
-        } else if g.mods.iter().any(|m| m.post == id) {
+        } else if !matches!(a, Act::Get(_)) && g.mods.iter().any(|m| m.post == id) {
             g.dq.remove(id);
             g.acts.push(a);
-        } else if let (Act::Press(_), Some(at)) = (a, g.cat.find(id)) {
+        } else if let (Act::Press(_) | Act::Get(_), Some(at)) = (a, g.cat.find(id)) {
             let m = &g.cat.m[at];
             if catalog::why_not(m).is_empty() {
                 g.dq.toggle(id, &m.title, &m.author, catalog::now());
@@ -733,13 +733,13 @@ fn run_acts(sh: &Shared) {
         return rescan(sh);
     }
     for a in acts {
-        let (Act::Press(id) | Act::Remove(id)) = a;
+        let id = a.id();
         let Some(m) = sh.lock().mods.iter().find(|m| m.post == id).cloned() else { continue };
         let r = match a {
             _ if sh.online.load(Relaxed) => Err(ONLINE.into()),
             Act::Remove(_) => installed::mark_removed(&sh.mods, &m.ids).map(|_| String::new()),
-            Act::Press(_) if m.removing => installed::take_back(&sh.mods, &m.ids),
-            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.on),
+            _ if m.removing => installed::take_back(&sh.mods, &m.ids),
+            _ => installed::set_on(&sh.mods, &m.ids, !m.on),
         };
         rescan(sh);
         let (Ok(note) | Err(note)) = r;
@@ -825,7 +825,11 @@ fn row_of(m: &NcMod) -> (Row, String) {
     let url = pic_url(m);
     let pic = if url.is_empty() { 0 } else { fnv32(&url) };
     let what = if m.typ == catalog::T_COSTUME { m.files.iter().find_map(|f| f.fighter.filter(|_| f.costume)).map_or("Costume", |f| catalog::FIGHTERS[f].label) } else { catalog::TYPE_LABEL[m.typ] };
-    (Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic, why: catalog::why_not(m) }, url)
+    // a bundle's zip is a mod of its own, not costumes
+    let costumes = if m.typ == catalog::T_COSTUME && m.bundle.is_empty() { catalog::costume_files(m) } else { Vec::new() };
+    let fighters = costumes.iter().filter_map(|f| f.fighter).fold(0, |mask, f| mask | 1 << f);
+    let files = costumes.iter().map(|f| f.id).collect();
+    (Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic, why: catalog::why_not(m), fighters, files }, url)
 }
 
 /// The installed mods by title, as the site describes them where it does. Only the search narrows them.
@@ -1212,13 +1216,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log).map(|d| (d.msg, d.note));
     }
     // the files: per-file download, else (a zip-only post, or the per-file address failed) an entry of the post's zip
-    let usable: Vec<&catalog::NcFile> = m
-        .files
-        .iter()
-        .enumerate()
-        .filter(|(i, f)| if m.typ == catalog::T_COSTUME { f.costume && f.fighter.is_some_and(|g| catalog::FIGHTERS[g].installable) && !catalog::variant_skip(&m.files, *i) } else { f.supported && f.cat != catalog::FC_COSTUME })
-        .map(|(_, f)| f)
-        .collect();
+    let usable = if m.typ == catalog::T_COSTUME { catalog::costume_files(m) } else { m.files.iter().filter(|f| f.supported && f.cat != catalog::FC_COSTUME).collect() };
     let total = usable.len() as u32;
     let mut got: Vec<(&catalog::NcFile, Vec<u8>)> = Vec::new();
     let mut first_err = String::new();
@@ -1405,6 +1403,24 @@ mod tests {
         assert_eq!((r.id, r.title.as_str(), r.author.as_str(), r.kind.as_str(), r.downloads), (5, "Red Fox", "Ann", "Fox", 7));
         assert!(r.pic != 0);
         assert_eq!(r.pic.to_string(), fields(&v.results[0])[6]);
+    }
+
+    #[test]
+    fn rows_name_their_costume_files() {
+        let file = |id, name: &str, who: &str| format!(r#"{{"id":{id},"filename":"{name}","file_type":"character_dat","character":"{who}"}}"#);
+        let (popo, nana, sheik) = (file(1, "PlPpOr.dat", "Ice Climbers"), file(2, "PlNnAq.dat", "Nana"), file(4, "PlSkRe.dat", "Sheik"));
+        let (zelda, marth, animelee) = (file(3, "PlZdRe.dat", "Zelda"), file(5, "PlMsNr.dat", "Marth"), file(6, "PlMsNr Animelee.dat", "Marth"));
+        let bundle = format!(r#"{{"id":9,"type":"costume","title":"Pack","bundle":"pack","files":[{FOX}]}}"#);
+        for (post, fighters, files) in [
+            (test_mod(1, "costume", "Climbers", &format!("{popo},{nana}")), 1 << 10 | 1 << 11, &[1, 2][..]),
+            (test_mod(1, "costume", "Zelda", &format!("{zelda},{sheik}")), 1 << 19 | 1 << 7, &[3, 4]),
+            (test_mod(1, "costume", "Two", &format!("{marth},{animelee},{sheik}")), 1 << 18, &[5]),
+            (test_mod(1, "effects", "Lasers", r#"{"id":1,"filename":"EfFxData.dat","file_type":"effect_dat"}"#), 0, &[]),
+            (bundle, 0, &[]),
+        ] {
+            let v = Engine::for_test(&[post]).view().unwrap();
+            assert_eq!((v.all[0].fighters, &*v.all[0].files), (fighters, files), "{}", v.all[0].title);
+        }
     }
 
     #[test]
@@ -1671,6 +1687,11 @@ mod tests {
             assert_eq!(state(&mut e, 1).unwrap().0, want);
         }
         assert!(t.0.join("mods/pack1/files/x.dat").is_file());
+        // the looks list: installed again, and once however often it is asked, from the kept download
+        (e.act(Act::Get(1)), e.act(Act::Get(1)));
+        assert_eq!(state(&mut e, 1).unwrap().0, State::Waiting);
+        assert!(queue_step(&e.sh, &mut None));
+        assert_eq!(state(&mut e, 1).unwrap().0, State::On);
         assert!(!queue_step(&e.sh, &mut None) && seen.lock().unwrap().len() == n);
     }
 
@@ -1708,6 +1729,28 @@ mod tests {
         }
     }
 
+    /// Ice Climbers and Zelda with their other half: one slot each.
+    #[test]
+    fn a_pair_from_the_list_is_one_slot() {
+        for (main, partner) in [(("PlPpNr.dat", "Popo"), ("PlNnNr.dat", "Nana")), (("PlZdNr.dat", "Zelda"), ("PlSkNr.dat", "Seak"))] {
+            let t = Tmp::new(main.1);
+            let mut e = Engine::for_test(&[]);
+            let sh = Arc::get_mut(&mut e.sh).unwrap();
+            (sh.mods, sh.dir) = (t.0.join("mods"), t.0.join("nuc"));
+            std::fs::create_dir_all(sh.dir.join("dl")).unwrap();
+            sh.get = Box::new(move |_, url, _, _| {
+                let who = if url.ends_with("file=1") { main.1 } else { partner.1 };
+                http::Resp { status: 200, body: install::tests::dat(&[&format!("Ply{who}5K_Share_joint")]), retry_after: 0, err: String::new() }
+            });
+            let files = [main, partner].iter().zip(1..).map(|(f, id)| format!(r#"{{"id":{id},"filename":"{}","file_type":"character_dat"}}"#, f.0)).collect::<Vec<_>>().join(",");
+            e.add_mods(&[test_mod(1, "costume", "Pair", &files)]);
+            e.act(Act::Press(1));
+            assert!(queue_step(&e.sh, &mut None));
+            assert_eq!(install::subdirs(&e.sh.mods).len(), 1);
+            assert_eq!(state(&mut e, 1).unwrap().1, "", "both files went in");
+        }
+    }
+
     #[test]
     fn nothing_happens_online() {
         let t = Tmp::new("online");
@@ -1719,7 +1762,7 @@ mod tests {
         e.set_online(true);
         assert!(!queue_step(&e.sh, &mut None));
         for a in [Act::Press(2), Act::Press(hand), Act::Remove(hand)] {
-            let (Act::Press(id) | Act::Remove(id)) = a;
+            let id = a.id();
             e.act(a);
             assert_eq!(state(&mut e, id).unwrap().1, ONLINE);
         }

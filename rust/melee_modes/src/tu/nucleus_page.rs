@@ -114,6 +114,9 @@ pub struct Row {
     pub pic: u32,
     /// Why it can't be installed; "" when it can.
     pub why: &'static str,
+    /// The fighters whose costumes it installs: bit n is [`FIGHTERS`]`[n]`; and those files.
+    pub fighters: u32,
+    pub files: Box<[i64]>,
 }
 
 /// Where a mod stands between the site and the running game.
@@ -160,7 +163,7 @@ impl Status {
     }
 
     /// What it means and what A and X do.
-    fn sentence(&self) -> String {
+    pub fn sentence(&self) -> String {
         let (is, keys) = match self.state {
             State::Waiting => ("Waiting to install.", "A: cancel."),
             State::Running(p) => return format!("Installing, {p} percent. A: stop."),
@@ -183,11 +186,19 @@ impl Status {
     }
 }
 
-/// What the player asks for, by the row's id: A, and X pressed twice.
+/// What the player asks for, by the row's id: A, and X pressed twice; `Get` installs whatever is there already.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
     Press(i64),
     Remove(i64),
+    Get(i64),
+}
+
+impl Act {
+    pub fn id(self) -> i64 {
+        let (Act::Press(id) | Act::Remove(id) | Act::Get(id)) = self;
+        id
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -196,6 +207,8 @@ pub enum Net {
     Loading,
     Ready,
     Unreachable,
+    /// The site is not asked while the player is online.
+    Online,
 }
 
 /// The host's answer to a query.
@@ -216,9 +229,9 @@ pub struct Host {
     pub ask: fn(&PageQuery),
     /// Some only when something changed.
     pub feed: fn() -> Option<Feed>,
-    /// The picture under the cursor.
-    pub want: fn(u32),
-    /// Its key and RGBA pixels, PIC_W x PIC_H.
+    /// The pictures still missing under the cursors.
+    pub want: fn(&[u32]),
+    /// One that arrived: its key and RGBA pixels, PIC_W x PIC_H.
     pub pic: fn() -> Option<(u32, Arc<Vec<u8>>)>,
     pub act: fn(Act),
 }
@@ -298,9 +311,11 @@ impl Page {
         }
         let kept = self.selected().and_then(|s| f.rows.iter().position(|r| r.id == s.id));
         (self.rows, self.states) = (f.rows, f.states);
+        // online there is no site either
+        let net = if f.net == Net::Online { Net::Unreachable } else { f.net };
         // news only when the site did answer before
-        self.notice = f.net == Net::Unreachable && (self.notice || self.net != Net::Unreachable);
-        self.net = f.net;
+        self.notice = net == Net::Unreachable && (self.notice || self.net != Net::Unreachable);
+        self.net = net;
         self.waiting = false;
         self.at.go(kept.unwrap_or(self.at.cur), self.rows.len(), LINES);
         self.asked = self.asked.filter(|id| self.selected().is_some_and(|r| r.id == *id));
@@ -484,7 +499,7 @@ pub fn rgba_to_gx(px: &[u8], w: usize, h: usize) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32, why: "" } }
+    fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32, ..Row::default() } }
     fn feed(p: &Page, ids: std::ops::RangeInclusive<i64>) -> Feed { Feed { query: Some(p.query.clone()), rows: ids.map(row).collect::<Vec<_>>().into(), net: Net::Ready, states: Arc::default() } }
     fn page() -> Page { Page::new(PageQuery::default()) }
     fn line1(p: &Page) -> String { p.status().lines().next().unwrap_or_default().into() }
@@ -665,8 +680,10 @@ mod tests {
         assert_eq!(line1(&p), "Fox, by Someone. 1234 downloads.");
         p.take(Feed { net: Net::Unreachable, ..feed(&p, 1..=1) });
         assert_eq!(p.status(), "SSBM Nucleus can't be reached. Showing saved mods.");
-        p.take(none(&p, Net::Unreachable));
-        assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
+        for net in [Net::Unreachable, Net::Online] {
+            p.take(none(&p, net));
+            assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
+        }
         p.take(none(&p, Net::Ready));
         assert_eq!(p.status(), "Nothing here yet.");
         p.set_query(PageQuery { text: "zzz".into(), ..PageQuery::default() });

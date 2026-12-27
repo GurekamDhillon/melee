@@ -705,6 +705,22 @@ pub fn variant_skip(files: &[NcFile], i: usize) -> bool {
     files[i].costume && is_animelee(&files[i]) && files.iter().enumerate().any(|(k, f)| k != i && f.costume && f.fighter == files[i].fighter && !is_animelee(f))
 }
 
+/// Popo -> Nana, Zelda -> Sheik (FIGHTERS order).
+pub fn costume_partner(f: usize) -> Option<usize> {
+    match f {
+        10 => Some(11),
+        19 => Some(7),
+        _ => None,
+    }
+}
+
+/// The costume files installing a post puts here: a Nana or Sheik file only beside its Popo or Zelda.
+pub fn costume_files(m: &NcMod) -> Vec<&NcFile> {
+    let main = |f: &NcFile| f.costume && f.fighter.is_some_and(|g| FIGHTERS[g].installable);
+    let partner = |f: &NcFile| f.costume && f.fighter.is_some() && m.files.iter().any(|x| main(x) && x.fighter.and_then(costume_partner) == f.fighter);
+    m.files.iter().enumerate().filter(|(i, f)| (main(f) || partner(f)) && !variant_skip(&m.files, *i)).map(|(_, f)| f).collect()
+}
+
 pub fn http_reason(status: u32) -> &'static str {
     match status {
         404 | 410 => "The author may have removed this file.",

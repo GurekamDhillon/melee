@@ -85,7 +85,7 @@ fn be32(b: &[u8], o: usize) -> Option<u32> {
 /// shapes the bone matrices and must match, and so must the rest pose, bit for bit (unlike Melee Unlocked, no
 /// tolerance: a peer without the skin computes the hurtboxes from the vanilla floats).
 pub(crate) const RENDER_FLAGS: u32 = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 7 | 1 << 8 | 1 << 16 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 28 | 1 << 29 | 1 << 30;
-const JOBJ_CLASSICAL_SCALE: u32 = 1 << 3;
+pub(crate) const JOBJ_CLASSICAL_SCALE: u32 = 1 << 3;
 pub(crate) const JOBJ_PTCL: u32 = 1 << 5;
 pub(crate) const JOBJ_SPLINE: u32 = 1 << 14;
 
@@ -99,7 +99,7 @@ pub(crate) const JOBJ_SPLINE: u32 = 1 << 14;
 /// run time. The skins-judge-v4 proof: the root bit cleared on Mario and DK diverged at frame 92 of a Mushroom
 /// replay (a vanilla-bytes control did not); the bit cleared on every unit-scale non-root joint (as HSDraw exports
 /// do) did not, through Super and Poison Mushrooms.
-fn classical_scale_free(root: bool, scale: &[u32]) -> bool {
+pub(crate) fn classical_scale_free(root: bool, scale: &[u32]) -> bool {
     !root && scale.iter().all(|&w| w == 1f32.to_bits())
 }
 

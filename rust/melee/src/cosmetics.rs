@@ -84,10 +84,10 @@ fn be32(b: &[u8], o: usize) -> Option<u32> {
 /// Everything else (billboard modes, quaternion, user / independent matrices, spline, instance, IK joint kinds...)
 /// shapes the bone matrices and must match, and so must the rest pose, bit for bit (unlike Melee Unlocked, no
 /// tolerance: a peer without the skin computes the hurtboxes from the vanilla floats).
-const RENDER_FLAGS: u32 = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 7 | 1 << 8 | 1 << 16 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 28 | 1 << 29 | 1 << 30;
+pub(crate) const RENDER_FLAGS: u32 = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 7 | 1 << 8 | 1 << 16 | 1 << 18 | 1 << 19 | 1 << 20 | 1 << 28 | 1 << 29 | 1 << 30;
 const JOBJ_CLASSICAL_SCALE: u32 = 1 << 3;
-const JOBJ_PTCL: u32 = 1 << 5;
-const JOBJ_SPLINE: u32 = 1 << 14;
+pub(crate) const JOBJ_PTCL: u32 = 1 << 5;
+pub(crate) const JOBJ_SPLINE: u32 = 1 << 14;
 
 /// Whether a joint's 0x8 CLASSICAL_SCALE bit may differ from the costume's (MEP-1's rule, since rule 4). The bit picks
 /// the scale a joint hands its children (melee_runtime::jobj::make_matrix_local): a classical joint passes its
@@ -113,19 +113,21 @@ const REFTYPE_IKHINT: u32 = 0x4000_0000;
 const IKHINT_SIZE: u32 = 8;
 const JOINT_SIZE: u32 = 0x40;
 /// The most joints / constraints / draw objects one archive may hold (a cycle or a runaway chain stops here).
-const MAX_OBJS: usize = 1 << 16;
+pub(crate) const MAX_OBJS: usize = 1 << 16;
 
 /// A parsed HSD archive, its tables checked: the header sizes add up to the file, every relocation site is an aligned
 /// word inside the data whose pointer lands inside the data, and every root / extern entry and name is in bounds.
-struct Archive<'a> {
-    data: &'a [u8],
-    relocs: std::collections::HashSet<u32>,
-    roots: Vec<(String, u32)>,
-    externs: Vec<String>,
+pub(crate) struct Archive<'a> {
+    pub data: &'a [u8],
+    pub relocs: std::collections::HashSet<u32>,
+    pub roots: Vec<(String, u32)>,
+    pub externs: Vec<(String, u32)>,
+    /// A pointer word the relocation table does not list is NULL, as in the engine (`gcdecode.rs`); else an error.
+    pub lax: bool,
 }
 
 impl<'a> Archive<'a> {
-    fn parse(dat: &'a [u8]) -> Result<Archive<'a>, String> {
+    pub fn parse(dat: &'a [u8]) -> Result<Archive<'a>, String> {
         let h = |k: usize| be32(dat, k * 4).map(|v| v as usize).ok_or("too short for a DAT header");
         let (file, data, nrel, nroot, nref) = (h(0)?, h(1)?, h(2)?, h(3)?, h(4)?);
         if file != dat.len() || dat.len() < 0x20 || data > dat.len() - 0x20 {
@@ -157,21 +159,21 @@ impl<'a> Archive<'a> {
             Ok((name(no)?, off))
         };
         let roots_v = (0..nroot).map(entry).collect::<Result<Vec<_>, _>>()?;
-        let externs = (nroot..nroot + nref).map(|i| entry(i).map(|e| e.0)).collect::<Result<Vec<_>, _>>()?;
-        Ok(Archive { data: body, relocs, roots: roots_v, externs })
+        let externs = (nroot..nroot + nref).map(entry).collect::<Result<Vec<_>, _>>()?;
+        Ok(Archive { data: body, relocs, roots: roots_v, externs, lax: false })
     }
 
-    fn word(&self, at: u32) -> Result<u32, String> {
+    pub fn word(&self, at: u32) -> Result<u32, String> {
         be32(self.data, at as usize).ok_or_else(|| format!("a read at {at:#x} past the data"))
     }
 
     /// The pointer stored at `at`: Some(target) when the relocation table lists the site (a listed 0 is the data's
-    /// first byte, as the loader relocates it), None for a zero word it does not list; any other word is refused.
-    fn ptr(&self, at: u32) -> Result<Option<u32>, String> {
+    /// first byte, as the loader relocates it), None for a zero word it does not list; any other word: see `lax`.
+    pub fn ptr(&self, at: u32) -> Result<Option<u32>, String> {
         let v = self.word(at)?;
         if self.relocs.contains(&at) {
             Ok(Some(v))
-        } else if v == 0 {
+        } else if v == 0 || self.lax {
             Ok(None)
         } else {
             Err(format!("the word at {at:#x} is a pointer the relocation table does not list"))
@@ -183,7 +185,7 @@ impl<'a> Archive<'a> {
     }
 
     /// The NUL-terminated name a class-name pointer at `at` names (None for a null pointer).
-    fn class_name(&self, at: u32) -> Result<Option<&'a [u8]>, String> {
+    pub fn class_name(&self, at: u32) -> Result<Option<&'a [u8]>, String> {
         let Some(p) = self.ptr(at)? else { return Ok(None) };
         let s = &self.data[p as usize..];
         let n = s.iter().position(|&c| c == 0).ok_or("an unterminated class name")?;
@@ -208,7 +210,7 @@ impl<'a> Archive<'a> {
 /// `sima_jobj`, `geno_pal_pobj_v1`, `hsd_class`, `sysdolphin_base_library`... so any name that ends in "obj" (or
 /// "obj_v<n>"), or that carries a library prefix or "class" / "library", is refused. Model tools write free-form object
 /// names there ("SHELL", "Joint_0_Object_3", "eyeR"), which resolve to nothing and draw as the default class.
-fn class_like(name: &[u8]) -> bool {
+pub(crate) fn class_like(name: &[u8]) -> bool {
     let n = String::from_utf8_lossy(name).to_ascii_lowercase();
     const PREFIX: [&str; 8] = ["hsd_", "had_", "ft_", "it_", "gr_", "ef_", "geno_", "sysdolphin"];
     let base = n.rsplit_once("_v").filter(|(_, v)| !v.is_empty() && v.bytes().all(|c| c.is_ascii_digit())).map_or(n.as_str(), |(b, _)| b);
@@ -233,7 +235,7 @@ impl Obj {
 }
 
 /// The side-by-side walk: every sim structure of the costume paired with the skin's, one to one.
-struct Walk<'a> {
+pub(crate) struct Walk<'a> {
     a: &'a Archive<'a>,
     b: &'a Archive<'a>,
     fwd: HashMap<(Obj, u32), u32>,
@@ -327,7 +329,7 @@ impl Walk<'_> {
         self.b.ptr(b + 0x38)?;
         self.a.ptr(a + 0x10)?;
         let dobj = self.b.ptr(b + 0x10)?;
-        self.draw_objs(dobj)?;
+        Self::draw_objs(self.b, dobj, &mut self.draw)?;
         // next first, so the child is compared first (the depth-first order the joint numbers follow)
         for at in [0xC, 0x8] {
             match (self.a.ptr(a + at)?, self.b.ptr(b + at)?) {
@@ -383,17 +385,16 @@ impl Walk<'_> {
         }
     }
 
-    /// The skin's draw objects under a joint (DObj chain, each DObj's MObj and its TObj chain, its PObj chain): the
+    /// The draw objects of `b` under a joint (DObj chain, each DObj's MObj and its TObj chain, its PObj chain): the
     /// class-name and link words read must be pointers the relocation table lists, and no class name may name a
     /// registered class ([`class_like`]). The rest of the draw data is not read.
-    fn draw_objs(&mut self, dobj: Option<u32>) -> Result<(), String> {
-        let b = self.b;
+    pub(crate) fn draw_objs(b: &Archive, dobj: Option<u32>, seen: &mut std::collections::HashSet<u32>) -> Result<(), String> {
         let mut todo: Vec<(u32, u32)> = dobj.map(|d| (d, 0)).into_iter().collect();
         while let Some((o, kind)) = todo.pop() {
-            if !self.draw.insert(o) {
+            if !seen.insert(o) {
                 continue;
             }
-            if self.draw.len() > MAX_OBJS {
+            if seen.len() > MAX_OBJS {
                 return Err("too many draw objects (or a cycle)".into());
             }
             if let Some(n) = b.class_name(o)? {
@@ -466,7 +467,7 @@ pub fn root_names(dat: &[u8]) -> Vec<String> {
 
 fn judge(a: &Archive, b: &Archive) -> Result<usize, String> {
     if !b.externs.is_empty() {
-        return Err(format!("it references outside symbols ({}...)", b.externs[0]));
+        return Err(format!("it references outside symbols ({}...)", b.externs[0].0));
     }
     let (ja, jb) = (a.joint_roots(), b.joint_roots());
     if !ja.iter().any(|(n, _)| n.ends_with("_Share_joint")) {

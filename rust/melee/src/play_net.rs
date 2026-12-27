@@ -3666,7 +3666,7 @@ mod skin_identity_tests {
             cache.entries.insert(sha.clone(), crate::skin_share::Entry { ok: true, note: "ok".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
         }
         cache.entries.insert(sha_bad, crate::skin_share::Entry { ok: false, note: "fail".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
-        cache.save(&d.join(".skins/verdicts.json"));
+        cache.save(&d.join(".skins/verdicts.json"), crate::skin_share::SHARE_RULE);
 
         let args_ok = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-ok".into()];
         assert_eq!(mods_identity_mode(&args_ok, melee_data::netid::Mode::Force).unwrap(), (0, "no mods".into()));

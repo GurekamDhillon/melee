@@ -5,13 +5,14 @@
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::hsd::{HSD_JObjSetTranslateX, HSD_JObjSetTranslateY};
-use super::menu_parts::{desc_at, gobj_free, joint_no, load, model_new, proc_new, show, text, texts_free, width, Cursor, CREAM, DIM, WHITE, Z};
+use super::looks::Row;
+use super::menu_parts::{desc_at, fit_text, gobj_free, joint_no, load, model_new, proc_new, show, text, texts_free, width, Cursor, CREAM, DIM, WHITE, Z};
 use super::mnevent::ext::{lbArchive_LoadSections, mn_8022ED6C, HSD_JObjLoadJoint};
 use super::mnevent::mnEvent_803EF758;
 use super::mnmain::{mn_804D6BB8, MenMainPanel_Top};
-use super::nucleus_page::{fit, LINES};
+use super::nucleus_page::LINES;
 use core::ptr::{null, null_mut};
-use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0};
+use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0, HSD_SisLib_803A7548};
 use melee_types::*;
 use std::collections::BTreeMap;
 use std::vec::Vec;
@@ -22,18 +23,9 @@ const EDGE: f32 = 0.43;
 const ROW_Y: f32 = 5.35;
 const ROW_STEP: f32 = 1.32;
 const ROW_FONT: f32 = 0.035;
-/// A title's letters, for each unit it has: the text squeezes them a little.
-const ROW_MAX: f32 = 1.65;
 /// "Installed", "Next launch"...
 const TAG_FONT: f32 = 0.026;
 const TAG_GAP: f32 = 0.6;
-
-#[derive(Default, PartialEq)]
-pub(super) struct ListRow {
-    pub title: String,
-    pub tag: String,
-    pub dim: bool,
-}
 
 pub(super) struct List {
     /// The page's two slots: the table, and the arrows.
@@ -43,7 +35,7 @@ pub(super) struct List {
     /// Where a title starts and a tag ends.
     ends: [f32; 2],
     /// What the texts read now, so only a change is written.
-    shown: [Option<ListRow>; LINES],
+    shown: [Option<Row>; LINES],
 }
 
 fn ends(table: [f32; 4]) -> [f32; 2] {
@@ -57,8 +49,6 @@ impl List {
         arrows(owner.add(1), table);
         let [x, end] = ends(table);
         let rows = text(x, -ROW_Y - 16.0 * ROW_FONT, ROW_FONT, WHITE);
-        (*rows).default_fitting = 1;
-        (*rows).box_size_x = (end - x) / ROW_FONT;
         let tags = text(end, -ROW_Y - 16.0 * TAG_FONT, TAG_FONT, CREAM);
         (*tags).default_alignment = 2;
         for i in 0..LINES {
@@ -69,14 +59,15 @@ impl List {
     }
 
     /// `row`: what stands on each line of the screen; `of`: how many rows there are.
-    pub unsafe fn draw(&mut self, row: &dyn Fn(usize) -> Option<ListRow>, at: &Cursor, of: usize) {
+    pub unsafe fn draw(&mut self, row: &dyn Fn(usize) -> Option<Row>, at: &Cursor, of: usize) {
         for (i, shown) in self.shown.iter_mut().enumerate() {
             let now = row(i);
             if now != *shown {
                 *shown = now;
-                let title = shown.as_ref().map_or(String::new(), |r| row_title(&r.title, &r.tag, self.ends));
-                let (tag, dim) = shown.as_ref().map_or(("", false), |r| (&r.tag, r.dim));
+                let (title, wide) = shown.as_ref().map_or_else(Default::default, |r| row_title(&r.name, &r.right, self.ends));
+                let (tag, dim) = shown.as_ref().map_or(("", false), |r| (&r.right, r.dim));
                 HSD_SisLib_803A70A0(self.rows, i as i32, Some(&title));
+                HSD_SisLib_803A7548(self.rows, i as i32, wide, 1.0);
                 HSD_SisLib_803A70A0(self.tags, i as i32, Some(tag));
                 HSD_SisLib_803A74F0(self.rows, i as i32, if dim { &DIM } else { &WHITE });
             }
@@ -97,14 +88,12 @@ impl List {
     }
 }
 
-/// A row's title, cut to end clear of its tag.
-fn row_title(title: &str, tag: &str, [x, end]: [f32; 2]) -> String {
-    let max = ((end - x) * ROW_MAX) as usize; // semantics: allow(menu drawing)
-    if tag.is_empty() {
-        return fit(title, max);
-    }
-    let room = (end - x - TAG_GAP - width(tag) * TAG_FONT) / ROW_FONT;
-    (1..=max).rev().map(|n| fit(title, n)).find(|t| width(t) <= room).unwrap_or_default()
+/// A row's title and how much it is squeezed, to end clear of its tag; then it is cut.
+fn row_title(title: &str, tag: &str, [x, end]: [f32; 2]) -> (String, f32) {
+    let room = end - x - if tag.is_empty() { 0.0 } else { TAG_GAP + width(tag) * TAG_FONT };
+    let (t, font) = fit_text(title, room, ROW_FONT, ROW_FONT);
+    let wide = (room / (width(&t).max(1.0) * font)).min(1.0); // semantics: allow(menu drawing)
+    (t, wide)
 }
 
 // ---- the models
@@ -257,14 +246,14 @@ mod tests {
         let ends @ [x, end] = ends(TABLE);
         for tag in ["Next launch", "Turning off", "Not loaded", "100"] {
             for title in [&"W".repeat(40), &"i".repeat(40), "Sunset Battlefield 3"] {
-                let t = row_title(title, tag, ends);
-                assert!(t.len() > 6 && x + width(&t) * ROW_FONT + TAG_GAP <= end - width(tag) * TAG_FONT + 0.01, "{t} {tag}");
+                let (t, wide) = row_title(title, tag, ends);
+                assert!(t.len() > 10 && x + width(&t) * ROW_FONT * wide + TAG_GAP <= end - width(tag) * TAG_FONT + 0.01, "{t} {tag}");
             }
         }
-        assert_eq!(row_title("Sunset Battlefield 3", "", ends), "Sunset Battlefield 3");
+        assert_eq!(row_title("Sunset Battlefield 3", "", ends), ("Sunset Battlefield 3".into(), 1.0));
         // the longest rows of replays.rs
         for (title, tag) in [("Mewtwo CPU, Mewtwo CPU", "Dec 24"), ("Mewtwo, Mewtwo, Mewtwo", "Dec 24"), ("Pikachu, Pikachu, Pikachu, Pikachu", "")] {
-            assert_eq!(row_title(title, tag, super::ends(mnrows::TABLE)), title);
+            assert_eq!(row_title(title, tag, super::ends(mnrows::TABLE)).0, title);
         }
     }
 

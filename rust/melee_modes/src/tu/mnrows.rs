@@ -5,7 +5,8 @@
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::hsd::{sfxBack, sfxForward, sfxMove, HSD_JObjSetScale, HSD_JObjSetTranslateY};
-use super::menu_list::{arrows, point, List, ListRow};
+use super::looks;
+use super::menu_list::{arrows, point, List};
 use super::menu_parts::{drop_left, gobj_free, gobj_new, joint_no, load, model_new, places, proc_new, put, show, swap_proc, text, texts_free, wrap, Bar, Cursor, Left, BLACK, CREAM, DIM, GOLD, WHITE};
 use super::mn_22EC::mn_8022F298;
 use super::mnevent::ext::{
@@ -374,7 +375,7 @@ impl View {
         let line = self.lines.get(self.at.cur).unwrap_or(&none);
         if let Some(list) = &mut self.list {
             let rows: &[Line] = if line.off { &[] } else { &self.lines };
-            list.draw(&|i| rows.get(self.at.top + i).map(|l| ListRow { title: l.label.clone(), tag: l.value.clone(), dim: false }), &self.at, rows.len());
+            list.draw(&|i| rows.get(self.at.top + i).map(|l| looks::Row { name: l.label.clone(), right: l.value.clone(), dim: false }), &self.at, rows.len());
         } else {
             point(GOBJS[ARROWS], &self.at, self.lines.len(), self.s.shown);
         }

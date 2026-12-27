@@ -11,7 +11,8 @@
 
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
-use super::menu_list::{List, ListRow};
+use super::looks;
+use super::menu_list::List;
 use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
 use super::menu_rows::NUCLEUS_SEL;
 use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, HSD_GObjFree, HSD_JObjLoadJoint};
@@ -444,7 +445,7 @@ impl View {
         let row = |i| self.page.line(i).map(|r| {
             let status = self.page.status_of(r);
             // dimmed: it can't be installed
-            ListRow { title: r.title.clone(), tag: status.map_or(String::new(), |s| s.tag()), dim: status.is_none() && !r.why.is_empty() }
+            looks::Row { name: r.title.clone(), right: status.map_or(String::new(), |s| s.tag()), dim: status.is_none() && !r.why.is_empty() }
         });
         self.list.as_mut().unwrap().draw(&row, &self.page.at, self.page.count());
         let (t, s) = (&self.texts, &mut self.shown);

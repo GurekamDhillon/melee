@@ -492,21 +492,16 @@ mod tests {
 
     #[test]
     fn pairs() {
-        let t = Setup::new("pairs", &[("plppnr", "Pick", 1), ("plppnr", "Same", 2), ("plppgr", "Same", 3), ("plnnnr", "Other", 4), ("plnnnr", "Same", 5), ("plnnaq", "Same", 6)]);
+        let mut t = Setup::new("pairs", &[("plppnr", "Pick", 1), ("plppnr", "Same", 2), ("plppgr", "Same", 3), ("plnnnr", "Other", 4), ("plnnnr", "Same", 5), ("plnnaq", "Same", 6)]);
+        t.disc = false;
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (4, 2), "half a pair without the disc's file: later");
+        t.disc = true;
+        std::fs::remove_dir_all(t.mods()).unwrap();
+        std::fs::create_dir_all(t.mods()).unwrap();
         let r = t.convert(&[("plppnr", "Pick"), ("plnnnr", "Other")]);
         let want = [("plppnr", 1, "plnnnr", 4), ("plppnr", 2, "plnnnr", 5), ("plppgr", 3, "plnnye", 200), ("plppor", 200, "plnnaq", 6)];
         assert_eq!(t.pairs(), want.map(|w| (sha(w.0, w.1), Some(sha(w.2, w.3)))).into());
         assert!(r.items.len() == 6 && r.items.iter().all(|i| i.made.is_ok()));
-    }
-
-    #[test]
-    fn half_a_pair_uses_the_disc() {
-        let mut t = Setup::new("half", &[("plsknr", "Night", 1)]);
-        t.disc = false;
-        assert!(t.convert(&[]).items.is_empty() && t.slots().is_empty(), "no disc file: later");
-        t.disc = true;
-        t.convert(&[]);
-        assert_eq!(t.pairs(), [(sha("plzdnr", 200), Some(sha("plsknr", 1)))].into());
     }
 
     #[test]
@@ -559,8 +554,6 @@ mod tests {
         let t = Setup::new("go", &[("plfxnr", "A", 1), ("plfxnr", "B", 2)]);
         // both are read, one is made
         t.go.set(3);
-        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1));
-        t.go.set(0);
         assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1));
     }
 

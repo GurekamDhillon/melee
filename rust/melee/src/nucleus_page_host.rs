@@ -28,6 +28,8 @@ pub fn init() {
         want: |k| MAIL.with(|m| m.want(k)),
         pic: || MAIL.with(|m| m.pic()),
         act: |a| MAIL.with(|m| m.acts.push(a)),
+        stages: crate::stage_looks::list,
+        tick_stage: crate::stage_looks::tick_look,
     });
 }
 

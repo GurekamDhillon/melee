@@ -298,12 +298,16 @@ fn file_category(file_type: &str, filename: &str) -> (usize, String, bool) {
     (FC_OTHER, String::new(), false)
 }
 
+/// A file that only shows or sounds: music, sounds, menu files, pictures and texts.
+pub fn shows_or_sounds(path: &str) -> bool {
+    matches!(file_category("other", path).0, FC_AUDIO | FC_MENU | FC_IMAGE) || has_ext(path, ".txt") || has_ext(path, ".md")
+}
+
 pub fn cat_why_not(cat: usize, supported: bool) -> &'static str {
     match cat {
         FC_STAGE => if supported { "" } else { "Not a standard stage file." },
-        FC_EFFECT | FC_AUDIO | FC_COSTUME => "",
+        FC_EFFECT | FC_AUDIO | FC_COSTUME | FC_FIGHTER => "",
         FC_MENU => if supported { "" } else { "This menu file doesn't work yet." },
-        FC_FIGHTER => "It replaces the whole fighter.",
         FC_IMAGE => "Loose pictures don't work yet.",
         FC_PATCH => "It patches the whole disc.",
         FC_ARCHIVE => "Packed files don't work yet.",
@@ -373,7 +377,9 @@ pub struct NcMod {
     pub tries: u32,
 }
 
-fn slot_from_filename(fn_: &str) -> Option<(String, String)> {
+/// The fighter's code, the colour's or "", and whether it can be the whole fighter: "PlFx.dat", not
+/// "PlFxAJ.dat" or "PlKbCpFx.dat".
+fn slot_from_filename(fn_: &str) -> Option<(String, String, bool)> {
     let b = fn_.as_bytes();
     for p in 0..b.len() {
         if b[p] != b'P' || b.get(p + 1) != Some(&b'l') || (p > 0 && b[p - 1].is_ascii_alphabetic()) {
@@ -388,12 +394,14 @@ fn slot_from_filename(fn_: &str) -> Option<(String, String)> {
         } else {
             String::new()
         };
-        return Some((pl, col));
+        let more = b.get(p + 4).is_some_and(|c| c.is_ascii_uppercase()) && [p + 5, p + 6].iter().any(|&i| b.get(i).is_some_and(|c| c.is_ascii_uppercase()));
+        let whole = col.is_empty() && !more;
+        return Some((pl, col, whole));
     }
     None
 }
 
-fn classify(f: &mut NcFile, file_type: &str) {
+fn classify(f: &mut NcFile, file_type: &str, post: usize) {
     let slot = slot_from_filename(&f.filename);
     let name_f = fighter_by_name(&f.character);
     let slot_f = slot.as_ref().and_then(|s| fighter_by_pl(&s.0));
@@ -401,7 +409,9 @@ fn classify(f: &mut NcFile, file_type: &str) {
     let ext_ok = has_ext(&f.filename, ".dat") || has_ext(&f.filename, ".usd");
     f.fighter = name_f.or(slot_f);
     f.mismatch = name_f.is_some() && slot_f.is_some() && name_f != slot_f;
-    f.costume = ext_ok && (file_type == "character_dat" || (file_type == "other" && slot.is_some()));
+    // "PlFx.dat" without a colour is a whole fighter, except in a costume post
+    let named = slot.as_ref().is_some_and(|s| post == T_COSTUME || !s.1.is_empty());
+    f.costume = ext_ok && (file_type == "character_dat" || (file_type == "other" && named));
     f.ftype = ascii(file_type, 16);
     let (cat, stem, sup) = file_category(file_type, &f.filename);
     f.cat = cat;
@@ -410,8 +420,9 @@ fn classify(f: &mut NcFile, file_type: &str) {
     if f.costume {
         f.cat = FC_COSTUME;
         f.supported = true;
-    } else if f.cat == FC_OTHER && slot.is_some() && ext_ok {
-        f.cat = FC_FIGHTER;
+    } else if let (FC_OTHER, Some(g), true) = (f.cat, slot_f, ext_ok && slot.as_ref().is_some_and(|s| s.2)) {
+        // only its looks are taken (parts.rs)
+        (f.cat, f.stem, f.supported) = (FC_FIGHTER, format!("Pl{}.dat", FIGHTERS[g].pl), true);
     }
     if f.fighter.is_none() && f.cat == FC_EFFECT {
         // EfFxData.dat is Fox's
@@ -446,9 +457,10 @@ fn gnum(j: &Json, k: &str, d: i64) -> i64 {
     }
 }
 
-/// A mod folder name in a GD mod zip: 1..40 of [A-Za-z0-9_-], not starting with '-'.
+/// A mod folder name in a GD mod zip: 1..40 of [A-Za-z0-9_-], not starting with '-', and not one that a loose install
+/// makes: what is in those was checked.
 pub fn bundle_id_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 40 && !s.starts_with('-') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    !s.is_empty() && s.len() <= 40 && !s.starts_with('-') && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') && crate::live_mods::group(&s.to_ascii_lowercase()).is_none()
 }
 
 #[derive(Default)]
@@ -524,7 +536,7 @@ impl Catalog {
                 if st.len() < 240 {
                     f.stock = st.to_string();
                 }
-                classify(&mut f, gstr(e, "file_type"));
+                classify(&mut f, gstr(e, "file_type"), m.typ);
                 // explicit nulls (not absent keys) mean the file is only reachable inside the mod's zip
                 let nonstr = |k: &str| e.get(k).is_some_and(|v| v.str().is_none());
                 f.zip = (nonstr("download_url") && nonstr("file_url")) || gnum(e, "zip", 0) == 1;
@@ -739,6 +751,18 @@ pub fn costume_files(m: &NcMod) -> Vec<&NcFile> {
     m.files.iter().enumerate().filter(|(i, f)| (main(f) || partner(f)) && !variant_skip(&m.files, *i)).map(|(_, f)| f).collect()
 }
 
+/// This file of the post is one to install.
+pub fn usable(m: &NcMod, i: usize) -> bool {
+    let f = &m.files[i];
+    match f.cat {
+        _ if m.typ == T_COSTUME => costume_files(m).iter().any(|c| std::ptr::eq(*c, f)),
+        FC_COSTUME => false,
+        // there for its moves, which are not taken
+        FC_FIGHTER if m.typ == T_GAMEPLAY => false,
+        _ => f.supported,
+    }
+}
+
 pub fn http_reason(status: u32) -> &'static str {
     match status {
         404 | 410 => "The author may have removed this file.",
@@ -792,20 +816,13 @@ pub fn why_not(m: &NcMod) -> &'static str {
     if m.files.is_empty() {
         return "The site lists no files yet.";
     }
-    let mut first = "";
-    for f in &m.files {
-        let why = cat_why_not(f.cat, f.supported);
-        if why.is_empty() {
-            return "";
-        }
-        if first.is_empty() || f.cat == FC_FIGHTER {
-            first = why;
-        }
+    if (0..m.files.len()).any(|i| usable(m, i)) {
+        return "";
     }
-    if m.typ == T_GAMEPLAY && !first.is_empty() {
+    if m.typ == T_GAMEPLAY {
         return "It changes the game's own code.";
     }
-    first
+    m.files.iter().map(|f| cat_why_not(f.cat, f.supported)).find(|w| !w.is_empty()).unwrap_or(cat_why_not(FC_OTHER, false))
 }
 
 // ---------------------------------------------------------------- time
@@ -1199,6 +1216,30 @@ mod tests {
         assert_eq!(stage_stem_in("GrPs3.dat"), Some("GrPs3"));
         assert_eq!(file_category("other", "EfFxData.dat").0, FC_EFFECT);
         assert_eq!(file_category("other", "MnSlChr.usd"), (FC_MENU, "MnSlChr.usd".into(), true));
+        let file = |typ: &str, name: &str, kind: &str| {
+            let mut c = Catalog::default();
+            c.apply(&Json::parse(&crate::nucleus::test_mod(1, typ, "T", &format!(r#"{{"id":1,"filename":"{name}","file_type":"{kind}"}}"#))).unwrap());
+            (c.m[0].files[0].cat, c.m[0].files[0].stem.clone(), why_not(&c.m[0]))
+        };
+        for (typ, kind) in [("effects", "effect_dat"), ("effects", "other"), ("other", "other")] {
+            for name in ["Blue PlFx.dat", "PlFx Red.dat", "PlFxLaser.dat"] {
+                assert_eq!(file(typ, name, kind), (FC_FIGHTER, "PlFx.dat".into(), ""));
+            }
+        }
+        assert_eq!(file("costume", "PlFx.dat", "other").0, FC_COSTUME);
+        assert_eq!(file("effects", "PlFxNr.dat", "other").0, FC_COSTUME);
+        for name in ["PlFxNr.dat", "PlFxAJ.dat", "PlKbCpFx.dat"] {
+            assert_eq!(file("effects", name, "effect_dat").2, "Not a file the game can load.");
+        }
+        let two = r#"{"id":1,"filename":"PlFx.dat","file_type":"effect_dat"},{"id":2,"filename":"EfFxData.dat","file_type":"effect_dat"}"#;
+        for (typ, want) in [("effects", [true, true]), ("gameplay_mod", [false, true])] {
+            let mut c = Catalog::default();
+            c.apply(&Json::parse(&crate::nucleus::test_mod(1, typ, "T", two)).unwrap());
+            assert_eq!([0, 1].map(|i| usable(&c.m[0], i)), want);
+        }
+        assert!(bundle_id_ok("nucleus-pack") && bundle_id_ok("my-looks") && !bundle_id_ok("nucleus-5-looks") && !bundle_id_ok("Nucleus-5-Looks"));
+        assert_eq!(file("gameplay_mod", "PlFx.dat", "effect_dat").2, "It changes the game's own code.");
+        assert_eq!(file("effects", "PlCo.dat", "effect_dat").2, "Not a file the game can load.");
         assert_eq!(iso(0), "1970-01-01T00:00:00Z");
         assert_eq!(parse_iso("2026-10-08T22:37:39Z").map(iso).as_deref(), Some("2026-10-08T22:37:39Z"));
     }

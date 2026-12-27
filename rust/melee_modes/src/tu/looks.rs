@@ -1,10 +1,12 @@
-//! port: the looks list of the select screens: whose press opens it, its rows, what A does and how the colours step.
+//! port: the looks list of the select screens: whose press opens it, its pages and rows, what A does and how the colours step.
 //! Pure, unit tested; `mnlooks.rs` draws it, the data comes from [`super::nucleus_page::Host`] and
 //! [`super::skins_view`].
-use super::nucleus_page::{self, Net, Status};
+use super::gm_1A36::{PAD_STICK_DOWN, PAD_STICK_LEFT, PAD_STICK_RIGHT, PAD_STICK_UP};
+use super::nucleus_page::{self, Feed, Net, Status};
+use melee_types::{HSD_PAD_A, HSD_PAD_B, HSD_PAD_DPADDOWN, HSD_PAD_DPADLEFT, HSD_PAD_DPADRIGHT, HSD_PAD_DPADUP};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// `MELEE_LOOKS=1` (off by default; read once).
 pub fn enabled() -> bool {
@@ -123,17 +125,25 @@ pub fn looks(fighter: u8, worn: u8, have: &[Have], posts: &[nucleus_page::Row], 
     let here = |id: &i64| have.iter().any(|h| h.post > 0 && h.files.contains(id));
     for p in posts.iter().filter(|p| p.fighters & 1 << fighter != 0) {
         let n = p.files.iter().filter(|id| here(id)).count();
-        let state = match states.get(&p.id) {
-            Some(s) if matches!(s.state, nucleus_page::State::Waiting | nucleus_page::State::Running(_) | nucleus_page::State::Failed) => State::Doing(s.clone()),
+        let state = match site_state(states.get(&p.id)) {
+            State::Doing(s) => State::Doing(s),
             _ if n == p.files.len() => continue,
-            Some(s) if s.state == nucleus_page::State::Refused => State::Broken(if s.note.is_empty() { UNUSABLE.into() } else { s.note.clone() }),
-            _ if n > 0 => State::Part(n, p.files.len()),
-            _ => State::Get,
+            State::Get if n > 0 => State::Part(n, p.files.len()),
+            s => s,
         };
-        out.push(Look { post: p.id, name: p.title.clone(), colour: "", by: p.author.clone(), state, safe: false, pic: p.pic });
+        out.push(Look::site(p, state));
     }
     out.extend(broken.iter().map(|(name, why)| Look { post: 0, name: name.clone(), colour: "", by: String::new(), state: State::Broken(why.clone()), safe: false, pic: 0 }));
     out
+}
+
+/// Where a post stands that is not here, or not all of it.
+fn site_state(s: Option<&Status>) -> State {
+    match s {
+        Some(s) if matches!(s.state, nucleus_page::State::Waiting | nucleus_page::State::Running(_) | nucleus_page::State::Failed) => State::Doing(s.clone()),
+        Some(s) if s.state == nucleus_page::State::Refused => State::Broken(if s.note.is_empty() { UNUSABLE.into() } else { s.note.clone() }),
+        _ => State::Get,
+    }
 }
 
 /// An installed skin's name without the colour some installers put behind it, which may be cut off: they keep 23 letters.
@@ -163,6 +173,10 @@ pub struct Row {
 }
 
 impl Look {
+    fn site(p: &nucleus_page::Row, state: State) -> Look {
+        Look { post: p.id, name: p.title.clone(), colour: "", by: p.author.clone(), state, safe: false, pic: p.pic }
+    }
+
     pub fn row(&self) -> Row {
         let right = match &self.state {
             State::Worn(_) => "On".into(),
@@ -194,6 +208,83 @@ impl Look {
     }
 }
 
+// ---- stages
+
+/// A look of a stage. Every one that is on gets its turn, one match each.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct StageLook {
+    /// Its mod; "" is the disc's.
+    pub id: String,
+    pub post: i64,
+    pub name: String,
+    pub author: String,
+    pub on: bool,
+    /// Why it is not used online.
+    pub why: Option<&'static str>,
+    pub pic: u32,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct StageRow {
+    /// The game's external stage id, below 64.
+    pub kind: u8,
+    pub name: String,
+    /// The disc's first.
+    pub looks: Vec<StageLook>,
+}
+
+/// The line for a stage's look that was just installed.
+pub const NEXT_MATCH: &str = "On from your next match. Only you see it.";
+
+fn offline_only(why: &str) -> String {
+    format!("Offline only: {why}.")
+}
+
+const NORMAL: &str = "Always the normal look.";
+const ALWAYS: &str = "Always this look.";
+
+/// The looks the next matches get. `strict`: only what may be used online.
+fn in_use(looks: &[StageLook], strict: bool) -> Vec<&StageLook> {
+    looks.iter().filter(|l| l.on && !(strict && l.why.is_some())).collect()
+}
+
+fn rotation(in_use: &[&StageLook]) -> &'static str {
+    match in_use {
+        [] => NORMAL,
+        [l] if l.id.is_empty() => NORMAL,
+        [_] => ALWAYS,
+        _ => "Shuffles the looks that are on.",
+    }
+}
+
+impl StageRow {
+    fn row(&self) -> Row {
+        let n = self.looks.iter().filter(|l| l.on).count();
+        Row { name: self.name.clone(), right: if n == 0 { String::new() } else { format!("{n} on") }, dim: false }
+    }
+}
+
+/// A on a look: whether it is on from now. `strict`: an online select.
+pub fn tick(l: &StageLook, strict: bool) -> Result<bool, String> {
+    match l.why {
+        Some(why) if strict => Err(offline_only(why)),
+        _ => Ok(!l.on),
+    }
+}
+
+fn stage_line(looks: &[StageLook], i: usize, strict: bool) -> String {
+    let l = &looks[i];
+    let says = rotation(&in_use(looks, strict));
+    let first = match (tick(l, strict), l.why) {
+        (Err(why), _) => return why,
+        (_, Some(_)) => "OFFLINE ONLY".into(),
+        _ if l.on || l.id.is_empty() && says != ALWAYS => says.into(),
+        _ if l.author.is_empty() => String::new(),
+        _ => by(&l.author),
+    };
+    format!("{first}\nA: turn {}", if l.on { "off" } else { "on" })
+}
+
 /// A held direction as the game's menus repeat it (`gm_1A36.rs` `fn_801A396C`).
 #[derive(Clone, Copy, Default)]
 pub struct Held {
@@ -203,6 +294,20 @@ pub struct Held {
 }
 
 impl Held {
+    /// What this frame's buttons ask of the list; `pressed`: the ones that were up before. The stick counts too.
+    pub fn keys(&mut self, button: u32, pressed: u32) -> Vec<Key> {
+        let all = [(Key::Up, HSD_PAD_DPADUP, PAD_STICK_UP), (Key::Down, HSD_PAD_DPADDOWN, PAD_STICK_DOWN), (Key::Left, HSD_PAD_DPADLEFT, PAD_STICK_LEFT), (Key::Right, HSD_PAD_DPADRIGHT, PAD_STICK_RIGHT)];
+        let on = |i: usize| button & (all[i].1 as u32 | all[i].2 as u32) != 0;
+        // up and down go before the sides, and two that disagree are none
+        let dir = [(0, 1), (2, 3)].into_iter().find(|&(a, b)| on(a) != on(b)).map(|(a, b)| if on(a) { a } else { b });
+        let mut keys = Vec::new();
+        if self.press(dir.map_or(0, |d| d as u32 + 1)) {
+            keys.extend(dir.map(|d| all[d].0));
+        }
+        keys.extend([(Key::A, HSD_PAD_A), (Key::B, HSD_PAD_B)].iter().filter(|k| pressed & k.1 as u32 != 0).map(|k| k.0));
+        keys
+    }
+
     /// This frame's directions; true when they count as a press.
     pub fn press(&mut self, dirs: u32) -> bool {
         if dirs != self.dirs {
@@ -230,6 +335,12 @@ pub enum Act {
     Install(i64),
     Stop(i64),
     Refuse(String),
+    /// Open a stage, by its kind; back to all of them.
+    Open(u8),
+    Back,
+    /// A stage's look on or off: the kind and the mod.
+    Tick(u8, String, bool),
+    Close,
 }
 
 pub struct Room {
@@ -238,15 +349,16 @@ pub struct Room {
     pub locked: bool,
 }
 
+const LOCKED: &str = "You're locked in.";
 const UNUSABLE: &str = "The game can't use it.";
-const OFFLINE: &str = "Install skins from an offline menu.";
+const OFFLINE: &str = "Install looks from an offline menu.";
 const TEAMS: &str = "Team colors are on.";
 
 /// `free`: no other door wears that costume.
 pub fn on_a(l: &Look, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
     let no = |why: &str| Act::Refuse(why.into());
     if room.locked {
-        return no("You're locked in.");
+        return no(LOCKED);
     }
     match &l.state {
         State::Broken(why) => no(why),
@@ -260,10 +372,14 @@ pub fn on_a(l: &Look, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
     }
 }
 
+fn by(author: &str) -> String {
+    format!("by {}", nucleus_page::fit(author, 20))
+}
+
 /// The line under the list: what the selected skin is, and what A does.
 pub fn line(l: &Look, room: &Room) -> String {
     let mark = if l.safe { "ONLINE SAFE" } else { "OFFLINE ONLY" };
-    let by = if l.by.is_empty() { String::new() } else { format!("by {}", nucleus_page::fit(&l.by, 20)) };
+    let by = if l.by.is_empty() { String::new() } else { by(&l.by) };
     match &l.state {
         State::Worn(_) | State::Have(_) if room.teams => format!("{mark}\n{TEAMS}"),
         // its row says "On" where the others have their colour
@@ -288,60 +404,157 @@ pub fn empty(net: Net) -> &'static str {
     }
 }
 
-/// A page of the list, all that the select knows of it. Its rows' meaning stays in here.
-pub enum Page {
-    Skins(Vec<Look>),
+/// The list's pages, which L and R turn.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub enum Tab {
+    #[default]
+    Skins,
+    Stages,
 }
 
+pub const TABS: [(Tab, &str); 2] = [(Tab::Skins, "SKINS"), (Tab::Stages, "STAGES")];
+
+impl Tab {
+    /// The page `by` places on, round the ends.
+    pub fn turn(self, by: isize) -> Tab {
+        let at = TABS.iter().position(|t| t.0 == self).unwrap_or(0) as isize;
+        TABS[(at + by).rem_euclid(TABS.len() as isize) as usize].0
+    }
+}
+
+/// A page as it is drawn, all that the select knows of it. Its rows' meaning stays in here.
+pub enum Page {
+    Skins(Vec<Look>),
+    Stages(Arc<Vec<StageRow>>),
+    /// One of them: its looks, then the posts that have more.
+    Stage(StageRow, Vec<Look>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
     A,
+    B,
+    Up,
+    Down,
     Left,
     Right,
 }
 
 impl Page {
-    pub fn len(&self) -> usize {
-        let Page::Skins(l) = self;
-        l.len()
+    /// The stages, or the one that is open.
+    pub fn stages(all: &Arc<Vec<StageRow>>, open: Option<u8>, feed: &Feed) -> Page {
+        match all.iter().find(|s| Some(s.kind) == open) {
+            Some(s) => Page::stage(s, &feed.rows, &feed.states),
+            None => Page::Stages(all.clone()),
+        }
     }
 
-    pub fn row(&self, i: usize) -> Row {
-        let Page::Skins(l) = self;
-        l[i].row()
+    fn stage(row: &StageRow, posts: &[nucleus_page::Row], states: &HashMap<i64, Status>) -> Page {
+        let mut row = row.clone();
+        for l in row.looks.iter_mut().filter(|l| l.post > 0) {
+            l.pic = posts.iter().find(|p| p.id == l.post).map_or(0, |p| p.pic);
+        }
+        let more = posts.iter().filter(|p| p.stages & 1 << row.kind != 0 && !row.looks.iter().any(|l| l.post == p.id));
+        let more = more.map(|p| Look::site(p, site_state(states.get(&p.id)))).collect();
+        Page::Stage(row, more)
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            Page::Skins(l) => l.len(),
+            Page::Stages(s) => s.len(),
+            Page::Stage(s, more) => s.looks.len() + more.len(),
+        }
+    }
+
+    /// `room`: where the list is open.
+    pub fn row(&self, i: usize, room: &Room) -> Row {
+        match self {
+            Page::Skins(l) => l[i].row(),
+            Page::Stages(s) => s[i].row(),
+            Page::Stage(s, more) => match s.looks.get(i) {
+                Some(l) => Row { name: l.name.clone(), right: if l.on { "On".into() } else { String::new() }, dim: tick(l, room.online).is_err() },
+                None => more[i - s.looks.len()].row(),
+            },
+        }
     }
 
     pub fn preview(&self, i: usize) -> Preview {
-        let Page::Skins(l) = self;
-        l.get(i).map_or(Preview::Door, Look::preview)
+        match self {
+            Page::Skins(l) => l.get(i).map_or(Preview::Door, Look::preview),
+            Page::Stages(_) => Preview::Door,
+            Page::Stage(s, more) => match s.looks.get(i) {
+                Some(l) if l.pic != 0 => Preview::Site(l.pic),
+                Some(_) => Preview::Door,
+                None => more.get(i - s.looks.len()).map_or(Preview::Door, Look::preview),
+            },
+        }
     }
 
     /// The line under the list.
     pub fn line(&self, i: usize, room: &Room, net: Net) -> String {
-        let Page::Skins(l) = self;
-        l.get(i).map_or(empty(net).into(), |l| line(l, room))
-    }
-
-    pub fn press(&self, key: Key, i: usize, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
-        let Page::Skins(l) = self;
-        match key {
-            Key::A => l.get(i).map_or(Act::Refuse(String::new()), |l| on_a(l, room, free)),
-            Key::Left => Act::Move(-(LINES as isize)),
-            Key::Right => Act::Move(LINES as isize),
+        match self {
+            Page::Skins(l) => l.get(i).map_or(empty(net).into(), |l| line(l, room)),
+            Page::Stages(s) => s.get(i).map_or(String::new(), |s| {
+                let says = match in_use(&s.looks, room.online)[..] {
+                    [l] if !l.id.is_empty() => &l.name,
+                    ref l => rotation(l),
+                };
+                format!("{says}\nA: open")
+            }),
+            Page::Stage(s, more) if i < s.looks.len() => stage_line(&s.looks, i, room.online),
+            Page::Stage(s, more) => more.get(i - s.looks.len()).map_or(String::new(), |l| line(l, room)),
         }
     }
 
-    /// Where the cursor starts: on what the door wears.
+    pub fn press(&self, key: Key, i: usize, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
+        match (key, self) {
+            (Key::Up, _) => Act::Move(-1),
+            (Key::Down, _) => Act::Move(1),
+            (Key::Left, _) => Act::Move(-(LINES as isize)),
+            (Key::Right, _) => Act::Move(LINES as isize),
+            (Key::B, Page::Stage(..)) => Act::Back,
+            (Key::B, _) => Act::Close,
+            (Key::A, Page::Skins(l)) => l.get(i).map_or(Act::Refuse(String::new()), |l| on_a(l, room, free)),
+            (Key::A, Page::Stages(s)) => s.get(i).map_or(Act::Refuse(String::new()), |s| Act::Open(s.kind)),
+            (Key::A, Page::Stage(s, more)) => match s.looks.get(i) {
+                Some(_) if room.locked => Act::Refuse(LOCKED.into()),
+                Some(l) => tick(l, room.online).map_or_else(Act::Refuse, |on| Act::Tick(s.kind, l.id.clone(), on)),
+                None => more.get(i - s.looks.len()).map_or(Act::Refuse(String::new()), |l| on_a(l, room, free)),
+            },
+        }
+    }
+
+    /// Where the cursor starts: on what the door wears, on the first look that is on.
     pub fn start(&self) -> usize {
-        let Page::Skins(l) = self;
-        l.iter().position(|l| matches!(l.state, State::Worn(_))).unwrap_or(0)
+        match self {
+            Page::Skins(l) => l.iter().position(|l| matches!(l.state, State::Worn(_))),
+            Page::Stages(_) => None,
+            Page::Stage(s, _) => s.looks.iter().position(|l| l.on),
+        }
+        .unwrap_or(0)
     }
 
     /// Where it goes from row `i` when the page was built again as `now`.
     pub fn follow(&self, i: usize, now: &Page) -> usize {
-        let (Page::Skins(was), Page::Skins(now)) = (self, now);
-        let Some(w) = was.get(i) else { return i };
-        // a post that is only partly here has rows of both kinds
-        now.iter().position(|l| w.is(l) && l.costume() == w.costume()).or_else(|| now.iter().position(|l| w.is(l))).unwrap_or(i)
+        let to = match (self, now) {
+            // a post that is only partly here has rows of both kinds
+            (Page::Skins(was), Page::Skins(now)) => was.get(i).and_then(|w| now.iter().position(|l| w.is(l) && l.costume() == w.costume()).or_else(|| now.iter().position(|l| w.is(l)))),
+            (Page::Stage(was, _), Page::Stage(now, _)) if i < was.looks.len() => now.looks.iter().position(|l| l.id == was.looks[i].id),
+            (Page::Stage(was, more), Page::Stage(now, left)) => more.get(i - was.looks.len()).and_then(|w| {
+                let here = now.looks.iter().position(|l| l.post == w.post);
+                here.or_else(|| left.iter().position(|l| w.is(l)).map(|at| at + now.looks.len()))
+            }),
+            _ => None,
+        };
+        to.unwrap_or(i)
+    }
+
+    /// What there is to say when the look on row `i` was installed since, and is row `at` of `now`.
+    pub fn arrived(&self, i: usize, now: &Page, at: usize) -> Option<String> {
+        let (Page::Stage(was, _), Page::Stage(now, _)) = (self, now) else { return None };
+        let l = now.looks.get(at).filter(|_| i >= was.looks.len())?;
+        Some(l.why.map_or(NEXT_MATCH.into(), offline_only))
     }
 }
 
@@ -503,6 +716,81 @@ mod tests {
         }
     }
 
+    fn stage_look(id: &str, on: bool, why: Option<&'static str>) -> StageLook {
+        StageLook { id: id.into(), post: id.strip_prefix('m').map_or(0, |n| n.parse().unwrap()), name: if id.is_empty() { "Normal".into() } else { format!("Look {id}") }, author: if id.is_empty() { String::new() } else { "Ann".into() }, on, why, pic: 0 }
+    }
+    const BF: u8 = 31;
+    fn stage(looks: &[(&str, bool)]) -> StageRow {
+        StageRow { kind: BF, name: "Battlefield".into(), looks: looks.iter().map(|l| stage_look(l.0, l.1, None)).collect() }
+    }
+    fn opened(s: &StageRow) -> Page {
+        Page::stage(s, &[], &HashMap::new())
+    }
+    fn a(p: &Page, i: usize, room: &Room) -> Act {
+        p.press(Key::A, i, room, &|_| true)
+    }
+
+    #[test]
+    fn a_ticks_and_unticks() {
+        let p = opened(&stage(&[("", false), ("m1", true), ("m2", false)]));
+        assert_eq!((a(&p, 0, &ROOM), a(&p, 1, &ROOM), a(&p, 2, &ROOM)), (Act::Tick(BF, "".into(), true), Act::Tick(BF, "m1".into(), false), Act::Tick(BF, "m2".into(), true)));
+        assert_eq!([0, 1, 2].map(|i| p.row(i, &ROOM).right), ["", "On", ""]);
+        assert_eq!(p.start(), 1);
+        assert_eq!(a(&p, 1, &Room { locked: true, online: true, ..ROOM }), Act::Refuse(LOCKED.into()));
+    }
+
+    #[test]
+    fn an_offline_only_look_stays_untouched_online() {
+        let mut s = stage(&[("", false), ("m1", true)]);
+        s.looks[1].why = Some("it changes the ground");
+        let (p, online) = (opened(&s), Room { online: true, ..ROOM });
+        let says = "Offline only: it changes the ground.";
+        assert_eq!((a(&p, 1, &online), p.line(1, &online, Net::Ready)), (Act::Refuse(says.into()), says.into()));
+        assert!(p.row(1, &online).dim && !p.row(1, &ROOM).dim && !p.row(0, &online).dim);
+        assert_eq!((a(&p, 1, &ROOM), p.line(1, &ROOM, Net::Ready)), (Act::Tick(BF, "m1".into(), false), "OFFLINE ONLY\nA: turn off".into()));
+        // it is on, but the game would not use it
+        assert_eq!(p.line(0, &online, Net::Ready), "Always the normal look.\nA: turn on");
+    }
+
+    #[test]
+    fn what_the_ticks_come_to() {
+        let says = |looks: &[(&str, bool)], i| opened(&stage(looks)).line(i, &ROOM, Net::Ready);
+        assert_eq!(says(&[("", false), ("m1", false)], 0), "Always the normal look.\nA: turn on");
+        assert_eq!(says(&[("", true), ("m1", false)], 0), "Always the normal look.\nA: turn off");
+        assert_eq!(says(&[("", false), ("m1", true)], 1), "Always this look.\nA: turn off");
+        assert_eq!(says(&[("", false), ("m1", true)], 0), "\nA: turn on");
+        assert_eq!(says(&[("", true), ("m1", true), ("m2", false)], 1), "Shuffles the looks that are on.\nA: turn off");
+        assert_eq!(says(&[("", true), ("m1", true), ("m2", false)], 2), "by Ann\nA: turn on");
+        assert_eq!(says(&[("", false), ("m1", true), ("m2", true)], 0), "Shuffles the looks that are on.\nA: turn on");
+        let all = Page::Stages(Arc::new(vec![stage(&[("", false)]), stage(&[("", false), ("m1", true)]), stage(&[("", true), ("m1", true)])]));
+        assert_eq!([0, 1, 2].map(|i| all.row(i, &ROOM).right), ["", "1 on", "2 on"]);
+        assert_eq!([0, 1, 2].map(|i| all.line(i, &ROOM, Net::Ready)), ["Always the normal look.\nA: open", "Look m1\nA: open", "Shuffles the looks that are on.\nA: open"]);
+        assert_eq!((a(&all, 0, &ROOM), all.press(Key::B, 0, &ROOM, &|_| true)), (Act::Open(BF), Act::Close));
+        assert_eq!(opened(&stage(&[])).press(Key::B, 0, &ROOM, &|_| true), Act::Back);
+    }
+
+    /// The posts for a stage, and the cursor on one while it is installed.
+    #[test]
+    fn a_stage_gets_more_from_the_site() {
+        let post = |id, stages| Row { stages, ..post(id, &[], &[]) };
+        let posts = [post(1, 1 << BF), post(2, 1 << 2), post(3, 1 << 2 | 1 << BF)];
+        let was = Page::stage(&stage(&[("", false)]), &posts, &doing(3, S::Running(40)));
+        assert_eq!((0..was.len()).map(|i| was.row(i, &ROOM)).map(|r| (r.name, r.right)).collect::<Vec<_>>(), [("Normal".into(), String::new()), ("Post 1".into(), "".into()), ("Post 3".into(), "40".into())]);
+        assert_eq!((a(&was, 1, &ROOM), a(&was, 2, &ROOM), was.preview(1)), (Act::Install(1), Act::Stop(3), Preview::Site(1)));
+        assert_eq!(a(&was, 1, &Room { online: true, ..ROOM }), Act::Refuse(OFFLINE.into()));
+        let mut s = stage(&[("", false), ("m3", true)]);
+        let now = Page::stage(&s, &posts, &HashMap::new());
+        assert_eq!((now.len(), now.preview(1), was.follow(2, &now), was.follow(1, &now)), (3, Preview::Site(3), 1, 2));
+        assert_eq!((was.arrived(2, &now, 1), was.arrived(1, &now, 2), now.arrived(1, &now, 1)), (Some(NEXT_MATCH.into()), None, None));
+        s.looks[1].why = Some("it changes the ground");
+        assert_eq!(was.arrived(2, &Page::stage(&s, &posts, &HashMap::new()), 1).unwrap(), "Offline only: it changes the ground.");
+    }
+
+    #[test]
+    fn the_pages_go_round() {
+        assert_eq!((Tab::Skins.turn(-1), Tab::Stages.turn(1), Tab::Skins.turn(1)), (Tab::Stages, Tab::Skins, Tab::Stages));
+    }
+
     const ROOM: Room = Room { online: false, teams: false, locked: false };
     fn look(state: State) -> Look {
         Look { post: 1, name: "Neon".into(), colour: "Red", by: "Ann".into(), state, safe: true, pic: 0 }
@@ -583,7 +871,12 @@ mod tests {
     #[test]
     fn the_sides_go_a_screen() {
         let p = Page::Skins(Vec::new());
-        assert_eq!((p.press(Key::Left, 0, &ROOM, &|_| true), p.press(Key::Right, 0, &ROOM, &|_| true)), (Act::Move(-5), Act::Move(5)));
+        let mut h = Held::default();
+        let mut go = |button| h.keys(button, 0).into_iter().map(|k| p.press(k, 0, &ROOM, &|_| true)).collect::<Vec<_>>();
+        let [up, down, left, right] = [HSD_PAD_DPADUP, HSD_PAD_DPADDOWN, HSD_PAD_DPADLEFT, HSD_PAD_DPADRIGHT].map(|b| b as u32);
+        assert_eq!((go(left), go(right), go(up | right), go(PAD_STICK_DOWN as u32)), (vec![Act::Move(-5)], vec![Act::Move(5)], vec![Act::Move(-1)], vec![Act::Move(1)]));
+        assert_eq!((go(up | down), go(left | up | down)), (vec![], vec![Act::Move(-5)]));
+        assert_eq!(h.keys(0, HSD_PAD_A as u32 | HSD_PAD_B as u32), [Key::A, Key::B]);
     }
 
     #[test]

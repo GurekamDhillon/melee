@@ -4,7 +4,7 @@
 
 use super::mnevent::ext::{GObj_Create, GObj_InitUserData, HSD_GObjFree, HSD_GObjProc_RemoveProc, HSD_GObj_SetupProc, HSD_JObjClearFlagsAll, HSD_JObjSetFlagsAll};
 use super::mnmain::{line_sis, mn_804D6BB4};
-use super::nucleus_page::fit;
+use super::nucleus_page::{fit, middle, rgba_to_gx};
 use core::ptr::null_mut;
 use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0};
@@ -144,6 +144,13 @@ impl Picture {
         let mut tiles = vec![Tile([0; 64]); bytes.div_ceil(64)];
         let image_ptr = tiles.as_mut_ptr().cast();
         Picture { tiles, desc: Box::new(image_desc(image_ptr, w, h, format)) }
+    }
+    /// The middle of a site's picture, in the shape `w` by `h`.
+    pub fn of_site(px: &[u8], w: usize, h: usize) -> Picture {
+        let (px, w, h) = middle(px, w, h);
+        let mut p = Picture::new(w, h, 6);
+        p.write(&rgba_to_gx(&px, w, h));
+        p
     }
     /// `gx`: the bytes as GX reads them.
     pub fn write(&mut self, gx: &[u8]) {

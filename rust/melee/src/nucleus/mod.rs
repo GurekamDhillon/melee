@@ -26,10 +26,12 @@ pub mod catalog;
 pub mod http;
 pub mod install;
 pub mod installed;
+pub mod parts;
 pub mod queue;
 
 use catalog::{Catalog, NcMod, Query, SyncState};
 use installed::{Installed, Loaded};
+use melee_data::modreg;
 use melee_modes::tu::nucleus_page::{Act, Row, State, Status};
 use queue::{Queue, St};
 use std::collections::HashMap;
@@ -707,7 +709,7 @@ fn view_thread(sh: Arc<Shared>) {
 fn rescan(sh: &Shared) {
     let _one = sh.scan.lock();
     let loaded = sh.lock().loaded_mods.clone();
-    let mods = installed::scan(&sh.mods, &loaded);
+    let mods = installed::scan(&sh.mods, &loaded, &sh.iso);
     let mut g = sh.lock();
     if g.mods != mods {
         g.mods = mods;
@@ -830,7 +832,9 @@ fn row_of(m: &NcMod) -> (Row, String) {
     let costumes = if m.typ == catalog::T_COSTUME && m.bundle.is_empty() { catalog::costume_files(m) } else { Vec::new() };
     let fighters = costumes.iter().filter_map(|f| f.fighter).fold(0, |mask, f| mask | 1 << f);
     let files = costumes.iter().map(|f| f.id).collect();
-    (Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic, why: catalog::why_not(m), fighters, files }, url)
+    let looks = m.files.iter().filter(|f| m.typ != catalog::T_COSTUME && m.bundle.is_empty() && f.supported && f.cat == catalog::FC_STAGE);
+    let stages = looks.filter_map(|f| modreg::RETAIL.get(modreg::skin_file_retail(f.stem.as_bytes()) as usize)).fold(0, |mask, s| mask | 1 << s.0);
+    (Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic, why: catalog::why_not(m), fighters, files, stages }, url)
 }
 
 /// The installed mods by title, as the site describes them where it does. Only the search narrows them.
@@ -1160,7 +1164,7 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     if ok {
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
-        g.restart = true;
+        g.restart |= msg.contains("Restart");
         g.installed += 1;
     }
     if g.dq.next().is_none() {
@@ -1219,7 +1223,13 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log);
     }
     // the files: per-file download, else (a zip-only post, or the per-file address failed) an entry of the post's zip
-    let usable = if m.typ == catalog::T_COSTUME { catalog::costume_files(m) } else { m.files.iter().filter(|f| f.supported && f.cat != catalog::FC_COSTUME).collect() };
+    let usable: Vec<&catalog::NcFile> = m
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| catalog::usable(m, *i))
+        .map(|(_, f)| f)
+        .collect();
     let total = usable.len() as u32;
     let mut got: Vec<(&catalog::NcFile, Vec<u8>)> = Vec::new();
     let mut first_err = String::new();
@@ -1423,6 +1433,15 @@ mod tests {
         ] {
             let v = Engine::for_test(&[post]).view().unwrap();
             assert_eq!((v.all[0].fighters, &*v.all[0].files), (fighters, files), "{}", v.all[0].title);
+        }
+        // Battlefield is 31, Pokemon Stadium 3 with all its forms
+        let stage = |id, name: &str| format!(r#"{{"id":{id},"filename":"{name}","file_type":"stage_dat"}}"#);
+        for (post, stages) in [
+            (test_mod(1, "stage_skin", "Two", &format!("{},{},{}", stage(1, "Night GrNBa.dat"), stage(2, "GrPs.usd"), stage(3, "GrPs2.dat"))), 1 << 31 | 1 << 3),
+            (test_mod(1, "stage_skin", "Who knows", &stage(1, "night.dat")), 0),
+            (test_mod(1, "costume", "Climbers", &format!("{popo},{}", stage(5, "GrNBa.dat"))), 0),
+        ] {
+            assert_eq!(Engine::for_test(&[post]).view().unwrap().all[0].stages, stages);
         }
     }
 

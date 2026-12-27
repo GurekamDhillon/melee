@@ -226,6 +226,9 @@ pub fn audio_lib_off() -> bool {
 /// (melee_audio's sim) runs; `None` keeps the library off (AUDIO_LIB_OFF) or the TU port.
 pub static mut AUDIO_ROUTE: Option<fn(&str, &[u64]) -> Option<u64>> = None;
 
+/// The stage select leaves with a stage (`melee_engine::swaps::new_match`).
+pub static mut NEW_MATCH: Option<fn()> = None;
+
 pub fn audio_route(name: &str, a: &[u64]) -> Option<u64> {
     unsafe { AUDIO_ROUTE }.and_then(|f| f(name, a))
 }

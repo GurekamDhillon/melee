@@ -878,6 +878,9 @@ pub unsafe extern "C" fn Item_80267978(gobj: *mut HSD_GObj) {
     (*item_data).xBC_itemStateContainer = (*(*item_data).xB8_itemLogicTable).states;
 }
 
+/// (the item's parent, its article) -> the article with that player's look in it (melee_engine::part_looks).
+pub static mut PART_ARTICLE: Option<unsafe fn(*mut HSD_GObj, *mut Article) -> *mut Article> = None;
+
 /// Initialize item variables
 #[inline(never)]
 pub unsafe extern "C" fn Item_80267AA8(gobj: *mut HSD_GObj, spawnItem: *mut SpawnItem) {
@@ -892,6 +895,10 @@ pub unsafe extern "C" fn Item_80267AA8(gobj: *mut HSD_GObj, spawnItem: *mut Spaw
     ext::it_804D6D10 = ext::it_804D6D10.wrapping_add(1);
     (*item_data).entity = gobj;
     Item_80267978(gobj);
+    // port: a fighter's part can have another look
+    if let Some(look) = PART_ARTICLE {
+        (*item_data).xC4_article_data = look((*spawnItem).x0_parent_gobj, (*item_data).xC4_article_data);
+    }
     (*item_data).msid = -1;
     (*item_data).xC8_joint = (*(*(*item_data).xC4_article_data).x10_modelDesc).x0_joint;
     (*item_data).xCC_item_attr = (*(*item_data).xC4_article_data).x0_common_attr;

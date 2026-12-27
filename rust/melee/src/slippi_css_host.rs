@@ -423,6 +423,11 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
         }
         return Ok(());
     }
+    if let Some((mods, iso)) = crate::stage_looks::run_mods() {
+        if let Some(why) = crate::nucleus::installed::slippi_block(&mods, melee_engine::geno_host::boot_mods(), iso.as_deref()) {
+            return Err(why);
+        }
+    }
     // an agent run's search with the real Slippi login: only MELEE_AGENT_SLIPPI_DIRECT's Direct to its one code
     // (agent_direct.rs; the online menu checked the pick, this checks every search: Start again, an inherited one)
     if args.iter().any(|a| a == "--slippi-mm-real") && crate::agent_direct::agent_run() {

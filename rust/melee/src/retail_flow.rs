@@ -566,6 +566,7 @@ impl RetailPlay {
             melee_engine::engine::CARD_ON = card;
             melee_engine::engine::BOOT_SKIP_INTRO = self.skip_intro;
         }
+        self.stage_look_rules();
         let t_pre = t_boot.elapsed();
         let e = melee_engine::Engine::boot_modes(disc, 64 << 20, PadSystem::headless(), first)?;
         if std::env::var_os("MELEE_BOOT_TIMES").is_some() {
@@ -637,6 +638,16 @@ impl RetailPlay {
             return Some(&h.g.e);
         }
         self.sync.as_ref().and_then(|s| s.g.as_ref()).map(|g| &g.e)
+    }
+
+    /// What a stage that loads now is for, before every step.
+    fn stage_look_rules(&self) {
+        let demo = matches!(self.cur.0 as u32, melee_types::GM_TITLE | melee_types::GM_OPENING_MV);
+        // someone else has to come to the same match: a host with its own network, a replay that is played or recorded
+        let same = self.feed.is_some() || self.rec.is_some() || self.hosted || HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1");
+        // and to the same menus, where the cursors find the icons by their places in the file
+        let same_menus = same || self.net.as_ref().is_some_and(|n| n.css());
+        crate::stage_looks::set_run(same || self.net.is_some() || self.spec_client.is_some(), demo, !same_menus);
     }
 
     /// One engine tick with these pads: the mode loop, or the match frame(s) under the netplay / synctest session.
@@ -1223,6 +1234,7 @@ impl RetailPlay {
             melee_core::frameprof::test_tick(self.tick_no as u64);
         }
         let zstep = melee_core::tracy::zone("sim (engine step)");
+        self.stage_look_rules();
         let t_step = std::time::Instant::now();
         // MELEE_BOOT_TIMES' slow-tick line counts the tick's page faults (one system call a tick, only then)
         static BOOT_TIMES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1243,7 +1255,7 @@ impl RetailPlay {
         if self.cur.1 == melee_types::GS_SSS as u8 {
             // the stage under the cursor is hinted to the asset service (host side; the sim never sees it)
             let hover = unsafe { melee_modes::tu::mnstagesel::mnStageSel_HoverStKind() };
-            melee_engine::asset::sss_hover(hover);
+            melee_engine::asset::sss_hover(hover, crate::stage_looks::scans());
             melee_platform::script::HOVER.store(hover as i32, std::sync::atomic::Ordering::Relaxed);
             // test pads (`seekopen`, builds without real-net): steer to the nearest stage open to this player's step
             #[cfg(not(feature = "real-net"))]
@@ -1274,6 +1286,7 @@ impl RetailPlay {
             let _h = SysHeap::enter();
             let _ = melee_engine::skins_host::drain_pending();
         }
+        crate::stage_looks::tick();
         // the online menu's ladder row and the ladder's select (ladder_ranked.rs; nothing in an online fight)
         let fight = self.ladder_fight();
         let notice = self.ladder_ranked_tick(fight);

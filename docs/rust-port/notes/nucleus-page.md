@@ -33,8 +33,8 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 A installs; on a mod that waits or loads it cancels; on an installed one it turns it off or on. X twice removes.
 
-- The page says "Installed" only for what the running game has: a folder it mounted when it started, or a skin the registry
-  took (`skins_host::verdicts`). Everything else is "Next launch", "Turning off" or "Not loaded".
+- The page says "Installed" only for what the running game has: a folder it mounted when it started, a skin the registry
+  took (`skins_host::verdicts`), or a mod that needs no launch (below). Everything else is "Next launch", "Turning off" or "Not loaded".
 - Files are written into `.staging-*` and renamed into place under `mods/.write-lock`, an OS file lock that covers every
   thread and every running game. A second installer of the same files finds them there and writes nothing.
 - X only lists the mod in `mods/.removed/pending.txt`. The next start moves the folder into `mods/.removed/` before
@@ -46,6 +46,28 @@ A installs; on a mod that waits or loads it cancels; on an installed one it turn
 - `enabled.txt` is the player's: its comments stay, and one that cannot be read is an error, not "every mod is on".
 - Nothing starts or changes while online; a running install goes back in line.
 - A post that failed, or went in only in part, is downloaded again on the next try.
+
+## Without a restart
+
+Nucleus's loose mods for stages, songs, effect banks and menus are never mounted (`live_mods::kind`). Hand-made mods, zips
+and mods with a file the game keeps from its boot on (`.ssm`, `EfCoData`, `EfMnData`, `IfAll`) are.
+
+- `melee_engine/src/swaps.rs`: which installed file answers for a disc file. Each has an entry number of its own, so the
+  preload cache takes it as a new file. **A row may change only before the cache registers the file, not between that and
+  the opening.** Stages and banks change in `StageSkin_ApplyForLoad`, phase 1, just before the cache registers them; menu
+  files whenever no match is on. `swaps::new_match` makes the cache register again after a rematch on the same stage.
+- `melee/src/stage_looks.rs`: the shuffle, and the worker that reads, checks and hashes. A look is drawn the first time
+  someone asks and kept until a match uses it; a match is counted when a stage is chosen (`mnStageSel_Scene_OnExit`), at
+  `scenario::install`, or when a mode loads another stage. A demo of the title counts nothing.
+- Online, in replays, when recording or spectating, and with a host's own network: only stage files that pass
+  `stage_check`, no effect banks. Menu files not in replays, recordings or hosted runs, nor with `--np-css`. Stadium's other shapes (`GrPs1` to `GrPs4`)
+  stay the disc's online until a changed one has been proven.
+- `.looks/stages.json`: what each stage has shown, and whether the disc's look is ticked. `.looks/stage-checks.json`: the
+  check's answers, for one `STAGE_RULE`. Which looks are ticked is in `enabled.txt`, read again when another program writes it.
+- `installed::slippi_block`: no Slippi search while a mounted mod could change the match. An `IfAll` passes only with the
+  disc's countdown, whose animation the match waits for.
+- `tools/rust-port/stages/looks_proof.py`: real looks against the disc's file, frame by frame. Run it after a change to the
+  check or to how stages load; it needs an exe with the `pad-bot` feature and a folder of looks.
 
 ## The check
 

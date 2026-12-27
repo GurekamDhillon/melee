@@ -15,6 +15,7 @@ Downloads, by the number after the title:
   costumes                   a file with a costume's name and no model: it installs, and the game does not take it. With
                              --costumes DIR, DIR's file of that name (from your own disc) with the mod's number in it:
                              a skin of its own, which works. 17 takes about four seconds.
+  Sunset Battlefield         with --costumes DIR and a GrNBa.dat in it: that file, with the mod's number in it.
   everything else            404, so it fails. Patches can't be installed at all.
 
 The first rows in the default order (recently updated): 1 an 80-character title, 2 a Japanese title, 3 no picture,
@@ -25,6 +26,7 @@ import argparse
 import http.server
 import io
 import json
+import os
 import struct
 import time
 import urllib.parse
@@ -84,7 +86,7 @@ def costume(who):
 
 def download(n, costumes):
     typ, _, _, name, who = KINDS[(n - 1) % len(KINDS)]
-    if typ == "costume" and costumes:
+    if costumes and os.path.exists(f"{costumes}/{name}"):
         with open(f"{costumes}/{name}", "rb") as f:
             data = f.read()
         return data[:0x14] + struct.pack(">I", n) + data[0x18:]  # the archive's version, which nothing reads

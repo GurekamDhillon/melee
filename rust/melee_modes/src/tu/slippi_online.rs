@@ -17,6 +17,7 @@
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use melee_types::*;
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree, HSD_SisLib_803A5CC4};
+use super::name_keyboard::{Press, Typist};
 
 use super::mnmain::{
     mn_803EB444, mn_803EB57C, mn_803EB5A0, mn_803EB5C4, mn_803EB66C, mn_803EB6B0, mn_804A04F0, mn_80229624, mn_80229894, sfxBack,
@@ -451,28 +452,29 @@ unsafe fn gate_think(buttons: u32) -> bool {
 // ---- connect-code entry (plan step 7) ----------------------------------------------------------------------------
 // Hero's `load_code_entry` (mu_slippi_css.c) opens Melee's name-entry keyboard in a connect-code mode, and his
 // keyboard input (`css_codes.c` kb_input) collects code letters instead of a 4-letter name and leaves without making
-// a name tag. Here the keyboard is reached the way the Names screen's "New" reaches it (mnName_8023AC40, then
-// mnNameNew_EnterFromMnName): the vanilla keys, cursor and sounds; only the input routine is ours while the mode is on.
+// a name tag. The keyboard side is `name_keyboard.rs`; here are the rules of a code.
 // The US keyboard has no '#' key: the first digit after the tag letters puts the '#' in (a code is letters, '#',
-// digits). The name field shows the last four characters typed. Start (or the OK key) confirms, B erases (leaves when
-// empty), X clears.
+// digits). The name field shows the whole code.
 
-/// 0: off, 1: the Names screen is opening and the keyboard follows on its first frame, 2: the keyboard takes input.
-static CODE_STATE: AtomicI32 = AtomicI32::new(0);
 static mut CODE: [u8; CODE_MAX] = [0; CODE_MAX];
 static mut CODE_LEN: usize = 0;
+static CODE_TYPIST: Typist = Typist {
+    key: code_key,
+    erase: code_erase,
+    clear: || unsafe { CODE_LEN = 0 },
+    text: || unsafe { &CODE[..CODE_LEN] },
+    ready: || code_complete(unsafe { &CODE[..CODE_LEN] }),
+    leave: code_leave,
+    field: CODE_MAX,
+    pitch: 0.5,
+    font: Vec2 { x: 0.028, y: 0.05 },
+};
 /// The confirmed code (Direct's search target), once.
 /// (Host-read, off the image, no heap: `slippi_css::HostCell`.)
 pub(super) static CODE_DONE: super::slippi_css::HostCell<Option<super::slippi_css::Text<32>>> = super::slippi_css::HostCell::new(&melee_hoststate::DIRECT_CODE, || None);
 /// Hero's name field holds 8 characters (tag, '#', digits).
 pub const CODE_MAX: usize = 8;
 
-pub fn code_entry_pending() -> bool {
-    CODE_STATE.load(Ordering::Relaxed) == 1
-}
-pub fn code_entry_active() -> bool {
-    CODE_STATE.load(Ordering::Relaxed) == 2
-}
 /// Direct's code set by the host instead of the code screen (the ladder's pairing, melee/src/ladder_client.rs): the
 /// same slot the code screen's confirm fills, taken with the pick.
 pub fn set_direct_code(code: &str) {
@@ -486,24 +488,9 @@ pub fn take_direct_code() -> Option<String> {
 
 unsafe fn open_code_entry(gp: *mut HSD_GObj) {
     CODE_LEN = 0;
-    CODE_STATE.store(1, Ordering::Relaxed);
     eprintln!("online menu: Direct: connect-code entry");
-    super::mnname::mnName_8023AC40();
+    super::name_keyboard::begin(&CODE_TYPIST);
     HSD_GObjFree(gp);
-}
-
-/// The Names screen's think on its first frame while code entry is pending: press its "New" (the vanilla path).
-pub unsafe fn code_entry_from_names() {
-    use super::mnname::*;
-    let gobj2 = (*mnName_804D6BF8).user_data as *mut MnName_GObj;
-    mnName_80239878(1, gobj2 as *mut HSD_GObj);
-    mnName_80238A04(gobj2 as *mut HSD_GObj, 0x18, 1);
-    if !(*gobj2).text2.is_null() {
-        HSD_SisLib_803A5CC4((*gobj2).text2);
-    }
-    let count = mnName_CountValid();
-    super::mnnamenew::mnNameNew_EnterFromMnName(count as s32 as *mut core::ffi::c_void);
-    CODE_STATE.store(2, Ordering::Relaxed);
 }
 
 /// A key's glyph as a code character: fullwidth or ASCII letters and digits (Hero `kb_symbol`, without his share-code
@@ -545,50 +532,14 @@ pub fn code_complete(code: &[u8]) -> bool {
     }
 }
 
-unsafe fn code_show(data: *mut NameNewEntry) {
-    use super::mnnamenew::*;
-    let code = &CODE[..CODE_LEN];
-    // the field's four slots keep the vanilla cursor; the whole code is drawn by code_draw (mnNameNew_8023CE4C)
-    let shown = &code[code.len().saturating_sub(4)..];
-    let text = &raw mut mnNameNew_CurrentNameText as *mut u8;
-    for slot in 0..4 {
-        let p = text.add(slot * 3);
-        match shown.get(slot) {
-            Some(&c) => {
-                // the fullwidth form, as the keyboard types it (U+FF03 '#', U+FF10.. digits, U+FF21.. letters)
-                let cp = 0xFF00 + (c as u32 - 0x20);
-                let mut buf = [0u8; 4];
-                let e = char::from_u32(cp).unwrap().encode_utf8(&mut buf);
-                core::ptr::copy_nonoverlapping(e.as_ptr(), p, 3);
-            }
-            None => *p = mnNameNew_NullCharacter[0] as u8,
-        }
+unsafe fn code_key(glyph: &[u8]) -> Press {
+    match glyph_to_code_char(glyph) {
+        Some(c) if code_push(&mut CODE, &mut CODE_LEN, c) => if CODE_LEN == CODE_MAX { Press::Full } else { Press::Taken },
+        _ => Press::Refused,
     }
-    (*data).cursor_pos = shown.len().min(3) as u8;
-    mnNameNew_8023CE4C();
-}
-
-/// The name field while code entry is on: every character of the code (up to [`CODE_MAX`]) at half the slot pitch,
-/// not just the last four (Hero shows the whole code). Returns false when code entry is off (the vanilla draw runs).
-pub unsafe fn code_draw(text: *mut HSD_Text, slot_pitch: f32) -> bool {
-    use melee_runtime::tu::hsd_3A64 as sis;
-    if !code_entry_active() {
-        return false;
-    }
-    (*text).font_size.x = 0.028;
-    let pitch = slot_pitch * 0.5;
-    for (i, &c) in CODE[..CODE_LEN].iter().enumerate() {
-        let ch = char::from_u32(0xFF00 + (c as u32 - 0x20)).unwrap();
-        let mut b = [0u8; 4];
-        let n = sis::HSD_SisLib_803A6B98(text, pitch * i as f32 / (*text).font_size.x, 0.0, Some(ch.encode_utf8(&mut b)));
-        let col = super::mnnamenew::mnNameNew_804D4F78;
-        sis::HSD_SisLib_803A74F0(text, n, &col);
-    }
-    true
 }
 
 unsafe fn code_leave(confirmed: bool) {
-    CODE_STATE.store(0, Ordering::Relaxed);
     super::mnnamenew::mnNameNew_8023B224(0); // back to the Names screen; no name tag is made
     if confirmed {
         let code = String::from_utf8_lossy(&CODE[..CODE_LEN]).into_owned();
@@ -606,90 +557,16 @@ unsafe fn code_leave(confirmed: bool) {
     }
 }
 
-unsafe fn code_confirm() -> bool {
-    if code_complete(&CODE[..CODE_LEN]) {
-        lbAudioAx_80024030(1);
-        code_leave(true);
-        true
-    } else {
-        lbAudioAx_80024030(3);
-        false
+unsafe fn code_erase() -> bool {
+    if CODE_LEN == 0 {
+        return false;
     }
-}
-
-/// The keyboard's input while code entry is on (Hero `kb_input`, for connect codes).
-pub unsafe fn code_input() {
-    use super::mnnamenew::*;
-    let data = (*mnNameNew_804D6C08).user_data as *mut NameNewEntry;
-    let hov = &raw mut mn_804A04F0.hovered_selection;
-    let b = mn_80229624(mnNameNew_PortInUse as u32);
-    mn_804A04F0.buttons = b as u64;
-    if b & MenuInput_AButton as u32 != 0 {
-        let sel = *hov;
-        if sel < 0x32 {
-            let mut g = [0 as core::ffi::c_char; 8];
-            AddCharacterToName(g.as_mut_ptr(), sel as u8, 0, (*data).mode);
-            let g: [u8; 8] = core::mem::transmute(g);
-            match glyph_to_code_char(&g) {
-                Some(c) if code_push(&mut CODE, &mut CODE_LEN, c) => {
-                    lbAudioAx_80024030(1);
-                    if CODE_LEN == CODE_MAX {
-                        *hov = 0x39;
-                    }
-                }
-                _ => lbAudioAx_80024030(3),
-            }
-        } else if sel == 0x36 {
-            if CODE_LEN > 0 {
-                code_erase();
-                lbAudioAx_80024030(0);
-            } else {
-                lbAudioAx_80024030(3);
-            }
-        } else if sel == 0x38 || sel == 0x39 {
-            if code_confirm() {
-                return;
-            }
-        } else if sel == 0x32 {
-            lbAudioAx_80024030(0);
-            return code_leave(false);
-        } else {
-            lbAudioAx_80024030(3);
-        }
-    } else if b & MenuInput_StartButton as u32 != 0 {
-        if code_confirm() {
-            return;
-        }
-    } else if b & MenuInput_Back as u32 != 0 {
-        lbAudioAx_80024030(0);
-        if CODE_LEN == 0 {
-            return code_leave(false);
-        }
-        code_erase();
-    } else if b & MenuInput_XButton as u32 != 0 {
-        CODE_LEN = 0;
-        lbAudioAx_80024030(0);
-    } else if b & (MenuInput_Up | MenuInput_Down | MenuInput_Left | MenuInput_Right) as u32 != 0 {
-        let next = mnNameNew_8023BAA8(data, b as i32, *hov as u8) as u16;
-        if next != *hov {
-            lbAudioAx_80024030(2);
-            mnNameNew_8023B0F8(mnNameNew_804D6C08, next as u8);
-            *hov = next;
-            if next < 0x32 {
-                (*data).last_key_sel = next as u8;
-            }
-            mnNameNew_8023B314(data, next as i32);
-        }
-    }
-    code_show(data);
-}
-
-unsafe fn code_erase() {
     CODE_LEN -= 1;
     // the '#' goes with the last digit
     if CODE_LEN > 0 && CODE[CODE_LEN - 1] == b'#' {
         CODE_LEN -= 1;
     }
+    true
 }
 
 /// The ladder row's label strip (`label`: the row plate's part 1, its frame set by the menu; mnmain.rs): with the

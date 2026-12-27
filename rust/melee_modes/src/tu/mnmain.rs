@@ -2201,7 +2201,13 @@ pub unsafe extern "C" fn fn_80229BF4(mut gobj: *mut HSD_GObj) {
     {
         (*data).prev_menu = (*data).cur_menu;
         (*data).cur_menu = mn_804A04F0.cur_menu;
-        if mn_804A04F0.entering_menu as ::core::ffi::c_int != 0 as ::core::ffi::c_int {
+        // port: between the Nucleus page, its Sort and filter page and its keyboard the panel plays no window
+        let cut = super::mnnucleus::panel_cut((*data).prev_menu as u8, (*data).cur_menu as u8);
+        if let super::mnnucleus::Cut::Same = cut {
+        } else if let super::mnnucleus::Cut::Idle = cut {
+            HSD_JObjReqAnimAll(sp1C, mn_803EAE8C[panel_kind((*data).cur_menu as usize)][2].start_frame);
+            (*data).state = 2 as MenuState8;
+        } else if mn_804A04F0.entering_menu as ::core::ffi::c_int != 0 as ::core::ffi::c_int {
             HSD_JObjReqAnimAll(
                 sp1C,
                 mn_803EAE8C[panel_kind((*data).cur_menu as usize)][0 as ::core::ffi::c_int as usize]
@@ -2247,7 +2253,7 @@ pub unsafe extern "C" fn fn_80229BF4(mut gobj: *mut HSD_GObj) {
     }
     // port: the Nucleus page's title and table, while its windows play (its exit is the next menu's state 1)
     let ours = if (*data).state as ::core::ffi::c_int == 1 { (*data).prev_menu } else { (*data).cur_menu };
-    super::mnnucleus::panel_after(temp_r28, nucleus_enabled() && ours as u8 == super::mnnucleus::MENU_KIND_NUCLEUS);
+    super::mnnucleus::panel_after(temp_r28, ours as u8);
     mn_8022ED6C(sp20 as *mut HSD_JObj, &raw mut mn_803EB354);
 }
 pub unsafe extern "C" fn mn_80229DC0() -> *mut HSD_GObj {
@@ -3586,8 +3592,8 @@ pub unsafe extern "C" fn mn_8022C010(
         return selection;
     }
     match menu_kind {
-        // port: the Nucleus page keeps its row's light
-        10 if nucleus_enabled() => return NUCLEUS_SEL,
+        // port: the Nucleus page and its two pages keep its row's light
+        10 | 11 | 18 if super::mnnucleus::lights(menu_kind as u8) => return NUCLEUS_SEL,
         1 | 6 | 7 | 8 | 9 | 10 | 33 => return 0 as ::core::ffi::c_int,
         2 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 => return 1 as ::core::ffi::c_int,
         3 => return 2 as ::core::ffi::c_int,

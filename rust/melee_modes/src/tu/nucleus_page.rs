@@ -13,6 +13,9 @@ pub const FIGHTERS: [&str; 27] = [
     "Luigi", "Marth", "Zelda", "Young Link", "Dr. Mario", "Falco", "Pichu", "Mr. Game & Watch", "Ganondorf", "Roy",
 ];
 
+/// The Show filter's label.
+pub const CAN_INSTALL: &str = "Can be installed";
+
 /// The page's categories (L / R, wraps).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -52,12 +55,28 @@ impl PageQuery {
         PageQuery { tab: Tab::All, sort: Sort::Updated, fighter: None, can_install: false, text: String::new() }
     }
 
-    /// The fighter filter, on the categories where it means something.
+    /// Whether the fighter filter means something on this category.
+    pub fn takes_fighter(&self) -> bool {
+        !matches!(self.tab, Tab::Stages | Tab::Menus | Tab::Music)
+    }
+
+    /// The fighter filter, where it means something.
     pub fn used_fighter(&self) -> Option<u8> {
-        match self.tab {
-            Tab::Stages | Tab::Menus | Tab::Music => None,
-            _ => self.fighter,
+        self.fighter.filter(|_| self.takes_fighter())
+    }
+
+    /// What [`PageQuery::narrowed`] is about, a line each: the search as the keyboard shows it, the fighter, and
+    /// whether only mods that can be installed are listed.
+    pub fn filters(&self, max: usize) -> Vec<String> {
+        let mut parts = Vec::new();
+        if !self.text.is_empty() {
+            parts.push(format!("\"{}\"", self.text.to_ascii_uppercase()));
         }
+        parts.extend(self.used_fighter().and_then(|f| FIGHTERS.get(f as usize)).map(|f| f.to_string()));
+        if self.can_install {
+            parts.push(CAN_INSTALL.into());
+        }
+        parts.iter().map(|p| fit(p, max)).collect()
     }
 
     /// Whether a filter can be hiding mods.
@@ -141,7 +160,7 @@ pub struct Page {
     cur: usize,
     /// No answer to `query` yet.
     waiting: bool,
-    /// The site just stopped answering: the description line says so until the cursor moves.
+    /// The site just stopped answering: the description line says so until a direction is pressed.
     notice: bool,
 }
 
@@ -154,7 +173,7 @@ impl Page {
         let moved = to != self.cur;
         self.cur = to;
         self.scroll();
-        self.notice &= !moved;
+        self.notice = false; // also where the cursor cannot move, as in a list of one
         moved
     }
 
@@ -217,6 +236,11 @@ impl Page {
     /// The row on screen line `i` (0..LINES).
     pub fn line(&self, i: usize) -> Option<&Row> {
         if i < LINES { self.rows.get(self.top + i) } else { None }
+    }
+
+    /// Whether the list goes on above and below the screen.
+    pub fn more(&self) -> (bool, bool) {
+        (self.top > 0, self.top + LINES < self.rows.len())
     }
 
     /// The screen line of the selected row.
@@ -419,7 +443,6 @@ mod tests {
         let mut p = page();
         let away = |p: &Page| Feed { net: Net::Unreachable, ..feed(p, 1..=20) };
         p.take(away(&p));
-        assert!(!p.step(-1)); // did not move
         assert_eq!(p.status(), AWAY);
         p.step(1);
         assert_eq!(p.status(), ROW);
@@ -440,6 +463,36 @@ mod tests {
         assert_eq!(p.status(), ROW);
         p.take(Feed { rows: Default::default(), ..away(&p) }); // no row to show instead
         assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
+    }
+
+    /// A list of one: the cursor cannot move, but the notice was read.
+    #[test]
+    fn any_direction_clears_the_notice() {
+        let presses: [fn(&mut Page) -> bool; 4] = [|p| p.step(1), |p| p.step(-1), |p| p.jump(1), |p| p.jump(-1)];
+        for press in presses {
+            let mut p = page();
+            p.take(Feed { net: Net::Unreachable, ..feed(&p, 1..=1) });
+            assert_eq!(p.status(), "SSBM Nucleus can't be reached. Showing saved mods.");
+            assert!(!press(&mut p));
+            assert_eq!(p.status(), "Fox, by Someone. 1234 downloads.");
+        }
+    }
+
+    #[test]
+    fn the_filter_lines() {
+        let mut q = PageQuery::new();
+        assert!(q.filters(20).is_empty());
+        q.sort = Sort::Title;
+        assert!(q.filters(20).is_empty());
+        q.text = "cool".into();
+        assert_eq!(q.filters(20), ["\"COOL\""]);
+        q.fighter = Some(24);
+        q.can_install = true;
+        assert_eq!(q.filters(20), ["\"COOL\"", "Mr. Game and Watch", CAN_INSTALL]);
+        q.text = "x".repeat(24);
+        assert!(q.filters(20).iter().all(|f| f.len() <= 20 && in_font(f)));
+        q.tab = Tab::Stages;
+        assert_eq!(q.filters(40), [format!("\"{}\"", "X".repeat(24)), CAN_INSTALL.to_string()]);
     }
 
     #[test]

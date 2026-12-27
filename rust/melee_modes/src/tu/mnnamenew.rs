@@ -2179,8 +2179,8 @@ pub unsafe extern "C" fn mnNameNew_MainInput(mut arg0: *mut HSD_GObj) {
         mnNameNew_GlyphVariantInput(arg0);
         return;
     }
-    if super::slippi_online::code_entry_active() {
-        super::slippi_online::code_input();
+    if super::name_keyboard::active() {
+        super::name_keyboard::input();
         return;
     }
     mn_804A04F0.buttons = mn_80229624(mnNameNew_PortInUse as u32) as u64;
@@ -2587,8 +2587,8 @@ pub unsafe extern "C" fn mnNameNew_8023CE4C() {
     (*text).font_size.x = 0.04_f32 as f32;
     (*text).font_size.y = 0.05_f32 as f32;
     (*text).text_color = mnNameNew_804D4F6C;
-    // Slippi Direct's connect code: the whole code, not the four name slots
-    if super::slippi_online::code_draw(text, char_spacing) {
+    // port: a connect code or a search: the whole text, not the four name slots
+    if super::name_keyboard::draw(text, char_spacing) {
         i = 4;
     }
     while i < 4 {
@@ -3192,6 +3192,7 @@ pub unsafe extern "C" fn fn_8023DBE8(mut arg0: *mut HSD_GObj) {
         HSD_JObjReqAnimAll(jobj, mnNameNew_804D4C10 + cursor as f32);
         HSD_JObjAnimAll(jobj);
     }
+    super::mnnucleus_search::caret(gobj); // port: the search's cursor follows its text
 }
 pub unsafe extern "C" fn mnNameNew_8023E0D8(mut arg0: *mut NameNewEntry) {
     melee_core::ct!("mnNameNew_8023E0D8");

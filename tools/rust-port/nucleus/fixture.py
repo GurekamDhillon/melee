@@ -9,7 +9,8 @@ pictures. Every title, name and picture is generated here. No downloads: install
 mod's number, so a card can be checked against its row. --slow-ms delays every answer.
 
 The first rows in the default order (recently updated): 1 an 80-character title, 2 a Japanese title, 3 no picture,
-4 a broken picture. The rest go round the categories.
+4 a broken picture. The rest go round the categories. Searching "cool" finds 9, 21 and 41;
+9 and 41 are Fox's.
 """
 import argparse
 import http.server
@@ -66,7 +67,7 @@ def png(n, w, h):
 
 def mod(n, base):
     typ, title, ftype, name, who = KINDS[(n - 1) % len(KINDS)]
-    title = {1: LONG, 2: JAPANESE}.get(n, f"{title} {n}")
+    title = {1: LONG, 2: JAPANESE, 9: "Cool Fox", 21: "Cool Menus", 41: "A Very Cool Fox"}.get(n, f"{title} {n}")
     pic = f"{base}/pic/{n}.png"
     f = {"id": 10000 + n, "filename": name, "file_type": ftype, "character": who, "color": None, "csp_url": None, "stock_url": None}
     shots = [] if n == 3 else [pic]

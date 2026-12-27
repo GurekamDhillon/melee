@@ -1,0 +1,238 @@
+//! port: the Nucleus page's search (Z on the list), on Melee's name-entry keyboard (name_keyboard.rs). No name tag is
+//! made, and the Names screen behind the keyboard is never on screen: its object goes as soon as the keyboard is up.
+#![allow(static_mut_refs, clippy::missing_safety_doc)]
+
+use super::mnevent::ext::HSD_GObjFree;
+use super::mnmain::{mn_804A04F0, mn_804D6BC8};
+use super::mnnucleus::{gobj_free, reopen, text_alive, texts_free};
+use super::name_keyboard::{self, Press, Typist};
+use super::nucleus_page::PageQuery;
+use core::ffi::c_void;
+use core::ptr::null_mut;
+use melee_runtime::tu::gobj_native::HSD_GObj_CurrentInvokedProcGObj;
+use melee_types::*;
+
+pub const SEARCH_MAX: usize = 24;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Key {
+    Char(char),
+    Space,
+    Erase,
+}
+
+/// False: refused.
+pub fn type_key(text: &mut String, k: Key) -> bool {
+    let c = match k {
+        Key::Erase => return text.pop().is_some(),
+        Key::Space if text.is_empty() || text.ends_with(' ') => return false,
+        Key::Space => ' ',
+        Key::Char(c) => c,
+    };
+    let fits = text.len() < SEARCH_MAX;
+    if fits {
+        text.push(c);
+    }
+    fits
+}
+
+/// What a key of the keyboard types, by its glyph; None: nothing the search can use. A blank key is a space, as in a
+/// name tag.
+fn glyph_key(glyph: &[u8]) -> Option<Key> {
+    let c = core::str::from_utf8(glyph.split(|&b| b == 0).next()?).ok()?.chars().next()?;
+    match c {
+        '\u{3000}' => Some(Key::Space),
+        '\u{ff0d}' => Some(Key::Char('-')),
+        '\u{ff0e}' => Some(Key::Char('.')),
+        _ => super::slippi_online::glyph_to_code_char(glyph).map(|c| Key::Char(c as char)),
+    }
+}
+
+/// The typed text as the engine is asked for it.
+fn searched(text: &str) -> String {
+    text.trim().to_ascii_lowercase()
+}
+
+/// A search as the keyboard shows it.
+fn typed(text: &str) -> String {
+    text.chars().filter(char::is_ascii).take(SEARCH_MAX).collect::<String>().to_ascii_uppercase()
+}
+
+/// The name field shows this many characters, this many name slots apart.
+const FIELD: usize = 12;
+const PITCH: f32 = 0.3;
+
+struct Search {
+    q: PageQuery,
+    text: String,
+    left: Option<Left>,
+}
+/// The keyboard is left: its texts, and the frames since.
+struct Left {
+    texts: [*mut HSD_Text; 3],
+    frames: u32,
+}
+
+static mut SEARCH: Option<Search> = None;
+/// The keyboard's object, until the engine destroys it.
+static mut KEYBOARD: *mut HSD_GObj = null_mut();
+
+static TYPIST: Typist = Typist {
+    key: |glyph| {
+        let (Some(s), Some(k)) = (unsafe { SEARCH.as_mut() }, glyph_key(glyph)) else { return Press::Refused };
+        match type_key(&mut s.text, k) {
+            false => Press::Refused,
+            true if s.text.len() == SEARCH_MAX => Press::Full,
+            true => Press::Taken,
+        }
+    },
+    erase: || unsafe { SEARCH.as_mut() }.is_some_and(|s| type_key(&mut s.text, Key::Erase)),
+    clear: || if let Some(s) = unsafe { SEARCH.as_mut() } { s.text.clear() },
+    text: || unsafe { SEARCH.as_ref() }.map_or(&[], |s| s.text.as_bytes()),
+    ready: || true,
+    leave: left,
+    field: FIELD,
+    pitch: PITCH,
+    font: Vec2 { x: 0.022, y: 0.044 },
+};
+
+/// The search has the keyboard.
+pub unsafe fn active() -> bool {
+    SEARCH.as_ref().is_some_and(|s| s.left.is_none())
+}
+
+unsafe extern "C" fn keyboard_gone(data: *mut c_void) {
+    KEYBOARD = null_mut();
+    super::mnnamenew::ext::HSD_Free(data);
+}
+
+/// The caller frees its own think object. The rest of the question comes back as it is.
+pub unsafe fn open(q: &PageQuery) {
+    finish_now();
+    mn_804D6BC8.cooldown = 5;
+    mn_804A04F0.entering_menu = 1;
+    SEARCH = Some(Search { q: q.clone(), text: typed(&q.text), left: None });
+    name_keyboard::begin(&TYPIST);
+    name_keyboard::from_names();
+    HSD_GObjFree(super::mnname::mnName_804D6BF8);
+    KEYBOARD = super::mnnamenew::mnNameNew_804D6C08;
+    (*KEYBOARD).user_data_remove_func = Some(keyboard_gone);
+    let data = (*KEYBOARD).user_data as *mut NameNewEntry;
+    if (*data).mode != 2 {
+        // a Japanese save opens on kana, which the search cannot use
+        super::mnnamenew::mnNameNew_KeySetup(data, 2);
+        super::mnnamenew::mnNameNew_8023B0F8(KEYBOARD, (*data).x1);
+        super::mnnamenew::mnNameNew_8023B314(data, (*data).x1 as i32);
+    }
+    name_keyboard::show(data);
+    eprintln!("nucleus search: open, text {:?}", q.text);
+}
+
+unsafe fn leaving(data: *mut NameNewEntry) {
+    if let Some(s) = SEARCH.as_mut() {
+        s.left = Some(Left { texts: [(*data).key_text, (*data).name_disp_text, (*data).desc_text], frames: 0 });
+    }
+}
+
+unsafe fn left(confirmed: bool) {
+    let Some(s) = SEARCH.as_mut() else { return };
+    let data = (*KEYBOARD).user_data as *mut NameNewEntry;
+    leaving(data);
+    let mut q = s.q.clone();
+    if confirmed {
+        q.text = searched(&s.text);
+    }
+    eprintln!("nucleus search: {} {:?}", if confirmed { "confirmed" } else { "cancelled" }, q.text);
+    mn_804A04F0.x10 = 0; // the keyboard starts its exit
+    reopen(q, 0x14);
+    HSD_GObjFree(HSD_GObj_CurrentInvokedProcGObj);
+}
+
+/// The field's cursor stands on one of the four name slots; ours follows the text.
+pub unsafe fn caret(keyboard: *mut HSD_GObj) {
+    let Some(s) = SEARCH.as_ref().filter(|_| active()) else { return };
+    let data = (*keyboard).user_data as *mut NameNewEntry;
+    let slot = |i: usize| (*((*data).jobjs[14 + i] as *mut HSD_JObj)).translate.x;
+    let j = (*data).jobjs[13] as *mut HSD_JObj;
+    let at = s.text.len().min(FIELD) as f32 + 0.3;
+    super::hsd::HSD_JObjSetTranslateX(j, slot(0) + (slot(1) - slot(0)) * PITCH * at);
+    super::hsd::HSD_JObjSetScaleX(j, CARET_W);
+}
+const CARET_W: f32 = 0.4;
+
+/// Once a frame from the menu scene: report when the keyboard is gone.
+pub unsafe fn tick() {
+    let Some(l) = SEARCH.as_mut().and_then(|s| s.left.as_mut()) else { return };
+    l.frames += 1;
+    if KEYBOARD.is_null() || l.frames > 60 {
+        let texts = l.texts.iter().filter(|&&t| !t.is_null() && text_alive(t)).count();
+        eprintln!("nucleus search: closed, gobjs {}, texts {texts}", !KEYBOARD.is_null() as u32);
+        SEARCH = None;
+    }
+}
+
+/// The scene is ending under the keyboard, or the page is opened again: free everything now.
+pub unsafe fn finish_now() {
+    if SEARCH.is_none() {
+        return;
+    }
+    if active() {
+        name_keyboard::off();
+        if !KEYBOARD.is_null() {
+            let data = (*KEYBOARD).user_data as *mut NameNewEntry;
+            leaving(data);
+            texts_free(&[(*data).key_text, (*data).name_disp_text, (*data).desc_text]);
+            ((*data).key_text, (*data).name_disp_text, (*data).desc_text) = (null_mut(), null_mut(), null_mut());
+        }
+    }
+    gobj_free(KEYBOARD);
+    KEYBOARD = null_mut();
+    tick();
+    SEARCH = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typing() {
+        let mut t = String::new();
+        assert!(!type_key(&mut t, Key::Erase));
+        assert!(!type_key(&mut t, Key::Space)); // leading
+        for _ in 0..SEARCH_MAX {
+            assert!(type_key(&mut t, Key::Char('A')));
+        }
+        assert!(!type_key(&mut t, Key::Char('A')) && !type_key(&mut t, Key::Space));
+        assert_eq!(t.len(), 24);
+        assert!(type_key(&mut t, Key::Erase));
+        assert!(type_key(&mut t, Key::Space));
+        assert!(type_key(&mut t, Key::Erase) && type_key(&mut t, Key::Erase));
+        assert!(type_key(&mut t, Key::Space));
+        assert!(!type_key(&mut t, Key::Space)); // doubled
+        assert!(type_key(&mut t, Key::Char('9')));
+        assert_eq!(t, format!("{} 9", "A".repeat(22)));
+    }
+
+    /// The US keyboard's keys: what the search has no use for is refused.
+    #[test]
+    fn keys() {
+        let key = |s: &str| glyph_key(s.as_bytes());
+        assert_eq!(key("\u{ff21}\0"), Some(Key::Char('A')));
+        assert_eq!(key("\u{ff19}"), Some(Key::Char('9')));
+        assert_eq!((key("\u{ff0d}"), key("\u{ff0e}")), (Some(Key::Char('-')), Some(Key::Char('.'))));
+        assert_eq!(key("\u{3000}"), Some(Key::Space));
+        for s in ["\u{ff01}", "\u{ff1f}", "\u{ff06}", "\u{ff04}", "\u{ff20}", "\u{ff1d}", "\u{ff0b}", "\u{ff05}", "\u{3042}", "\u{30a2}", "\0", ""] {
+            assert_eq!(key(s), None, "{s:?}");
+        }
+    }
+
+    /// The engine searches in lower case; the keyboard shows capitals. A space left at the end is not searched.
+    #[test]
+    fn the_text_goes_out_and_comes_back() {
+        assert_eq!(searched("NEON FOX "), "neon fox");
+        assert_eq!(searched(""), "");
+        assert_eq!(typed("neon fox"), "NEON FOX");
+        assert_eq!(typed(&"x".repeat(40)).len(), SEARCH_MAX);
+    }
+}

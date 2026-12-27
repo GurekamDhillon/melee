@@ -52,11 +52,6 @@ const NEARER: f32 = 0.989;
 static mut LISTS: [Option<Open>; 4] = [const { None }; 4];
 static mut SHARED: Option<Shared> = None;
 static mut ORDERS: [Option<Ordered>; 4] = [None; 4];
-
-/// No door waits for `post` any more.
-unsafe fn forget(post: i64) {
-    ORDERS.iter_mut().filter(|o| o.is_some_and(|o| o.post == post)).for_each(|o| *o = None);
-}
 static mut CANVAS: i32 = -1;
 /// The page each port had open last.
 static mut TABS: [Tab; 4] = [Tab::Skins; 4];
@@ -77,6 +72,9 @@ pub(super) unsafe fn setup(cam: *mut HSD_GObj) {
     CANVAS = ext::HSD_SisLib_803A611C(0, cam, 7, 8, 0x80, GX_LINK, 0x81, 0);
     (AGE, ORDERS) = (0, [None; 4]);
     (PREV, HOLD, QUIET) = ([!0; 4], [false; 4], [0; 4]);
+    if let Some(h) = nucleus_page::host() {
+        (h.stages)(); // ready when a list opens
+    }
 }
 
 pub(super) unsafe fn is_open(port: usize) -> bool {
@@ -317,6 +315,11 @@ unsafe fn news() {
             }
         }
     }
+}
+
+/// No door waits for `post` any more.
+unsafe fn forget(post: i64) {
+    ORDERS.iter_mut().filter(|o| o.is_some_and(|o| o.post == post)).for_each(|o| *o = None);
 }
 
 /// A skin door `d` waits for has arrived: it wears it, if nothing changed meanwhile.

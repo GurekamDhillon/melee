@@ -156,6 +156,8 @@ struct State {
     /// The stages for the lists of the select screens, from the first time one is open; and that they are to be made.
     list: Option<Arc<Vec<StageRow>>>,
     list_due: bool,
+    /// What the lists turned on or off and is still to be written: the stage's row, the look, on.
+    ticks: VecDeque<(usize, String, bool)>,
     rescan: bool,
     quit: bool,
 }
@@ -166,6 +168,13 @@ impl State {
         let last = self.last;
         let again = |a: Ask| last.is_some_and(|l| (l.row, l.no) == (a.row, a.no));
         self.ready.iter_mut().find(|r| (r.ask.row, r.ask.strict, again(r.ask)) == (ask.row, ask.strict, again(ask)))
+    }
+
+    /// A tick of the lists. They show it at once, and the worker writes it.
+    fn tick(&mut self, row: usize, id: String, on: bool) {
+        let list = self.list.iter_mut().flat_map(|l| Arc::make_mut(l)).filter(|s| s.kind as i32 == RETAIL[row].0);
+        list.flat_map(|s| &mut s.looks).filter(|l| l.id == id).for_each(|l| l.on = on);
+        self.ticks.push_back((row, id, on));
     }
 }
 
@@ -187,8 +196,8 @@ static GAME: SysStatic<Option<Arc<Game>>> = SysStatic::new(|| None);
 static STRICT: AtomicBool = AtomicBool::new(true);
 /// The title's demo matches use no turn.
 static DEMO: AtomicBool = AtomicBool::new(false);
-/// What the lists turned on or off and is still to be written: the stage's row, the look, on.
-static TICKS: SysStatic<VecDeque<(usize, String, bool)>> = SysStatic::new(VecDeque::new);
+/// The lists' ticks on their way to [`tick`]: the game thread's alone.
+static TICKS: SysStatic<Vec<(usize, String, bool)>> = SysStatic::new(Vec::new);
 /// How often the mods folder was read: the mod page reads it again then.
 static SCANS: AtomicU64 = AtomicU64::new(0);
 
@@ -337,7 +346,7 @@ impl Game {
                         eprintln!("stage looks: the rotation was not saved: {e}");
                     }
                 }
-            } else if let Some((row, id, on)) = TICKS.with(|t| t.pop_front()) {
+            } else if let Some((row, id, on)) = s.ticks.pop_front() {
                 drop(s);
                 self.turn(row, id, on);
             } else if let Some(&ask) = s.asks.front() {
@@ -508,9 +517,8 @@ pub fn list() -> Option<Arc<Vec<StageRow>>> {
 /// A look of the stage with that external id on or off, "" the disc's.
 pub fn tick_look(kind: u8, id: &str, on: bool) {
     let _h = SysScope::enter();
-    if let (Some(g), Some(row)) = (game(), RETAIL.iter().position(|r| r.0 == kind as i32)) {
-        TICKS.with(|t| t.push_back((row, id.to_string(), on)));
-        g.cv.notify_all();
+    if let Some(row) = RETAIL.iter().position(|r| r.0 == kind as i32) {
+        TICKS.with(|t| t.push((row, id.to_string(), on)));
     }
 }
 
@@ -573,12 +581,18 @@ pub fn reading() -> bool {
     game().is_some_and(|g| g.s.try_lock().map_or(true, |s| !s.asks.is_empty() || s.ready.iter().any(|r| !r.hinted)))
 }
 
-/// Every tick: tell the asset service of the looks that were read.
+/// Every tick: hand the lists' ticks to the worker, and tell the asset service of the looks that were read.
 pub fn tick() {
     let Some(g) = game() else { return };
     let _h = SysScope::enter();
     let new: Vec<_> = match g.s.try_lock() {
-        Ok(mut s) => s.ready.iter_mut().filter_map(|r| (!std::mem::replace(&mut r.hinted, true)).then(|| (r.ask, r.files.clone()))).collect(),
+        Ok(mut s) => {
+            for (row, id, on) in TICKS.with(std::mem::take) {
+                s.tick(row, id, on);
+                g.cv.notify_all();
+            }
+            s.ready.iter_mut().filter_map(|r| (!std::mem::replace(&mut r.hinted, true)).then(|| (r.ask, r.files.clone()))).collect()
+        }
         Err(_) => return,
     };
     for (Ask { row, low, .. }, files) in new {
@@ -988,6 +1002,14 @@ mod tests {
             assert_eq!(looks(), want(ticks));
         }
         assert_eq!(t.on(), [b.clone()]);
+        // the row changes before the worker has written it: a second press is the opposite
+        let mut s = g.lock();
+        s.list = Some(Arc::new(g.stages(&mut |_| Some(vec![0; 64]))));
+        let shown = s.list.clone().unwrap();
+        s.tick(ROW, a.clone(), true);
+        assert!(s.list.as_ref().unwrap()[0].looks.iter().any(|l| l.id == a && l.on) && !shown[0].looks.iter().any(|l| l.id == a && l.on));
+        assert_eq!(s.ticks.pop_front(), Some((ROW, a.clone(), true)));
+        drop(s);
         // removed on the mod page: gone from the list, and its post can be installed again
         installed::mark_removed(&t.0, &[b.clone()]).unwrap();
         assert_eq!(looks().len(), 2);

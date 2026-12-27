@@ -4,7 +4,7 @@ use super::super::looks::{self, Act, Page, Preview, Room, StageRow};
 use super::super::menu_parts::{gobj_free, gobj_new, show, text_on, Picture, WHITE};
 use super::super::mncharsel::{lists::{plate_of, VS_PLATE}, nd_swallow};
 use super::super::mnlooks::{Head, Place, Reader};
-use super::super::nucleus_page::{self, Feed, PageQuery};
+use super::super::nucleus_page::{self, Feed, Net, PageQuery};
 use super::super::slippi_css;
 use super::*;
 use std::sync::Arc;
@@ -49,6 +49,9 @@ pub(super) unsafe fn setup(cam: *mut HSD_GObj) {
         CANVAS = melee_runtime::tu::sislib::HSD_SisLib_803A611C(0, cam, 7, 8, 0x80, GX_LINK, GX_PRIO, 0);
         HINT = text_on(CANVAS, [-14.6, 17.4, 0.0], 0.04, WHITE);
         melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6B98(HINT, 0.0, 0.0, Some("Y: stage looks"));
+        if let Some(h) = nucleus_page::host() {
+            (h.stages)(); // ready when the list opens
+        }
     }
 }
 
@@ -88,7 +91,7 @@ pub(super) unsafe fn sss_frame() {
     }
     looks::set_busy_ports(busy);
     if !HINT.is_null() {
-        (*HINT).hidden = OPEN.is_some() as u8;
+        (*HINT).hidden = (OPEN.is_some() || mnStageSel_804D6CAF != 0) as u8;
     }
 }
 
@@ -152,9 +155,14 @@ unsafe fn step(button: u32, trigger: u32) -> Option<&'static str> {
     let stages = (host.stages)().filter(|new| !Arc::ptr_eq(new, &l.stages));
     let feed = (host.feed)();
     if stages.is_some() || feed.is_some() {
+        // told once, over the installed looks
+        let away = feed.as_ref().is_some_and(|f| f.net == Net::Unreachable) && l.feed.net != Net::Unreachable;
         l.stages = stages.unwrap_or(l.stages.clone());
         l.feed = feed.unwrap_or(l.feed.clone());
         l.reader.renew(Page::stages(&l.stages, Some(l.kind), &l.feed));
+        if away {
+            l.reader.said = looks::empty(Net::Unreachable).into();
+        }
     }
     if l.reader.list.ready() {
         match l.reader.input(button, trigger, &room(), &|_| true) {

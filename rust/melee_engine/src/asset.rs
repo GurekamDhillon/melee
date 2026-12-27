@@ -1541,13 +1541,15 @@ pub fn hint_stage(gr: i32) {
 /// The stage select, once per tick (the play loop): `stkind` is the stage of the icon under the cursor (-1: none or
 /// Random). Once the cursor has rested on a stage for [`HOVER_TICKS`] its file is hinted, so the worker has the
 /// plan before the player confirms (the retail flow registers the stage with the preload cache only at the confirm,
-/// in the tick that loads it: no lead). Host state only; never sim-visible.
-pub fn sss_hover(stkind: i32) {
-    use core::sync::atomic::{AtomicI32, Ordering::Relaxed};
+/// in the tick that loads it: no lead). `mods` changes with the player's mods, which can bring the stage another file.
+/// Host state only; never sim-visible.
+pub fn sss_hover(stkind: i32, mods: u64) {
+    use core::sync::atomic::{AtomicI32, AtomicU64, Ordering::Relaxed};
     const HOVER_TICKS: i32 = 12;
     static LAST: AtomicI32 = AtomicI32::new(-1);
     static SINCE: AtomicI32 = AtomicI32::new(0);
-    if LAST.swap(stkind, Relaxed) != stkind {
+    static MODS: AtomicU64 = AtomicU64::new(0);
+    if (LAST.swap(stkind, Relaxed) != stkind) | (MODS.swap(mods, Relaxed) != mods) {
         SINCE.store(0, Relaxed);
         return;
     }

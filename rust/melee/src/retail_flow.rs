@@ -598,10 +598,17 @@ impl RetailPlay {
         }
         // without UI mods the native layers (set flow, settings overlay) share one batch and atlas, built now: never
         // lazily in a fight (agy #5), never in the arena
+        let h = SysHeap::enter();
         if self.ui.is_none() && self.shared.is_none() {
-            let _h = SysHeap::enter();
             self.shared = Some(crate::setflow::Shared::new());
         }
+        // the glyphs go to the GPU now too (40 MB), not in the first frame that draws them, which may be a match's
+        match (&mut self.presenter, &self.ui, &mut self.shared) {
+            (Some(p), Some(u), _) => u.with_frame(|f, a| p.renderer.upload_ui(f, a)),
+            (Some(p), _, Some(s)) => p.renderer.upload_ui(&s.batch.frame, &mut s.atlas),
+            _ => {}
+        }
+        drop(h);
         // GX decode on its own thread, as play.rs does for its engine match (port/memfix): the windowed retail flow
         // never snapshots the arena (play turns trim on), so the thread's frames may hold its blocks. Without this the
         // FIFO decode and draw packing ran inside every tick (Temple 4P: tick p50 5.7 ms instead of ~2).
@@ -2264,6 +2271,7 @@ impl RetailPlay {
                     if let Some(o) = self.settings.as_mut() {
                         o.refresh_msaa();
                     }
+                    p.renderer.prepare_ui(p.format());
                     self.presenter = Some(p)
                 }
                 Err(e) => {

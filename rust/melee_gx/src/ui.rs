@@ -514,7 +514,7 @@ pub struct UiFrame {
     pub hide_gx: bool,
 }
 
-/// The GPU half, created on the first present that carries UI quads.
+/// The GPU half, made at start-up (`Renderer::prepare_ui`), else by the first present that carries UI quads.
 pub struct UiGpu {
     pipes: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     layout: wgpu::PipelineLayout,
@@ -1282,9 +1282,23 @@ pub fn band_in(vp: [f32; 4]) -> [f32; 4] {
 }
 
 impl Renderer {
+    /// Make the UI's shader and pipelines for a window of `format` on a worker: its first frame can be one of a match.
+    /// [`Self::upload_ui`] takes them, and waits if it comes before the worker is done.
+    pub fn prepare_ui(&mut self, format: wgpu::TextureFormat) {
+        let device = self.device.clone();
+        let t = std::thread::Builder::new().name("ui-prewarm".into()).spawn(move || {
+            let mut g = UiGpu::new(&device);
+            // for the supersampled target, and for a window drawn straight into (`ss_factor`)
+            g.pipeline_for(&device, SS_FORMAT, true);
+            g.ss_pipeline(&device, format);
+            g.pipeline(&device, format);
+            g
+        });
+        self.ui_build = t.ok();
+    }
+
     /// Hand this present's UI to the renderer: uploads the used instance range and the atlas regions changed since
-    /// the last call. `None` (or an empty frame) draws no UI; with no UI mod loaded this is never called and nothing
-    /// is created.
+    /// the last call. `None` (or an empty frame) draws no UI.
     pub fn set_ui(&mut self, frame: Option<&UiFrame>, atlas: &mut Atlas) {
         let Some(f) = frame.filter(|f| !f.quads.is_empty() || f.hide_gx) else {
             if let Some(g) = self.ui.as_mut() {
@@ -1293,7 +1307,15 @@ impl Renderer {
             }
             return;
         };
-        let g = self.ui.get_or_insert_with(|| UiGpu::new(&self.device));
+        self.upload_ui(f, atlas);
+    }
+
+    /// [`Self::set_ui`] for an empty frame too: at the boot, the glyphs of a new `atlas` are 40 MB.
+    pub fn upload_ui(&mut self, f: &UiFrame, atlas: &mut Atlas) {
+        let g = self.ui.get_or_insert_with(|| match self.ui_build.take().map(|h| h.join()) {
+            Some(Ok(g)) => g,
+            _ => UiGpu::new(&self.device),
+        });
         g.upload(&self.device, &self.queue, f, atlas);
     }
 

@@ -1,12 +1,13 @@
 //! port: the table of a menu page of ours: nine rows, each a title with a tag at its end, the highlight, and an arrow for
-//! each way the rows go on. The Nucleus page (mnnucleus.rs) has one.
-//! The arrows are Event Match's list model with the rest of it hidden. The table and the highlight are one tree of our own
-//! quads, drawn with the disc's materials, and the words are SIS texts in the disc's font.
+//! each way the rows go on. The Nucleus page (mnnucleus.rs) has one, and a page of mnrows.rs can.
+//! The table and the highlight are one tree of our own quads, drawn with the disc's materials, and the words are SIS texts
+//! in the disc's font. The arrows are Event Match's.
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::hsd::{HSD_JObjSetTranslateX, HSD_JObjSetTranslateY};
-use super::menu_parts::{desc_at, joint_no, load, model_new, show, text, texts_free, width, Cursor, CREAM, DIM, WHITE, Z};
-use super::mnevent::ext::{lbArchive_LoadSections, HSD_JObjLoadJoint};
+use super::menu_parts::{desc_at, gobj_free, joint_no, load, model_new, proc_new, show, text, texts_free, width, Cursor, CREAM, DIM, WHITE, Z};
+use super::mnevent::ext::{lbArchive_LoadSections, mn_8022ED6C, HSD_JObjLoadJoint};
+use super::mnevent::mnEvent_803EF758;
 use super::mnmain::{mn_804D6BB8, MenMainPanel_Top};
 use super::nucleus_page::{fit, LINES};
 use core::ptr::{null, null_mut};
@@ -35,7 +36,7 @@ pub(super) struct ListRow {
 }
 
 pub(super) struct List {
-    /// The page's two slots: the arrows, and the table.
+    /// The page's two slots: the table, and the arrows.
     gobjs: *mut [*mut HSD_GObj; 2],
     rows: *mut HSD_Text,
     tags: *mut HSD_Text,
@@ -52,8 +53,8 @@ fn ends(table: [f32; 4]) -> [f32; 2] {
 impl List {
     /// `owner`: two slots of the page's for our GObjs. `table`: its left, bottom, right and top edge.
     pub unsafe fn build(owner: *mut *mut HSD_GObj, table: [f32; 4]) -> List {
-        build_plates(owner.add(1), table);
-        build_arrows(owner, table[2] + 0.55);
+        build_plates(owner, table);
+        arrows(owner.add(1), table);
         let [x, end] = ends(table);
         let rows = text(x, -ROW_Y - 16.0 * ROW_FONT, ROW_FONT, WHITE);
         (*rows).default_fitting = 1;
@@ -80,16 +81,18 @@ impl List {
                 HSD_SisLib_803A74F0(self.rows, i as i32, if dim { &DIM } else { &WHITE });
             }
         }
-        let [arrows, plates] = (*self.gobjs).map(|g| (*g).hsd_obj.cast());
-        let hilite = joint_no(plates, 2);
+        let [plates, arrows] = *self.gobjs;
+        let hilite = joint_no((*plates).hsd_obj.cast(), 2);
         show(hilite, of != 0);
         HSD_JObjSetTranslateY(hilite, ROW_Y - (at.cur - at.top) as f32 * ROW_STEP);
-        show(joint_no(arrows, 3), at.top > 0);
-        show(joint_no(arrows, 2), at.top + LINES < of);
+        point(arrows, at, of, LINES);
     }
 
-    /// How many of its texts are still there.
+    /// It goes at once, with its page's texts. How many of its own are still there.
     pub unsafe fn free(&mut self) -> usize {
+        for g in *self.gobjs {
+            gobj_free(g);
+        }
         texts_free(&[self.rows, self.tags])
     }
 }
@@ -126,14 +129,26 @@ unsafe fn con_ev() -> StaticModelDesc {
     m
 }
 
-/// Only for its scroll arrows: its character icon, score and row marks are hidden.
-unsafe fn build_arrows(slot: *mut *mut HSD_GObj, x: f32) {
+/// Its scroll arrows, beside `table`: its character icon, score and row marks are hidden.
+pub(super) unsafe fn arrows(slot: *mut *mut HSD_GObj, table: [f32; 4]) {
     let tree = load(&con_ev());
-    model_new(slot, tree);
+    let g = model_new(slot, tree);
     for n in [4, 6, 10, 12] {
         show(joint_no(tree, n), false);
     }
-    HSD_JObjSetTranslateX(joint_no(tree, 1), x);
+    HSD_JObjSetTranslateX(joint_no(tree, 1), table[2] + 0.55);
+    proc_new(g, swing);
+}
+
+unsafe extern "C" fn swing(g: *mut HSD_GObj) {
+    mn_8022ED6C(joint_no((*g).hsd_obj.cast(), 1), &raw mut mnEvent_803EF758);
+}
+
+/// An arrow for each way it goes on: `of` rows, `lines` of them on screen.
+pub(super) unsafe fn point(arrows: *mut HSD_GObj, at: &Cursor, of: usize, lines: usize) {
+    let tree = (*arrows).hsd_obj.cast();
+    show(joint_no(tree, 3), at.top > 0);
+    show(joint_no(tree, 2), at.top + lines < of);
 }
 
 /// The tree's descriptors: made once for each width and kept, with the disc's two materials set again on each visit.
@@ -234,7 +249,7 @@ unsafe fn build_plates(slot: *mut *mut HSD_GObj, table: [f32; 4]) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::mnnucleus::TABLE;
+    use super::super::{mnnucleus::TABLE, mnrows};
     use super::*;
 
     #[test]
@@ -247,6 +262,10 @@ mod tests {
             }
         }
         assert_eq!(row_title("Sunset Battlefield 3", "", ends), "Sunset Battlefield 3");
+        // the longest rows of replays.rs
+        for (title, tag) in [("Mewtwo CPU, Mewtwo CPU", "Dec 24"), ("Mewtwo, Mewtwo, Mewtwo", "Dec 24"), ("Pikachu, Pikachu, Pikachu, Pikachu", "")] {
+            assert_eq!(row_title(title, tag, super::ends(mnrows::TABLE)), title);
+        }
     }
 
     #[test]

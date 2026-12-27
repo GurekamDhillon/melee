@@ -273,7 +273,7 @@ log says `the host's rules win: ...`), so only the host sets them.
 **Match code** (neither can receive: hole punching through a rendezvous server, relay as the fallback):
 - someone runs the server, `melee_relay [--port 51600] [--bind 0.0.0.0] [--bind6 ::|off]` (rust/melee_relay, std only,
   no state on disk) on a machine both can reach (a VPS, or a PC with UDP 51600 forwarded). Nothing is baked in: the
-  address is `--np-server HOST[:PORT]` or `MELEE_NP_SERVER`.
+  address is `--np-server HOST[:PORT]`, `MELEE_NP_SERVER` or `np_server` in settings.cfg.
 - host: `melee play ... --netplay host --np-server SERVER` prints `netplay host: MATCH CODE K7QX`;
 - guest: `melee play ... --netplay join K7QX --np-server SERVER`.
 - The server tells each side the other's public and LAN address (`PEER`); both send punch packets and the room's

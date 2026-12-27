@@ -1,5 +1,6 @@
-# page_check.sh visit rows: LAB and NUCLEUS, and round both ends of Options and Data. The Online page is not in it.
+# page_check.sh visit rows: LAB and NUCLEUS, and round both ends of Options and Data. Online: visit direct.
 # want: relaunch (dry run) for mode lab: MELEE_SCENE=mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd
+# want: keyboard: done, text Some("FOX")
 # want: nucleus page: closed, gobjs 0, texts 0
 # Lines: frames buttons x y.
 until 1 1000 3 40
@@ -40,10 +41,15 @@ until 1 1000 3 40
 30 0000 0 0
 3 0200 0 0
 90 0000 0 0
-# NUCLEUS, in and out
+# NUCLEUS, in, a search (Z, Start), and out
 3 0004 0 0
 30 0000 0 0
 3 0100 0 0
+150 0000 0 0
+3 0010 0 0
+120 0000 0 0
+type FOX
+3 1000 0 0
 150 0000 0 0
 3 0200 0 0
 120 0000 0 0

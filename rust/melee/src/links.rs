@@ -167,13 +167,6 @@ pub fn replay_dirs() -> Vec<PathBuf> {
     if let Some(more) = crate::cfg::text("link_replay_dirs") {
         v.extend(more.split(';').map(str::trim).filter(|s| !s.is_empty()).map(PathBuf::from));
     }
-    let mut seen = Vec::new();
-    v.retain(|p| {
-        let k = p.canonicalize().unwrap_or_else(|_| p.clone());
-        let new = !seen.contains(&k);
-        seen.push(k);
-        new
-    });
     v
 }
 
@@ -185,10 +178,14 @@ const MAX_DEPTH: usize = 4;
 pub const MAX_REPLAY_BYTES: u64 = 64 << 20;
 
 /// The `.slp` / `.slpz` files under `dirs`, newest first (symlinked folders are not followed).
-fn replay_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
+pub fn replay_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     let mut stack: Vec<(PathBuf, usize)> = dirs.iter().map(|d| (d.clone(), 0)).collect();
+    let mut seen = std::collections::HashSet::new(); // one of `dirs` may be inside another
     while let Some((d, depth)) = stack.pop() {
+        if !seen.insert(d.canonicalize().unwrap_or_else(|_| d.clone())) {
+            continue;
+        }
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             if out.len() >= MAX_FILES {
@@ -211,7 +208,7 @@ fn replay_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// A replay's `.slp` bytes (an `.slpz` decompressed), capped.
-fn slp_bytes(p: &Path) -> Option<Vec<u8>> {
+pub fn slp_bytes(p: &Path) -> Option<Vec<u8>> {
     if std::fs::metadata(p).ok()?.len() > MAX_REPLAY_BYTES {
         return None;
     }

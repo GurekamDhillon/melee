@@ -1,7 +1,6 @@
 //! port: the Nucleus mod list page on the main menu (`MELEE_NUCLEUS_PAGE=1`): the menu glue around `nucleus_page.rs`.
 //!
-//! The life cycle is Event Match's (mnevent.rs), with our own copies of its settings: a think object that waits out the
-//! entry delay and then builds the page, a model that enters, idles and leaves when `cur_menu` changes. The menu's own
+//! A think object waits out the entry delay, as Event Match's does (mnevent.rs), then builds the page. The menu's own
 //! panel (title tab, outline, description bar) stays in the scene; while the page is up it plays Event Match's windows
 //! with our title and without Event Match's table (see [`panel_before`] and [`panel_after`]).
 //! On screen: the table (menu_list.rs), the card, which hangs in the table's tree, and SIS texts in the disc's font.
@@ -13,9 +12,9 @@
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
 use super::menu_list::{List, ListRow};
-use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
+use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
 use super::menu_rows::NUCLEUS_SEL;
-use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, HSD_GObjFree, HSD_JObjLoadJoint};
+use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, HSD_GObjFree, HSD_JObjLoadJoint};
 use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainPanel_Top};
 use super::mnnamenew::ext::HSD_JObjAddChild;
 use super::mnrows::{self, Head, Line, Screen, Then, MENU_KIND_ROWS};
@@ -30,15 +29,8 @@ use std::vec::Vec;
 
 /// The page's `cur_menu`: a kind the retail menu never enters (row 10 of `mn_803EB6B0` is empty).
 pub const MENU_KIND_NUCLEUS: u8 = 10;
-/// The replay list's, empty as well.
-const MENU_KIND_REPLAYS: u8 = 14;
 /// The name-entry keyboard's own, while the search has it.
 const MENU_KIND_NAMES: u8 = 0x12;
-
-// Event Match's animation settings (mnEvent_803EF740, 74C, 758): our copies
-static mut ENTER: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
-static mut LEAVE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
-static mut IDLE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 199.0, loop_frame: 0.0 };
 
 // ---- layout, in menu units (y up; SIS texts take -y). All of it is on Event Match's z 17 plane.
 /// The table: Event Match's height, narrower.
@@ -79,9 +71,8 @@ const PAD_TRIGGER_Z: u64 = 0x10;
 /// has really destroyed the object (a GObj freed from its own proc goes a little later).
 static mut GOBJS: [*mut HSD_GObj; 3] = [null_mut(); 3];
 const THINK: usize = 0;
-/// The table's two (see `List::build`).
-const MODEL: usize = 1;
-const PLATES: usize = 2;
+/// The table, and after it its arrows (see `List::build`).
+const PLATES: usize = 1;
 
 #[derive(Default)]
 struct Texts {
@@ -128,7 +119,7 @@ static mut VIEW: Option<View> = None;
 /// From the page's opening until the main menu takes input again, whichever of its screens is up.
 static UP: AtomicBool = AtomicBool::new(false);
 /// The filters last used, kept until the game closes.
-static mut LAST: Option<PageQuery> = None;
+pub(super) static mut LAST: Option<PageQuery> = None;
 /// The list, while one of its own pages has the screen; the host is still open.
 static mut AWAY: Option<Page> = None;
 
@@ -197,10 +188,6 @@ unsafe fn leave(away: bool) {
     let Some(v) = VIEW.as_mut().filter(|v| v.left.is_none()) else { return };
     LAST = Some(v.page.query.clone());
     if away {
-        // the next page's objects are on screen before the engine has destroyed these
-        for g in [GOBJS[MODEL], GOBJS[PLATES]].into_iter().filter(|g| !g.is_null()) {
-            show((*g).hsd_obj.cast(), false);
-        }
         AWAY = Some(core::mem::replace(&mut v.page, Page::new(PageQuery::default())));
     } else if let Some(h) = v.host {
         (h.close)();
@@ -246,9 +233,7 @@ unsafe fn close_now() {
         return;
     }
     leave(false);
-    for slot in [THINK, PLATES, MODEL] {
-        gobj_free(GOBJS[slot]);
-    }
+    gobj_free(GOBJS[THINK]);
     tick_list(true);
     GOBJS = [null_mut(); 3];
 }
@@ -416,8 +401,7 @@ impl View {
     }
 
     unsafe fn build(&mut self) {
-        self.list = Some(List::build(addr_of_mut!(GOBJS[MODEL]), TABLE));
-        proc_new(GOBJS[MODEL], model_enter);
+        self.list = Some(List::build(addr_of_mut!(GOBJS[PLATES]), TABLE));
         HSD_JObjAddChild((*GOBJS[PLATES]).hsd_obj.cast(), HSD_JObjLoadJoint(card()));
         self.neutral = card_image(part(PICTURE));
         let t = &mut self.texts;
@@ -482,46 +466,13 @@ fn waiting_line(page: &Page, waited: u32) -> String {
     if page.loading() && waited < WAIT_FRAMES { String::new() } else { page.status() }
 }
 
-/// Joint `n` of a GObj's model, depth first (the numbers Event Match uses).
-unsafe fn child(g: *mut HSD_GObj, n: i32) -> *mut HSD_JObj {
-    joint_no((*g).hsd_obj.cast(), n)
-}
-// ---- the models
+// ---- the card
 
-/// Whether the menu has moved on; the model then starts its exit.
-unsafe fn model_leaves(g: *mut HSD_GObj) -> bool {
-    let gone = mn_804A04F0.cur_menu as u8 != MENU_KIND_NUCLEUS;
-    if gone {
-        swap_proc(g, model_leave);
-        leave(false);
-    }
-    gone
-}
-
-unsafe extern "C" fn model_enter(g: *mut HSD_GObj) {
-    if !model_leaves(g) && mn_8022EC18((*g).hsd_obj.cast(), addr_of_mut!(ENTER), MOBJ_MASK) == ENTER.end_frame {
-        swap_proc(g, model_idle);
-    }
-}
-
-unsafe extern "C" fn model_idle(g: *mut HSD_GObj) {
-    if !model_leaves(g) {
-        mn_8022ED6C(child(g, 1), addr_of_mut!(IDLE));
-    }
-}
-
-unsafe extern "C" fn model_leave(g: *mut HSD_GObj) {
-    if mn_8022EC18((*g).hsd_obj.cast(), addr_of_mut!(LEAVE), MOBJ_MASK) >= LEAVE.end_frame {
-        gobj_free(GOBJS[PLATES]);
-        HSD_GObjFree(g);
-    }
-}
-
-/// The card's joints, by their number in the table's tree.
+/// Its joints, by their number in the table's tree.
 const CARD: i32 = 3;
 const PICTURE: i32 = 4;
 unsafe fn part(n: i32) -> *mut HSD_JObj {
-    child(GOBJS[PLATES], n)
+    joint_no((*GOBJS[PLATES]).hsd_obj.cast(), n)
 }
 
 /// The card with the picture on it, made once and kept.
@@ -551,14 +502,13 @@ unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
         _ if !super::menu_rows::nucleus_enabled() => None,
         MENU_KIND_NUCLEUS => Some((NUCLEUS_SEL, MENU_KIND_EVENT)),
         MENU_KIND_ROWS => mnrows::SCREEN.map(|s| (s.light, if s.shown == 7 { MENU_KIND_RULES } else { MENU_KIND_EVENT })),
-        MENU_KIND_REPLAYS => Some((SEL_MAIN_DATA as i32, MENU_KIND_EVENT)),
         _ => None,
     }
 }
 
-/// The search has the name-entry keyboard, its panel and its light.
-unsafe fn searching(kind: u8) -> bool {
-    kind == MENU_KIND_NAMES && super::mnnucleus_search::active()
+/// A page of ours has the name-entry keyboard, its panel and its light.
+unsafe fn typing(kind: u8) -> Option<i32> {
+    super::mnnucleus_search::light().filter(|_| kind == MENU_KIND_NAMES)
 }
 
 /// The panel window a menu kind plays.
@@ -578,7 +528,7 @@ pub enum Cut {
 pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
     match (ours(from).is_some(), ours(to).is_some()) {
         (true, true) => Cut::Same,
-        (true, false) if searching(to) => Cut::Idle,
+        (true, false) if typing(to).is_some() => Cut::Idle,
         // retail never goes from the names to a page of ours
         (false, true) if from == MENU_KIND_NAMES => Cut::Idle,
         _ => Cut::No,
@@ -587,7 +537,7 @@ pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
 
 /// The main menu row whose light a page of ours has.
 pub unsafe fn light(kind: u8) -> Option<i32> {
-    ours(kind).map(|p| p.0).or(searching(kind).then_some(NUCLEUS_SEL))
+    ours(kind).map(|p| p.0).or(typing(kind))
 }
 
 /// What we changed on the panel this frame, put back before its next animation step, so the menu's own animation always
@@ -617,7 +567,7 @@ pub unsafe fn panel_forget() {
 }
 
 /// `kind`: whose window the panel is in. On our pages: no "subject" strip, no Event Match table or side plate; the tab
-/// reads Main Menu, then the row's title. The search's keyboard gets the tab only.
+/// reads Main Menu, then the row's title. The keyboard gets the tab only.
 pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
     let list = ours(kind).is_some();
     let Some(row) = light(kind) else { return };

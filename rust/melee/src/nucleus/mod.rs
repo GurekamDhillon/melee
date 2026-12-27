@@ -739,7 +739,8 @@ fn run_acts(sh: &Shared) {
             _ if sh.online.load(Relaxed) => Err(ONLINE.into()),
             Act::Remove(_) => installed::mark_removed(&sh.mods, &m.ids).map(|_| String::new()),
             Act::Press(_) if m.removing => installed::take_back(&sh.mods, &m.ids),
-            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.on),
+            // one that is in use but blocked from the next launch reads "A: keep on."
+            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.on || (m.now && m.refused.is_some())),
         };
         rescan(sh);
         let (Ok(note) | Err(note)) = r;
@@ -1764,6 +1765,12 @@ mod tests {
         for want in [State::Off, State::Refused, State::Off] {
             e.act(Act::Press(id));
             assert_eq!(state(&mut e, id).unwrap().0, want);
+        }
+        // in use, and blocked from the next launch: "A: keep on."
+        e.set_loaded(Loaded { boot: vec!["m".into()], ..Default::default() });
+        for _ in 0..2 {
+            e.act(Act::Press(id));
+            assert!(state(&mut e, id).unwrap().0 == State::OffNext && e.sh.lock().mods[0].on);
         }
     }
 

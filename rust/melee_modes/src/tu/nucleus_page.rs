@@ -441,7 +441,7 @@ const NOTE_MAX: usize = 70;
 
 /// Only what the disc font's encoder draws (ASCII letters, digits, space and `"',-.:`), single spaces. It takes any
 /// other byte as a Shift-JIS lead byte and swallows the next character.
-fn drawable(s: &str) -> String {
+pub fn drawable(s: &str) -> String {
     let mut t = String::with_capacity(s.len());
     for c in s.chars() {
         match c {

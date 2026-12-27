@@ -6,7 +6,7 @@
 //! The launcher's contract (his launcher.cpp `open_settings` / `settings_standby_start`, main.cpp, settings_window.cpp;
 //! behaviour only, reimplemented):
 //! * `--settings-window --settings-path <port-settings.ini> [--settings-tab video|audio|game|controls|overlays|
-//!   customize|gecko|mods]`: open now; closing the panel ends the process (exit 0).
+//!   customize|gecko|mods]`: open now (the last three open Video); closing the panel ends the process (exit 0).
 //! * `--settings-standby <launcher pid>`: start hidden and wait for the named events
 //!   `Local\MeleeUnlockedSettingsShow-<pid>` (show: re-read the files, open) or `...Quit-<pid>`, or the launcher's
 //!   exit (both: exit 0). We wait before any window or GPU device exists, so a standby copy costs nothing while it

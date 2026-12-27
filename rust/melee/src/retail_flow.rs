@@ -1653,8 +1653,9 @@ impl RetailPlay {
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
         // launch instead of applying (rv45)
         crate::play_net::sync_interp_row(o, crate::play_net::interp_locked());
-        if o.open {
+        if o.active() {
             o.sync_voice_players();
+            o.set_note("check_updates_now", crate::updater::status_line());
         }
         o.voice_notice = crate::voice_host::notice();
         // the ladder's own select shows its state in Slippi's panel; elsewhere on a select the ticker sits low (the
@@ -1678,6 +1679,7 @@ impl RetailPlay {
         } else if !held && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
             pads.ui_keys = None;
         }
+        crate::settings_page_host::tick(o);
         let changes = o.take_changes();
         // the CONTROLS page: its rows, its changes to the pads and its files (controls_page.rs)
         crate::controls_page::tick(o, pads, live, &changes);
@@ -2444,7 +2446,7 @@ impl Game for RetailPlay {
             p.hud = Some(l);
         }
         // "Window size" is offered in windowed mode only (Alt+Enter can change that while the overlay is open)
-        if let Some(o) = self.settings.as_mut().filter(|o| o.open) {
+        if let Some(o) = self.settings.as_mut().filter(|o| o.active()) {
             o.show_window_row(window.fullscreen().is_none());
         }
         self.present_inner(window, alpha);

@@ -2197,7 +2197,7 @@ pub fn save_row_tick(o: &mut crate::settings_overlay::Overlay, v: &View) {
     let Some((_, value, _)) = o.row_state(SAVE_MY_REPLAYS) else { return };
     let local = value == "1";
     let signed_in = matches!(v.acct, Acct::SignedIn { .. });
-    let page = o.open && o.page_name() == "LADDER";
+    let page = o.active() && o.page_name() == "LADDER";
     let (was_in, was_page, seen) = SAVE_TICK.with(|t| t.get());
     if signed_in && (!was_in || (page && !was_page)) {
         send(Cmd::SaveReplaysSync(local));

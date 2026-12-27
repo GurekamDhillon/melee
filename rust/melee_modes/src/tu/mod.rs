@@ -184,6 +184,7 @@ pub mod mnnucleus;
 pub mod mnnucleus_options;
 pub mod mnnucleus_search;
 pub mod mnrows;
+pub mod mnsettings;
 pub mod name_keyboard;
 pub mod lb_020A;
 pub mod mnhyaku;

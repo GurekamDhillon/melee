@@ -1,11 +1,13 @@
-//! The in-game settings overlay (`melee play`, retail flow): F1, or hold D-pad Down and press Start on any controller.
+//! The settings, one model for three screens: the pages of the game's own menu (settings_page_host.rs), the launcher's
+//! window (settings_window.rs) and the overlay in game (F1, or hold D-pad Down and press Start on any controller).
 //!
 //! Pages: SESSION ("Return to main menu", "Quit game": the exits that work in every scene and mode, whatever owns
-//! START; retail_flow / browser.rs `session_exit` runs them), VIDEO, AUDIO, OVERLAYS, GAME, CONTROLS (controls_page.rs:
-//! layouts, ports, rumble, the adapter; its own files), CUSTOMIZE (menu theme, costume skins). Every change is written to settings.cfg
-//! at once (`MELEE_SETTINGS_CFG` moves the file; a `MELEE_<KEY>` in the environment still wins, and the row says so).
-//! Rows marked LIVE apply on the spot (volume, the practice overlays, the performance HUD, the theme, skins offline);
-//! the others say "next launch".
+//! START; retail_flow / browser.rs `session_exit` runs them), LADDER, VIDEO (costume skins and pictures at its end),
+//! AUDIO, OVERLAYS, GAME, CONTROLS (controls_page.rs: layouts, ports, rumble, the adapter; its own files), CHAT. Every
+//! change is written to settings.cfg at once (`MELEE_SETTINGS_CFG` moves the file; a `MELEE_<KEY>` in the environment
+//! still wins, and the row says so). Rows marked LIVE apply on the spot (volume, the practice overlays, the performance
+//! HUD, skins offline); the others say "next launch". Every text is one the disc's font can draw, and short: a label has
+//! 18 letters, a value 16, a help two lines of 35.
 //!
 //! Drawing: the gd-ui-v1 host renderer (melee_modhost `Batch` over the shared `Atlas`, melee_gx ui.rs): with UI mods
 //! loaded the overlay is drawn into their batch (`PresHost::present_with`, after the mods, layer MODAL), else into the
@@ -25,6 +27,8 @@
 use melee_gx::ui::Atlas;
 use melee_modhost::ui::cmd::{self as cmd, Batch, Pen};
 use melee_modhost::ui::theme;
+use melee_modes::tu::mnrows::Line;
+use melee_modes::tu::nucleus_page::fit;
 use melee_platform::pad::*;
 use melee_types::PADStatus;
 
@@ -85,7 +89,7 @@ impl Row {
     }
     fn shown(&self) -> String {
         match &self.kind {
-            Kind::Toggle => if self.value != 0 { "ON" } else { "OFF" }.into(),
+            Kind::Toggle => if self.value != 0 { "On" } else { "Off" }.into(),
             Kind::Choice(c) => c.get(self.value as usize).map_or(String::new(), |c| c.0.clone()),
             Kind::Slider { .. } if PERCENT_ROWS.contains(&self.key.as_str()) => format!("{}%", self.value),
             Kind::Slider { .. } => format!("{}", self.value),
@@ -140,6 +144,8 @@ pub const RECONNECT_SETTLE: u8 = 30;
 
 pub struct Overlay {
     pub open: bool,
+    /// A page of the game's menu shows its rows ([`Overlay::show`]).
+    menu: bool,
     /// The device row was built while the device prefetch was running (filled at the first open).
     devices_pending: bool,
     pub pages: Vec<Page>,
@@ -158,9 +164,6 @@ pub struct Overlay {
     /// Per port: buttons still held from a close (B / Start): kept from the game until released, so the close never
     /// becomes a press on the screen underneath.
     swallow: [u16; 4],
-    pub theme: i32,
-    /// The palette (0: the style's own colours).
-    pub palette: i32,
     /// Changes since the last `take_changes`.
     changes: Vec<Change>,
     /// Write settings.cfg (off in the unit tests).
@@ -218,7 +221,7 @@ fn device_row(devices: &[String]) -> Row {
         c.push((format!("{cur} (not connected)"), cur.clone()));
     }
     let value = c.iter().position(|o| o.1 == cur).unwrap_or(0) as i32;
-    Row { key: "audio_device".into(), label: "Output device".into(), kind: Kind::Choice(c), value, live: false, help: "Applies after restart (as Hero's).".into(), note: String::new() }
+    Row { key: "audio_device".into(), label: "Output device".into(), kind: Kind::Choice(c), value, live: false, help: "The speakers or headphones the game plays on.".into(), note: String::new() }
 }
 
 /// "Audio mode" and "Audio buffer" (settings.cfg `audio_mode` / `audio_buffer_ms`; `MELEE_AUDIO_MODE` /
@@ -308,7 +311,7 @@ fn msaa_row() -> Row {
     let all = [("Off", "1"), ("2x", "2"), ("4x", "4"), ("8x", "8")];
     let mask = melee_gx::render::SUPPORTED_MSAA.load(std::sync::atomic::Ordering::Relaxed);
     let opts: Vec<(&str, &str)> = all.iter().copied().filter(|(_, v)| mask == 0 || mask >> v.parse::<u32>().unwrap() & 1 != 0).collect();
-    let mut r = choice("msaa", "Anti-aliasing", &opts, "1", false, "MSAA of the EFB pass (pipelines are built for it: next launch).");
+    let mut r = choice("msaa", "Anti-aliasing", &opts, "1", false, "Smooths the edges of fighters and stages.");
     if mask != 0 {
         let want = cfg_val("msaa").and_then(|v| v.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok()).unwrap_or(1);
         let got = melee_gx::render::clamp_msaa(want, mask).to_string();
@@ -420,11 +423,11 @@ impl Overlay {
     }
 }
 
-/// "Handle melee:// links": the OS registration itself is the state (links.rs `registered`), not settings.cfg; a change
+/// "Open melee links" (melee://): the OS registration itself is the state (links.rs `registered`), not settings.cfg; a change
 /// runs `--register-links` / `--unregister-links`'s code (the caller applies the live change `link_handler`).
 fn link_handler_row() -> Row {
     let on = crate::links::registered();
-    Row { key: LINK_HANDLER.into(), label: "Handle melee:// links".into(), kind: Kind::Toggle, value: on as i32, live: true, help: "Opt-in: melee:// links from a browser open in this game.".into(), note: String::new() }
+    Row { key: LINK_HANDLER.into(), label: "Open melee links".into(), kind: Kind::Toggle, value: on as i32, live: true, help: "A melee link on a web page opens in this game.".into(), note: String::new() }
 }
 
 /// "Aspect ratio" (settings.cfg `aspect` and `widescreen`, display.rs `resolve_aspect`; live: the renderer widens and
@@ -442,7 +445,7 @@ fn aspect_row() -> Row {
     r
 }
 
-/// The settings row key of "Handle melee:// links" (never written to settings.cfg).
+/// The settings row key of "Open melee links" (never written to settings.cfg).
 pub const LINK_HANDLER: &str = "link_handler";
 /// The LADDER page's rows: the account (an action: retail_flow.rs sends it to ladder_client.rs as
 /// `action:ladder_account`) and the status (its sub-line). Queueing is the online menu's ladder row (ladder_ranked.rs).
@@ -578,7 +581,7 @@ fn voice_rows() -> Vec<Row> {
     };
     let mics = melee_voice::capture::list_microphones();
     let cur = cfg_val("voice_device").unwrap_or_default();
-    let mut mic: Vec<(String, String)> = vec![("Default microphone".into(), String::new())];
+    let mut mic: Vec<(String, String)> = vec![("System default".into(), String::new())];
     mic.extend(mics.iter().map(|d| (d.clone(), d.clone())));
     if !cur.is_empty() && !mics.contains(&cur) {
         mic.push((format!("{cur} (not connected)"), cur.clone()));
@@ -586,18 +589,18 @@ fn voice_rows() -> Vec<Row> {
     let mic_value = mic.iter().position(|o| o.1 == cur).unwrap_or(0) as i32;
     vec![
         toggle("voice_enabled", "Voice chat", false, true, "YouGame matches only, never Slippi. Next match."),
-        toggle("voice_muted", "Mute voice chat", false, true, "Nobody is heard; your microphone is not sent."),
+        toggle("voice_muted", "Mute voice chat", false, true, "Nobody is heard, and your microphone is not sent."),
         keys("voice_mute_key", "Mute key", &["None", "F2", "F3", "F4", "F5", "KeyM"], "F5", "Flips the mute in game."),
         Row { key: "voice_device".into(), label: "Microphone".into(), kind: Kind::Choice(mic), value: mic_value, live: true, help: "The capture device.".into(), note: String::new() },
-        choice("voice_mode", "Mode", &[("Push to talk", "0"), ("Open mic", "1")], "0", true, "Push to talk, or Open mic over the threshold."),
-        toggle("voice_dpad_down", "D-pad Down is push to talk", true, true, "Hold D-pad Down to talk, in menus and matches."),
+        choice("voice_mode", "Voice mode", &[("Push to talk", "0"), ("Open mic", "1")], "0", true, "Push to talk, or Open mic over the threshold."),
+        toggle("voice_dpad_down", "Talk on D-pad Down", true, true, "Hold D-pad Down to talk, in menus and matches."),
         keys("voice_key", "Push to talk key", &["None", "KeyV", "KeyB", "KeyT", "KeyG", "CapsLock", "AltLeft"], "None", "A key that talks too, while the game has focus."),
-        Row { key: VOICE_METER.into(), label: "Signal".into(), kind: Kind::Meter, value: 0, live: true, help: "After gain. Open mic: the yellow line is the threshold.".into(), note: String::new() },
-        sl("voice_gain", "Microphone gain", 0, 400, 10, 100, "Speak normally: the meter should reach the middle."),
+        Row { key: VOICE_METER.into(), label: "Signal".into(), kind: Kind::Meter, value: 0, live: true, help: "After gain. Open mic sends it over the threshold.".into(), note: String::new() },
+        sl("voice_gain", "Microphone gain", 0, 400, 10, 100, "Speak normally: Signal should reach about 50."),
         sl("voice_threshold", "Open mic threshold", 0, 100, 1, 35, "Sent while over it, and a quarter second after."),
-        Row { key: VOICE_TEST.into(), label: "Test microphone (hear yourself)".into(), kind: Kind::Toggle, value: melee_voice::monitor() as i32, live: true, help: "Hear yourself as the others do. Use headphones.".into(), note: String::new() },
+        Row { key: VOICE_TEST.into(), label: "Test microphone".into(), kind: Kind::Toggle, value: melee_voice::monitor() as i32, live: true, help: "Hear yourself as the others do. Use headphones.".into(), note: String::new() },
         sl("voice_volume", "Voices volume", 0, 200, 10, 100, "The other players. Muting the game mutes them too."),
-        sl("voice_range", "Hearing range", 60, 1000, 20, 260, "Silent at this distance (stage units). Menus: full."),
+        sl("voice_range", "Hearing range", 60, 1000, 20, 260, "How far voices carry, in stage units. Menus: full."),
     ]
 }
 
@@ -672,14 +675,14 @@ impl Overlay {
         // sample count), so it waits for the next launch.
         let mut video = vec![
             aspect_row(),
-            choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt+Enter toggles at any time."),
+            choice("fullscreen", "Fullscreen", &[("Off", "off"), ("Borderless", "borderless"), ("Exclusive", "exclusive")], "off", false, "Alt and Enter switch it at any time."),
             window_row(),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
-            choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Presented frames per second; the game always runs at 60."),
-            choice("interp", "Frame interpolation", &onoff, "off", true, "Render-only in-between frames, for testing. Off: one frame per 60 Hz tick."),
+            choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Frames shown per second. The game always runs at 60."),
+            choice("interp", "Interpolation", &onoff, "off", true, "Drawn frames in between, for testing. Off: 60 a second."),
             choice("interp_mode", "Interpolation mode", &[("Interpolate", "interpolate"), ("Extrapolate", "extrapolate")], "interpolate", true, "Extrapolate adds no latency."),
             quality_row(),
-            choice("render_scale", "Internal resolution", &[("Auto", "auto"), ("1x", "1"), ("2x", "2"), ("3x", "3"), ("4x", "4"), ("6x", "6"), ("8x", "8")], "auto", true, "x 480 lines."),
+            choice("render_scale", "Render scale", &[("Auto", "auto"), ("1x", "1"), ("2x", "2"), ("3x", "3"), ("4x", "4"), ("6x", "6"), ("8x", "8")], "auto", true, "Times 480 lines. Auto follows the window."),
             msaa_row(),
             aniso_row(),
         ];
@@ -692,10 +695,10 @@ impl Overlay {
             kind: Kind::Slider { lo: 0, hi: 100, step: 5 },
             value: volume,
             live: true,
-            help: "Output gain only; the game's mix is untouched.".into(),
+            help: "The output only. The game's mix stays as it is.".into(),
             note: String::new(),
         },
-        slider("music", "Music", 100, "The music stream only (Hero's Music slider); master volume applies on top."),
+        slider("music", "Music", 100, "The music only. Master volume comes on top."),
         slider("sfx", "SFX", 100, "Every sound but the music: fighters, stages, menus, announcer."),
         device_row(&devices.unwrap_or_default()),
         audio_mode_row(),
@@ -703,51 +706,47 @@ impl Overlay {
         let mut audio = audio;
         audio.extend(voice_rows());
         let overlays = vec![
-            toggle("overlay", "Performance HUD", false, true, "fps, frame time, sim rate; netplay ping / delay / rollbacks (F3)."),
-            toggle("input_display", "Input display", false, true, "Sticks, triggers and buttons per port (F6)."),
-            toggle("lcancel_indicator", "L-cancel indicator", false, true, "Per player: L-cancel timing of the last landing (F5)."),
-            toggle("no_screen_shake", "No screen shake", false, true, "The rendered camera only; the game's camera is untouched (F7)."),
+            toggle("overlay", "Performance HUD", false, true, "Frame rate and times. Online: ping and rollbacks. Key: F3."),
+            toggle("input_display", "Input display", false, true, "Sticks, triggers and buttons of each port. Key: F6."),
+            toggle("lcancel_indicator", "L-cancel indicator", false, true, "L-cancel timing of each player's last landing. Key: F5."),
+            toggle("no_screen_shake", "No screen shake", false, true, "The picture only. The game itself does not change. Key: F7."),
         ];
         let game = vec![
             // pc_unlock_all (melee_engine): offline only (play.rs); netplay and the online select always have everything
             toggle("unlock_all", "Unlock everything", true, false, "Offline: off, your save decides what is unlocked. Online has it all."),
             toggle("skip_intro", "Skip intro movie", false, false, "Boot straight to the title."),
-            choice("input_delay", "Offline input delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
+            choice("input_delay", "Offline delay", &[("0", "0"), ("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "0", false, "Frames, offline matches only: practise netplay's delay."),
             // read as each Slippi-wire match connects (np_hud::online_delay_setting): live from the next match
             {
                 // shows the delay a match uses (an out-of-range or garbled settings.cfg value as np_hud reads it)
-                let mut r = choice("online_delay", "Online input delay", &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "2", true, "Frames, Slippi online: more means fewer rollbacks. Next match.");
+                let mut r = choice("online_delay", "Online delay", &[("1", "1"), ("2", "2"), ("3", "3"), ("4", "4"), ("5", "5"), ("6", "6"), ("7", "7"), ("8", "8")], "2", true, "Frames, Slippi online: more means fewer rollbacks. Next match.");
                 r.value = crate::np_hud::online_delay_setting() - 1;
                 r
             },
             // the label is Melee Unlocked's (owner approval pending, 12-09)
-            toggle("early_inputs", "Early inputs", true, false, "Send stick and button changes before the frame they are for."),
+            toggle("early_inputs", "Early inputs", true, false, "Sends stick and button changes ahead of their frame."),
             // Slippi's optional codes (melee_core::codes), offline only (play.rs: never netplay or a replay)
-            toggle("skip_results", "Skip results screen", false, false, "Offline VS: back to character select after each match."),
-            choice("frozen_stages", "Frozen stages", &[("Off", "off"), ("Stadium", "stadium"), ("All", "all")], "off", false, "Offline: Stadium never transforms; All also stills Yoshi's, Dream Land, FD."),
-            toggle("no_wobble", "Disable wobbling", false, false, "Offline: a 4th Ice Climbers hit on a grabbed fighter breaks the grab."),
+            toggle("skip_results", "Skip results", false, false, "Offline VS: back to character select after each match."),
+            choice("frozen_stages", "Frozen stages", &[("Off", "off"), ("Stadium", "stadium"), ("All", "all")], "off", false, "Offline: still Stadium. All: Yoshi's, Dream Land, FD too."),
+            toggle("no_wobble", "Disable wobbling", false, false, "Offline: the Ice Climbers' 4th grab hit breaks the grab."),
             toggle("ledge_grab_limit", "Ledge grab limit", false, false, "Offline time-outs: more than 45 ledge grabs loses."),
             link_handler_row(),
             // Slippi's "Mods: Tournament" gameplay set (melee_core::codes::PRESET_TOURNAMENT), offline only (play.rs)
-            toggle("tournament_mode", "Tournament mode", false, false, "Offline: neutral spawns and the freeze glitch fix (Slippi's set)."),
-            toggle("check_updates", "Check for updates", true, false, "Asks melee.rs for a newer version at start; nothing about you is sent."),
-            Row::action("check_updates_now", "Check for updates now", "Check melee.rs for a newer version right now."),
+            toggle("tournament_mode", "Tournament mode", false, false, "Offline: neutral spawns and the freeze glitch fix."),
+            toggle("check_updates", "Check for updates", true, false, "Asks melee.rs at each start. Nothing about you is sent."),
+            Row::action("check_updates_now", "Check now", "Check melee.rs for a newer version right now."),
         ];
         // Unlock everything is hidden while UNLOCK_ALL_ROW is off
         let game: Vec<Row> = game.into_iter().filter(|r| Self::UNLOCK_ALL_ROW || r.key != "unlock_all").collect();
         // CHAT (chat.rs): Melee Unlocked's chat settings, live
         let chat = vec![
-            choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends and Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),
+            choice("chat_mode", "Chat", &[("Everyone", "0"), ("Friends, Direct", "1"), ("Off", "2")], "0", true, "Who you see and can write to over a Slippi connection."),
             choice("chat_time", "Timestamps", &[("Off", "0"), ("h:mm", "1"), ("h:mm:ss", "2")], "1", true, "The time before each line."),
             toggle("chat_hide_words", "Hide words", true, true, "Listed words show as asterisks."),
             choice("chat_feed_size", "Chat size", &[("Small", "0"), ("Normal", "1"), ("Large", "2")], "1", true, "The size of the lines on screen."),
             choice("chat_feed_pos", "Chat in a match", &[("Automatic", "0"), ("Bottom right", "1"), ("Side", "2"), ("Top right", "3")], "0", true, "Where the lines sit during a match."),
             toggle("chat_css_show", "Chat on the select", true, true, "Show chat on the online character select."),
-            choice("chat_pad_layout", "Controller keyboard", &[("Wheel", "0"), ("Grid", "1")], "0", true, "The keyboard Z + D-pad Up opens first."),
-        ];
-        let mut custom = vec![
-            choice("ui_theme", "Appearance", &[("Instrument", "0"), ("Arcade", "1"), ("Brutalist", "2"), ("Neon", "3")], "0", true, "This overlay's style (gd-ui-v1 themes)."),
-            choice("ui_palette", "Palette", &PALETTES.iter().enumerate().map(|(i, p)| (p.0, ["0", "1", "2", "3"][i])).collect::<Vec<_>>(), "0", true, "The style's accent colours; each style keeps its own."),
+            choice("chat_pad_layout", "Pad keyboard", &[("Wheel", "0"), ("Grid", "1")], "0", true, "The keyboard that Z and D-pad Up open first."),
         ];
         let skins = crate::cosmetics::list(&crate::cosmetics::dir());
         let pick = crate::cosmetics::chosen(&skins);
@@ -757,7 +756,7 @@ impl Overlay {
             let mut opts = vec![("Vanilla".to_string(), "none".to_string())];
             opts.extend(skins.iter().filter(|s| s.slot == slot).map(|s| (s.name.clone(), s.name.clone())));
             let value = pick.get(&slot).and_then(|n| opts.iter().position(|o| o.1.eq_ignore_ascii_case(n))).unwrap_or(0) as i32;
-            custom.push(Row {
+            video.push(Row {
                 key: format!("skin_{slot}"),
                 label: format!("Skin {}", crate::cosmetics::slot_file(&slot).trim_end_matches(".dat")),
                 kind: Kind::Choice(opts),
@@ -767,14 +766,11 @@ impl Overlay {
                 note: String::new(),
             });
         }
-        crate::cosmetics::portrait_rows(&mut custom);
-        if custom.len() == 2 {
-            custom.push(Row { key: String::new(), label: "No skins (melee cosmetics import FILE)".into(), kind: Kind::Choice(vec![]), value: 0, live: false, help: format!("Catalog: {}", crate::cosmetics::dir().display()), note: String::new() });
-        }
+        crate::cosmetics::portrait_rows(&mut video);
         // SESSION: the exits that work in every scene and mode, whatever owns START (the game's pause, a mod)
         let act = |key: &str, label: &str, help: &str| Row { key: key.into(), label: label.into(), kind: Kind::Action, value: 0, live: true, help: help.into(), note: String::new() };
         let session = vec![
-            act("menu", "Return to main menu", "Leave this scene for the main menu (a relaunched mode relaunches to the menus)."),
+            act("menu", "Return to main menu", "Leave this scene for the main menu."),
             act("quit", "Quit game", "Close the game."),
         ];
         // LADDER (ladder_client.rs): labels and the status line are set each tick from the ladder thread's view; the
@@ -787,11 +783,10 @@ impl Overlay {
         ];
         // CONTROLS: built from the pads at its first showing (controls_page.rs); Rumble until then
         let controls = vec![Row::toggle_row(crate::controls_page::RUMBLE, "Rumble", true, "")];
-        let theme = custom[0].stored().parse().unwrap_or(0);
-        let palette = custom[1].stored().parse().unwrap_or(0);
         Overlay {
             open: false,
-            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: crate::controls_page::PAGE, rows: controls }, Page { name: "CHAT", rows: chat }, Page { name: "CUSTOMIZE", rows: custom }],
+            menu: false,
+            pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: crate::controls_page::PAGE, rows: controls }, Page { name: "CHAT", rows: chat }],
             page: 0,
             row: 0,
             owner: None,
@@ -802,8 +797,6 @@ impl Overlay {
             stick_prev: 0,
             f1_prev: false,
             swallow: [0; 4],
-            theme,
-            palette,
             changes: Vec::new(),
             save: true,
             notice: None,
@@ -869,7 +862,7 @@ impl Overlay {
     }
 
     /// The launcher's settings window: no game to return to, so SESSION holds only "Close settings" (`action:quit`);
-    /// opens at once on `tab` (his `--settings-tab` names; unknown ones keep VIDEO).
+    /// opens at once on `tab` (his `--settings-tab` names; ones we have no page for open VIDEO).
     pub fn into_window(mut self, tab: Option<&str>) -> Overlay {
         self.window_mode = true;
         self.fill_devices();
@@ -889,10 +882,9 @@ impl Overlay {
         self
     }
 
-    /// Show the page named `name` (case-insensitive); his `mods` tab is our CUSTOMIZE (skins). False: no such page.
+    /// Show the page named `name` (case-insensitive). False: no such page.
     pub fn select_page(&mut self, name: &str) -> bool {
-        let want = if name.eq_ignore_ascii_case("mods") { "CUSTOMIZE" } else { name };
-        match self.pages.iter().position(|p| p.name.eq_ignore_ascii_case(want)) {
+        match self.pages.iter().position(|p| p.name.eq_ignore_ascii_case(name)) {
             Some(i) => {
                 self.page = i;
                 self.row = 0;
@@ -906,6 +898,43 @@ impl Overlay {
         self.pages[self.page].name
     }
 
+    /// Its rows are on screen: the overlay's, the window's or a menu page's.
+    pub fn active(&self) -> bool {
+        self.open || self.menu
+    }
+
+    /// The game's menu shows the rows of `page` from now on, or none.
+    pub fn show(&mut self, page: Option<&str>) {
+        self.menu = page.is_some_and(|p| self.select_page(p));
+        if self.menu {
+            self.fill_devices();
+        }
+    }
+
+    /// The rows of `page` as the menu shows them: only what the disc's font draws, no section titles.
+    pub fn lines(&self, page: &str) -> Vec<Line> {
+        let rows = self.pages.iter().filter(|p| p.name == page).flat_map(|p| &p.rows);
+        rows.filter(|r| !matches!(r.kind, Kind::Header)).map(|r| self.line(r)).collect()
+    }
+
+    fn line(&self, r: &Row) -> Line {
+        let text = |s: &str, max| if s.is_empty() { String::new() } else { fit(s, max) };
+        let (value, now) = match r.key.as_str() {
+            k if self.listening() == Some(k) => (self.prompt().into(), String::new()),
+            VOICE_METER => signal(),
+            _ => (r.shown(), r.note.clone()),
+        };
+        // 90: the owner's sentence about replays, the one text longer than two lines
+        let mut help = text(if now.is_empty() { &r.help } else { &now }, 90);
+        if !r.live && crate::display::launch_env(&r.key).is_some() {
+            help = "A launch option sets this one.".into();
+        } else if !r.live && !help.contains("Next launch") {
+            help += " Next launch.";
+        }
+        let step = matches!(r.kind, Kind::Toggle | Kind::Choice(_) | Kind::Slider { .. });
+        Line { key: r.key.clone(), label: text(&r.label, 18), value: text(&value, 16), step, off: false, help }
+    }
+
     /// The port that opened it (None: the keyboard, before a pad took it).
     pub fn owner_port(&self) -> Option<usize> {
         self.owner
@@ -916,13 +945,18 @@ impl Overlay {
         self.listen.as_ref().map(|l| l.0.as_str())
     }
 
-    /// Start a press-to-bind on the CONTROLS row `key` (Remap all), selecting it so the page scrolls to it.
+    /// What a press-to-bind waits for.
+    fn prompt(&self) -> &'static str {
+        if self.controls.device == Some(melee_platform::controls::Device::Keyboard) { "Press a key" } else { "Press a button" }
+    }
+
+    /// Start a press-to-bind on the CONTROLS row `key`, selecting it so the page scrolls to it (Remap all).
     pub fn start_listen(&mut self, key: &str) -> bool {
         let Some(ri) = self.rows().iter().position(|r| r.key == key) else { return false };
         self.row = ri;
         self.listen = Some((key.to_string(), crate::controls_page::LISTEN_TICKS));
         self.listen_escaped = false;
-        eprintln!("settings overlay: {key} waits for a press (remap all)");
+        eprintln!("settings overlay: {key} waits for a press");
         true
     }
 
@@ -934,13 +968,8 @@ impl Overlay {
             self.notice = Some(("Cancelled".into(), 120));
             return;
         };
-        for (pi, p) in self.pages.iter().enumerate() {
-            if let Some(ri) = p.rows.iter().position(|r| r.key == key) {
-                let cur = self.pages[pi].rows[ri].value;
-                (self.page, self.row) = (pi, ri);
-                self.change(v - cur);
-                return;
-            }
+        if self.select_row(&key) {
+            self.change(v - self.rows()[self.row].value);
         }
     }
 
@@ -1024,14 +1053,43 @@ impl Overlay {
         self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key).map(|r| (r.live, r.stored(), r.note.clone()))
     }
 
-    /// Step a row as the pad's left / right would (`d` -1 / +1), recording the change: for checks of what a caller gets.
+    /// Make the row `key` the current one. False: it is gone.
+    fn select_row(&mut self, key: &str) -> bool {
+        let at = self.pages.iter().enumerate().find_map(|(pi, p)| Some((pi, p.rows.iter().position(|r| r.key == key)?)));
+        (self.page, self.row) = at.unwrap_or((self.page, self.row));
+        at.is_some()
+    }
+
+    /// Step a row as the pad's left / right would (`d` -1 / +1), recording the change.
     pub fn step_row(&mut self, key: &str, d: i32) -> bool {
-        for (pi, p) in self.pages.iter().enumerate() {
-            if let Some(ri) = p.rows.iter().position(|r| r.key == key) {
-                (self.page, self.row) = (pi, ri);
-                self.change(d);
-                return true;
-            }
+        let found = self.select_row(key);
+        if found {
+            self.change(d);
+        }
+        found
+    }
+
+    /// A on a row.
+    pub fn press_row(&mut self, key: &str) {
+        if self.select_row(key) {
+            self.press();
+        }
+    }
+
+    /// A on the current row. True: a command that closes the overlay (the CONTROLS ones stay).
+    fn press(&mut self) -> bool {
+        let Some(r) = self.rows().get(self.row) else { return false };
+        let key = r.key.clone();
+        if matches!(r.kind, Kind::Action) {
+            eprintln!("settings overlay: action:{key}");
+            self.changes.push(Change { key: format!("action:{key}"), value: "1".into(), live: true });
+            return !key.starts_with("ctl_") && key != "check_updates_now";
+        }
+        if key.starts_with(crate::controls_page::BIND) {
+            // press-to-bind: the next key or button on the device is the row's (controls_page.rs)
+            self.start_listen(&key);
+        } else {
+            self.change(1);
         }
         false
     }
@@ -1129,12 +1187,6 @@ impl Overlay {
                 Some(a) => crate::display::save_aspect(&mut s, a),
                 None => s.set_str(&key, &value),
             }
-        }
-        if key == "ui_theme" {
-            self.theme = value.parse().unwrap_or(0);
-        }
-        if key == "ui_palette" {
-            self.palette = value.parse().unwrap_or(0);
         }
         // the camera widescreen mode is fixed for the run: 16:9 on / off waits for the next launch (the fit is live)
         let later = aspect.is_some_and(|a| melee_engine::view::camera_mode() && a.wide() != melee_engine::view::widescreen());
@@ -1359,22 +1411,9 @@ impl Overlay {
         if nav & PAD_BUTTON_LEFT != 0 {
             self.change(-1);
         }
-        let is_action = self.rows().get(self.row).is_some_and(|r| matches!(r.kind, Kind::Action));
-        let binds = self.rows().get(self.row).is_some_and(|r| r.key.starts_with(crate::controls_page::BIND));
-        if ed & PAD_BUTTON_A != 0 && is_action {
-            let key = format!("action:{}", self.rows()[self.row].key);
-            eprintln!("settings overlay: {key}");
-            // the A closes the overlay too (kept from the game until released, as a B close); the CONTROLS commands stay
-            if !self.rows()[self.row].key.starts_with("ctl_") && self.rows()[self.row].key != "check_updates_now" {
-                ed |= PAD_BUTTON_B;
-            }
-            self.changes.push(Change { key, value: "1".into(), live: true });
-        } else if ed & PAD_BUTTON_A != 0 && binds {
-            // press-to-bind: the next key or button on the device is the row's (controls_page.rs)
-            self.listen = Some((self.rows()[self.row].key.clone(), crate::controls_page::LISTEN_TICKS));
-            eprintln!("settings overlay: {} waits for a press", self.rows()[self.row].key);
-        } else if ed & PAD_BUTTON_A != 0 {
-            self.change(1);
+        if ed & PAD_BUTTON_A != 0 && self.press() {
+            // the A closes the overlay too (kept from the game until released, as a B close)
+            ed |= PAD_BUTTON_B;
         }
         // the owner before a close: the B / Start that closes is the overlay's too (it must not reach the game)
         let owner = self.owner;
@@ -1417,7 +1456,7 @@ impl Overlay {
             self.last_quads = 0;
             if !self.voice_notice.is_empty() {
                 // Hero's muted notice: bottom left, one line, the theme's panel with a warm mark
-                let t = &palette_theme(self.theme, self.palette);
+                let t = &theme::THEMES[0];
                 let mut p = Pen::new(0xFFFF);
                 p.layer = cmd::LAYER_MODAL;
                 let s = self.voice_notice;
@@ -1429,7 +1468,7 @@ impl Overlay {
             }
             if let Some(s) = self.ticker.as_deref().filter(|s| !s.is_empty()) {
                 // the closed overlay's strip: top right, one line, the theme's panel and accent
-                let t = &palette_theme(self.theme, self.palette);
+                let t = &theme::THEMES[0];
                 let mut p = Pen::new(0xFFFF);
                 p.layer = cmd::LAYER_MODAL;
                 let w = a.measure(s, cmd::style(ROLE_VALUE)) + 20.0;
@@ -1441,7 +1480,7 @@ impl Overlay {
             return;
         }
         let q0 = b.len();
-        let t = &palette_theme(self.theme, self.palette);
+        let t = &theme::THEMES[0];
         let mut p = Pen::new(0xFFFF);
         p.layer = cmd::LAYER_MODAL;
         let (w, h) = (350.0f32, 408.0f32);
@@ -1468,7 +1507,7 @@ impl Overlay {
         let corner = if view { "" } else if self.window_mode { "L/R or Tab page  B close" } else { "L/R page  B close" };
         b.text(&p, a, x + w - 14.0, y + 16.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, corner);
         // tabs: measured in the face they are drawn in, packed, and scrolled so the open page's tab is whole; a tab
-        // that would be cut at the panel's edge is not drawn (the strip had "CUS" for CUSTOMIZE)
+        // that would be cut at the panel's edge is not drawn
         let widths: Vec<f32> = self.pages.iter().map(|pg| a.measure(pg.name, cmd::style(cmd::ROLE_LABEL)) + TAB_PAD * 2.0).collect();
         for (i, (pg, tx)) in self.pages.iter().zip(tab_layout(&widths, self.page, w - 20.0)).enumerate() {
             let Some(tx) = tx else { continue };
@@ -1535,7 +1574,7 @@ impl Overlay {
             let v = if listening {
                 // press-to-bind: the prompt blinks in the value's place
                 let t = self.listen.as_ref().map_or(0, |l| l.1);
-                if t / 20 % 2 == 0 { if self.controls.device == Some(melee_platform::controls::Device::Keyboard) { "Press a key".into() } else { "Press a button".into() } } else { String::new() }
+                if t / 20 % 2 == 0 { self.prompt().into() } else { String::new() }
             } else {
                 r.shown()
             };
@@ -1543,15 +1582,12 @@ impl Overlay {
                 let s = if sel && !listening && !matches!(r.kind, Kind::Readout(_)) { format!("◀ {v} ▶") } else { v };
                 b.text(&p, a, x + w - 16.0, ty, ROLE_VALUE, if sel { accent } else { text }, cmd::ALIGN_RIGHT, 150.0, &s);
             }
-            let dyn_update_status = if r.key == "check_updates_now" { crate::updater::status_line() } else { String::new() };
             let tag = if matches!(r.kind, Kind::Meter) || quiet {
                 ""
-            } else if r.key == "check_updates_now" && !dyn_update_status.is_empty() {
-                dyn_update_status.as_str()
-            } else if matches!(r.kind, Kind::Action) {
-                r.help.as_str()
             } else if !r.note.is_empty() {
                 r.note.as_str()
+            } else if matches!(r.kind, Kind::Action) {
+                r.help.as_str()
             } else if r.live {
                 "live"
             } else {
@@ -1559,12 +1595,8 @@ impl Overlay {
             };
             b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, tag);
             if matches!(r.kind, Kind::Meter) {
-                // the microphone's level after gain (kept open while the meter is on screen); the threshold line in
-                // Open mic, the bar lit while over it
+                // the microphone's level after gain; the threshold line in Open mic, the bar lit while over it
                 let cfg = melee_voice::settings();
-                if cfg.enabled {
-                    melee_voice::capture::meter_keepalive();
-                }
                 let lv = if cfg.enabled { melee_voice::capture::mic_level() } else { 0.0 };
                 let open_mic = cfg.mode == 1;
                 let over = lv * 100.0 >= cfg.threshold as f32;
@@ -1574,17 +1606,8 @@ impl Overlay {
                 if open_mic {
                     b.rect(&p, a, mx + mw * cfg.threshold as f32 / 100.0 - 1.0, ry - 1.0, 2.0, 14.0, 0xF2C94CFF, 0.0);
                 }
-                let err = melee_voice::capture::microphone_error();
-                let line = if !cfg.enabled {
-                    "Voice chat is off".to_string()
-                } else if !err.is_empty() {
-                    err
-                } else if open_mic {
-                    if over { "Signal: sending".into() } else { "Signal: below threshold".into() }
-                } else {
-                    "Signal".into()
-                };
-                b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, &line);
+                let (now, why) = signal();
+                b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, if why.is_empty() { &now } else { &why });
                 ry += pitch;
                 continue;
             }
@@ -1613,6 +1636,19 @@ impl Overlay {
     pub fn wants_draw(&self) -> bool {
         self.open || self.ticker.is_some() || !self.voice_notice.is_empty()
     }
+}
+
+/// The microphone's level after gain, with what Open mic does with it, and why there is none. Whoever shows it keeps the
+/// microphone open.
+fn signal() -> (String, String) {
+    let cfg = melee_voice::settings();
+    if !cfg.enabled {
+        return ("Off".into(), "Voice chat is off.".into());
+    }
+    melee_voice::capture::meter_keepalive();
+    let level = (melee_voice::capture::mic_level() * 100.0) as i32;
+    let open = if cfg.mode != 1 { "" } else if level >= cfg.threshold { ", sending" } else { ", too quiet" };
+    (format!("{level}{open}"), melee_voice::capture::microphone_error())
 }
 
 /// The gd-ui keyboard events as pad edges (Enter A, Escape B, the arrows the D-pad, Tab R).
@@ -1655,20 +1691,6 @@ pub fn row_pitch(rows: usize, avail: f32) -> f32 {
     (avail / rows.max(1) as f32).clamp(34.0, 40.0)
 }
 
-/// Palettes: (name, accent, border) RGBA; the first keeps the style's own colours.
-pub const PALETTES: [(&str, u32, u32); 4] = [("Style", 0, 0), ("Cobalt", 0x3D7BFF_FF, 0x8FB4FF_FF), ("Emerald", 0x1FBF75_FF, 0x7CE3B0_FF), ("Crimson", 0xE0344A_FF, 0xFF8C99_FF)];
-
-/// The style's theme tokens with the palette's accent and border.
-pub fn palette_theme(style: i32, palette: i32) -> [u32; theme::N_TOKENS as usize] {
-    let mut t = theme::THEMES[style.clamp(0, 3) as usize];
-    let (_, accent, border) = PALETTES[palette.clamp(0, 3) as usize];
-    if accent != 0 {
-        t[theme::TOK_ACCENT as usize] = accent;
-        t[theme::TOK_BORDER as usize] = border;
-    }
-    t
-}
-
 /// CPU raster of a UI frame over a dark background (`MELEE_OVERLAY_SHOT`, headless checks): band space at 2x.
 pub fn raster(frame: &melee_gx::ui::UiFrame, a: &Atlas) -> (u32, u32, Vec<u8>) {
     let (w, h) = (1280u32, 960u32);
@@ -1677,6 +1699,45 @@ pub fn raster(frame: &melee_gx::ui::UiFrame, a: &Atlas) -> (u32, u32, Vec<u8>) {
 
 #[cfg(test)]
 mod tests {
+    /// The menu's font has every letter of the rows, and they have room there. What comes from outside is cut.
+    #[test]
+    fn every_text_can_be_drawn_and_fits() {
+        use melee_modes::tu::nucleus_page::drawable;
+        let o = Overlay::new(40);
+        let controls = melee_platform::controls::DEVICES.into_iter().flat_map(crate::controls_page::rows_of);
+        for r in o.pages.into_iter().flat_map(|p| p.rows).chain(controls).filter(|r| !matches!(r.kind, Kind::Header)) {
+            // "Return to main menu" is on the small list only
+            assert!(drawable(&r.label) == r.label && (r.label.len() <= 18 || r.key == "menu"), "{}", r.label);
+            let room = if r.live { 70 } else { 70 - " Next launch.".len() };
+            assert!(drawable(&r.help) == r.help && (r.help.len() <= room || r.key == SAVE_MY_REPLAYS), "{}: {}", r.key, r.help);
+            let Kind::Choice(c) = &r.kind else { continue };
+            // after the first, the names of the PC's own devices
+            let ours = if ["audio_device", "voice_device"].contains(&r.key.as_str()) { 1 } else { c.len() };
+            for (shown, _) in &c[..ours] {
+                assert_eq!(fit(shown, 16), shown.replace(['(', ')'], ""), "{}", r.key);
+            }
+        }
+    }
+
+    #[test]
+    fn rows_that_wait_say_so() {
+        let o = Overlay::new(40);
+        for (r, l) in o.pages.iter().flat_map(|p| p.rows.iter().zip(o.lines(p.name))) {
+            assert_eq!(l.help.ends_with(" Next launch."), !r.live, "{}", r.key);
+        }
+        std::env::set_var("MELEE_LEDGE_GRAB_LIMIT", "1");
+        let l = o.lines("GAME").into_iter().find(|l| l.key == "ledge_grab_limit").unwrap();
+        std::env::remove_var("MELEE_LEDGE_GRAB_LIMIT");
+        assert_eq!(l.help, "A launch option sets this one.");
+    }
+
+    #[test]
+    fn old_tab_names_open_video() {
+        for (tab, page) in [("customize", "VIDEO"), ("mods", "VIDEO"), ("gecko", "VIDEO"), ("audio", "AUDIO")] {
+            assert_eq!(Overlay::new(40).into_window(Some(tab)).page_name(), page);
+        }
+    }
+
     /// The LADDER page's "Save my replays": a live toggle, On by default, with the owner-approved line (Dec 12).
     #[test]
     fn ladder_page_has_save_my_replays() {
@@ -2052,7 +2113,7 @@ mod tests {
         o.save = false;
         assert!(o.select_page("GAME"));
         let i = o.rows().iter().position(|r| r.key == LINK_HANDLER).expect("the GAME page has the row");
-        assert_eq!(o.rows()[i].label, "Handle melee:// links");
+        assert_eq!(o.rows()[i].label, "Open melee links");
         o.open = true;
         o.row = i;
         let before = o.rows()[i].value;

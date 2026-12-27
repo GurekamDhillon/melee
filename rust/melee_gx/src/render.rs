@@ -2017,9 +2017,10 @@ impl Renderer {
         std::env::var("MELEE_RENDER_SCALE").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|&s| s > 0).map(|s| s.clamp(1, Self::MAX_SCALE))
     }
 
-    /// `MELEE_MSAA` (1, 2, 4 or 8, an optional trailing `x`; other counts round down to one of them), default 1 (off).
+    /// `MELEE_SAMPLES` (the player's setting, display.rs), else `MELEE_MSAA`: 1, 2, 4 or 8, an optional trailing `x`;
+    /// other counts round down to one of them. Default 1 (off).
     pub fn env_msaa() -> u32 {
-        let n = std::env::var("MELEE_MSAA").ok().and_then(|v| v.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok()).unwrap_or(1);
+        let n = std::env::var("MELEE_SAMPLES").or_else(|_| std::env::var("MELEE_MSAA")).ok().and_then(|v| v.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok()).unwrap_or(1);
         match n {
             0 | 1 => 1,
             2 | 3 => 2,

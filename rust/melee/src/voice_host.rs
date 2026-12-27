@@ -145,7 +145,6 @@ pub fn key_label(k: Option<KeyCode>) -> String {
         KeyCode::AltLeft => "Left Alt".into(),
         KeyCode::AltRight => "Right Alt".into(),
         KeyCode::CapsLock => "Caps Lock".into(),
-        KeyCode::Backquote => "`".into(),
         _ => n,
     }
 }

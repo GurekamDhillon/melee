@@ -8,7 +8,7 @@
 //! Mapping (our settings.cfg key / value -> his key / value), the reverse of `launcher_compat::map_settings`:
 //! `widescreen` 0/1 -> `widescreen` (and `truewidescreen 0` when turned off), `fullscreen` off|borderless|exclusive ->
 //! `fullscreen` + `exclusivefullscreen`, `vsync` 0/1, `render_scale` auto|N -> `scale` 0|N, `msaa` N, `volume`,
-//! `music`. Our other rows (overlays, game, customize) live in settings.cfg only.
+//! `music`. Our other rows (overlays, game) live in settings.cfg only.
 use std::path::Path;
 
 #[derive(Clone, Debug, Default, PartialEq)]

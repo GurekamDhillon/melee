@@ -407,7 +407,7 @@ pub fn registered() -> bool {
 }
 
 /// Register (`on`) or unregister melee:// for this executable: `--register-links` / `--unregister-links` and the
-/// settings row "Handle melee:// links". Returns what was done, line by line.
+/// settings row "Open melee links". Returns what was done, line by line.
 pub fn set_registered(on: bool) -> Result<Vec<String>, String> {
     #[cfg(windows)]
     {
@@ -431,7 +431,7 @@ pub fn set_registered(on: bool) -> Result<Vec<String>, String> {
     }
 }
 
-/// The settings row "Handle melee:// links" turned `on` / off: (un)register, and return the row's state afterwards
+/// The settings row "Open melee links" turned `on` / off: (un)register, and return the row's state afterwards
 /// and its note.
 pub fn apply_handler_row(on: bool) -> (bool, String) {
     match set_registered(on) {
@@ -440,7 +440,7 @@ pub fn apply_handler_row(on: bool) -> (bool, String) {
                 log(n);
             }
             log(&format!("settings: melee:// links {}", if on { "registered" } else { "unregistered" }));
-            (on, if on { "melee:// links open in this game".into() } else { "melee:// links are not handled".into() })
+            (on, if on { "Melee links open in this game." } else { "Melee links are not handled." }.into())
         }
         Err(e) => {
             log(&format!("settings: melee:// registration failed: {e}"));

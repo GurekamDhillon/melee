@@ -265,9 +265,9 @@ impl Display {
             Some(n) => std::env::set_var("MELEE_RENDER_SCALE", n.to_string()),
             None => std::env::remove_var("MELEE_RENDER_SCALE"),
         }
-        std::env::set_var("MELEE_MSAA", self.msaa.to_string());
-        // the renderer's own name (not MELEE_ANISOTROPY, the settings key's override: the overlay would then read
-        // every later change as overridden by the environment)
+        // the renderer's own names (not MELEE_MSAA and MELEE_ANISOTROPY, the settings keys' overrides: the settings would
+        // then read every later change as overridden by the environment)
+        std::env::set_var("MELEE_SAMPLES", self.msaa.to_string());
         std::env::set_var("MELEE_ANISO", self.anisotropy.to_string());
         std::env::set_var("MELEE_VSYNC", if self.vsync { "on" } else { "off" });
         std::env::set_var("MELEE_WIDESCREEN_MODE", if self.camera_widescreen { "camera" } else { "renderer" });

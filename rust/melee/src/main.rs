@@ -53,6 +53,7 @@ mod card_import;
 mod nucleus;
 mod nucleus_page_host;
 mod settings_overlay;
+mod settings_page_host;
 mod setflow;
 mod settings_window;
 mod setup_window;
@@ -789,6 +790,7 @@ fn main_inner() -> ExitCode {
     }
     crate::skin_drawer::init();
     crate::nucleus_page_host::init();
+    crate::settings_page_host::init();
     if melee_modes::tu::nucleus_drawer::enabled() {
         unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
     }

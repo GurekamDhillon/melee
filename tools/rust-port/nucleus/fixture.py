@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A made-up SSBM Nucleus on 127.0.0.1, for running the mod browsers without the real site.
 
-    python fixture.py --port 8791 [--mods 120] [--slow-ms 0]
+    python fixture.py --port 8791 [--mods 120] [--slow-ms 0] [--costumes DIR]
     MELEE_NUCLEUS_API=http://127.0.0.1:8791 MELEE_NUCLEUS_DIR=<empty dir> melee play ...
 
 Serves what rust/melee/src/nucleus asks for: /mods (limit, cursor, updated_since), /mods/removed, /mods/<id> and the
@@ -12,7 +12,9 @@ Downloads, by the number after the title:
   Slow Waltz (6, 14, 22...)  a silent music file. 6 and 22 replace ending.hps, the rest howto.hps, so two of them can't
                              both be on. 14 takes about eight seconds. 22 breaks off half way the first time.
   Clean Character Select 13  a zip with a GD mod in it (mods/fixture-13), which replaces nothing.
-  costumes                   a file with a costume's name and no model: it installs, and the game does not take it.
+  costumes                   a file with a costume's name and no model: it installs, and the game does not take it. With
+                             --costumes DIR, DIR's file of that name (from your own disc) with the mod's number in it:
+                             a skin of its own, which works.
   everything else            404, so it fails. Patches can't be installed at all.
 
 The first rows in the default order (recently updated): 1 an 80-character title, 2 a Japanese title, 3 no picture,
@@ -80,8 +82,12 @@ def costume(who):
     return struct.pack(">8I", 0x20 + 32 + 8 + len(name), 32, 0, 1, 0, 0, 0, 0) + bytes(32) + struct.pack(">II", 0, 0) + name
 
 
-def download(n):
+def download(n, costumes):
     typ, _, _, name, who = KINDS[(n - 1) % len(KINDS)]
+    if typ == "costume" and costumes:
+        with open(f"{costumes}/{name}", "rb") as f:
+            data = f.read()
+        return data[:0x14] + struct.pack(">I", n) + data[0x18:]  # the archive's version, which nothing reads
     if typ == "costume":
         return costume(who)
     if name == "waltz.hps":
@@ -128,7 +134,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if part == ["mods", "removed"]:
             return self.json({"data": [], "next_cursor": None})
         if len(part) == 3 and part[0] == "mods" and part[2] == "download" and part[1].isdigit():
-            data = download(int(part[1]))
+            data = download(int(part[1]), a.costumes)
             if data:
                 return self.stream(int(part[1]), data)
         n = part[-1].removesuffix(".png")
@@ -175,6 +181,7 @@ if __name__ == "__main__":
     p.add_argument("--port", type=int, required=True)
     p.add_argument("--mods", type=int, default=120)
     p.add_argument("--slow-ms", type=int, default=0)
+    p.add_argument("--costumes")
     s = http.server.ThreadingHTTPServer(("127.0.0.1", p.parse_args().port), Handler)
     s.args, s.asked = p.parse_args(), set()
     print(f"fixture: {s.args.mods} mods on http://127.0.0.1:{s.args.port}", flush=True)

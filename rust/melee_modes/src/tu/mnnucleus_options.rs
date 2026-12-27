@@ -4,13 +4,12 @@
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::hsd::{sfxBack, sfxForward, sfxMove};
+use super::menu_parts::{drop_left, gobj_free, gobj_new, joint_no, proc_new, put, show, swap_proc, text, texts_free, Bar, Left, BLACK, CREAM, GOLD, WHITE};
 use super::mnevent::ext::{
     mn_80229624, mn_8022ED6C, GObj_SetupGXLink, HSD_GObjFree, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjAddAnimAll, HSD_JObjAnimAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll,
 };
 use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainConRl_Top, MenMainCursorRl_Top};
-use super::mnnucleus::{
-    drop_left, gobj_free, gobj_new, joint_no, proc_new, put, reopen, show, swap_proc, text, texts_free, Bar, Left, COUNT_X, CREAM, GOLD, MENU_KIND_OPTIONS, TABS_FONT, TABS_X, TABS_Y, BLACK, WHITE,
-};
+use super::mnnucleus::{reopen, COUNT_X, MENU_KIND_OPTIONS, TABS_FONT, TABS_X, TABS_Y};
 use super::nucleus_page::{fit, PageQuery, Sort, CAN_INSTALL, FIGHTERS, TABS};
 use core::ptr::{addr_of, addr_of_mut, null_mut};
 use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
@@ -153,7 +152,7 @@ unsafe fn leave() {
 
 /// Once a frame from the menu scene, as the list's.
 pub unsafe fn tick() {
-    drop_left("options", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), false);
+    drop_left("nucleus options", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), false);
 }
 
 pub unsafe fn finish_now() {
@@ -164,7 +163,7 @@ pub unsafe fn finish_now() {
     for g in GOBJS {
         gobj_free(g);
     }
-    drop_left("options", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), true);
+    drop_left("nucleus options", &mut VIEW, |v| &mut v.left, &*addr_of!(GOBJS), true);
     GOBJS = [null_mut(); 2];
 }
 

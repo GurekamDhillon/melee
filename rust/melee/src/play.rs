@@ -1836,7 +1836,13 @@ pub fn play(args: &[String]) -> ExitCode {
             }
         }
         if !netplay && slippi_scn.is_none() && (get("--slippi-mm").is_some() || get("--slippi-peer").is_some()) {
-            match crate::play_net::NetDriver::connect_slippi(args) {
+            // the online select's question, about the mods this run will mount
+            let block = crate::mods::Mods::from_args(args).map(|m| {
+                let m = m?;
+                let ids: Vec<String> = m.active.iter().map(|m| m.id.clone()).collect();
+                crate::nucleus::installed::slippi_block(&m.dir, &ids, crate::iso_path(args).ok().as_deref())
+            });
+            match block.and_then(|why| why.map_or(Ok(()), Err)).and_then(|()| crate::play_net::NetDriver::connect_slippi(args)) {
                 Ok((n, scn)) => {
                     seed = Some(n.agreed.seed);
                     slippi_scn = Some(scn);

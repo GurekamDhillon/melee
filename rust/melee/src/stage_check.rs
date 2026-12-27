@@ -18,7 +18,7 @@ use std::ops::Range;
 use std::path::Path;
 
 /// The rule's version. Raise it when the check changes what passes: every file is then checked again.
-pub const STAGE_RULE: u32 = 1;
+pub const STAGE_RULE: u32 = 3;
 
 /// Why a file is refused, as the player reads it.
 type Why = &'static str;
@@ -579,7 +579,6 @@ impl<'a> Pair<'a> {
 }
 
 /// The same bytes, and every pointer leads to a block that is the same, wherever the blocks sit in their files.
-#[allow(dead_code)] // the effects installer compares one part of a fighter file with it
 pub(crate) fn same_graph(a: &Archive, at_a: u32, b: &Archive, at_b: u32) -> bool {
     let (Ok(a), Ok(b)) = (File::new(a), File::new(b)) else { return false };
     let n = a.len(at_a, false);
@@ -589,7 +588,12 @@ pub(crate) fn same_graph(a: &Archive, at_a: u32, b: &Archive, at_b: u32) -> bool
 /// Everything the match reads from a stage file is the same in both. `name`: the disc's ("GrPs.usd"). Err: what the
 /// player is told.
 pub fn looks_only(name: &str, disc: &[u8], file: &[u8]) -> Check {
-    compare(ROWS.iter().find(|row| name.split('.').next().is_some_and(|stem| stem.eq_ignore_ascii_case(row.stage))), disc, file)
+    let stem = name.split('.').next().unwrap_or(name);
+    // Stadium's other shapes: nobody has played a changed one against the disc's yet
+    if stem.len() == 5 && stem.get(..4).is_some_and(|s| s.eq_ignore_ascii_case("GrPs")) && disc != file {
+        return Err(UNKNOWN);
+    }
+    compare(ROWS.iter().find(|row| stem.eq_ignore_ascii_case(row.stage)), disc, file)
 }
 
 fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
@@ -629,8 +633,8 @@ fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
     Ok(())
 }
 
+#[derive(Clone)]
 pub struct Verdict {
-    #[allow(dead_code)] // the match compares it with the file it is about to load
     pub sha256: [u8; 32],
     /// None: it changes only the look.
     pub why: Option<&'static str>,
@@ -664,7 +668,6 @@ pub fn verdict(mods: &Path, name: &str, file: &Path, disc: &mut dyn FnMut(&str) 
 }
 
 /// Every file of the mod is a stage file that changes only the look, and its mod.json brings nothing more.
-#[allow(dead_code)] // the search on Slippi asks
 pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> bool {
     let (dir, mut files) = (mods.join(id), Vec::new());
     let (mut set, mut m) = (modreg::ModSet::default(), modreg::Mod { id: id.into(), ..Default::default() });
@@ -684,7 +687,7 @@ pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Op
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::nucleus::installed::tests::Tmp;
     use melee_runtime::dat::DatBuilder;
@@ -692,7 +695,7 @@ mod tests {
 
     /// A made-up stage: named blocks, the pointers between them and the public names.
     #[derive(Clone)]
-    struct Stage {
+    pub(crate) struct Stage {
         blocks: Vec<(&'static str, Vec<u8>)>,
         /// (block, place in it, block it leads to)
         ptrs: Vec<(&'static str, usize, &'static str)>,
@@ -700,7 +703,7 @@ mod tests {
     }
 
     impl Stage {
-        fn new() -> Stage {
+        pub(crate) fn new() -> Stage {
             let blocks = [
                 // the ground: {vertices, how many}
                 ("coll", 0x2C), ("vertices", 0x10), ("params", 0xDC), ("yakumono", 8),
@@ -762,7 +765,7 @@ mod tests {
             }
             s
         }
-        fn put(&mut self, block: &str, at: usize, v: u32) {
+        pub(crate) fn put(&mut self, block: &str, at: usize, v: u32) {
             let b = &mut self.blocks.iter_mut().find(|b| b.0 == block).unwrap().1;
             b[at..at + 4].copy_from_slice(&v.to_be_bytes());
         }
@@ -774,7 +777,7 @@ mod tests {
         fn cut(&mut self, block: &str, at: usize) {
             self.ptrs.retain(|p| (p.0, p.1) != (block, at));
         }
-        fn dat(&self) -> Vec<u8> {
+        pub(crate) fn dat(&self) -> Vec<u8> {
             let mut d = DatBuilder::new();
             let mut at = HashMap::new();
             for (name, b) in &self.blocks {
@@ -820,6 +823,13 @@ mod tests {
     fn a_moved_collision_vertex_fails() {
         assert_eq!(after(|s| s.put("vertices", 8, 0)), Err(GROUND));
         assert_eq!(after(|s| s.put("links", 4, 0)), Err(GROUND), "the ground on another joint");
+    }
+
+    #[test]
+    fn stadiums_other_shapes_are_the_discs() {
+        let (disc, mut look) = (Stage::new().dat(), Stage::new());
+        look.put("pixels", 0, 0xF00D);
+        assert_eq!([("GrPs1.dat", &disc), ("GrPs4.dat", &look.dat()), ("GrXx.dat", &look.dat())].map(|(n, f)| looks_only(n, &disc, f)), [Ok(()), Err(UNKNOWN), Ok(())]);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
 //! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
 
+use super::menu_parts::Cursor;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
@@ -239,10 +240,8 @@ pub struct Page {
     rows: Arc<Vec<Row>>,
     states: Arc<HashMap<i64, Status>>,
     net: Net,
-    /// The first row on screen.
-    top: usize,
-    /// The selected row, an index into `rows`.
-    cur: usize,
+    /// The first row on screen and the selected one, an index into `rows`.
+    at: Cursor,
     /// No answer to `query` yet.
     waiting: bool,
     /// The site just stopped answering: the description line says so until a direction is pressed.
@@ -253,34 +252,24 @@ pub struct Page {
 
 impl Page {
     pub fn new(query: PageQuery) -> Page {
-        Page { query, rows: Arc::default(), states: Arc::default(), net: Net::Loading, top: 0, cur: 0, waiting: true, notice: false, asked: None }
+        Page { query, rows: Arc::default(), states: Arc::default(), net: Net::Loading, at: Cursor::default(), waiting: true, notice: false, asked: None }
     }
 
-    fn go(&mut self, to: usize) -> bool {
-        let moved = to != self.cur;
-        self.cur = to;
-        self.scroll();
+    /// `n` rows on, stopping at the ends; false = did not move.
+    fn moved(&mut self, n: isize) -> bool {
         self.asked = None;
         self.notice = false; // also where the cursor cannot move, as in a list of one
-        moved
-    }
-
-    fn scroll(&mut self) {
-        self.top = self.top.min(self.cur).max((self.cur + 1).saturating_sub(LINES)).min(self.rows.len().saturating_sub(LINES));
-    }
-
-    fn moved_by(&self, n: isize) -> usize {
-        self.cur.saturating_add_signed(n).min(self.rows.len().saturating_sub(1))
+        self.at.by(n, self.rows.len(), LINES)
     }
 
     /// One row; false = did not move, so no sound.
     pub fn step(&mut self, dir: i32) -> bool {
-        self.go(self.moved_by(dir.signum() as isize))
+        self.moved(dir.signum() as isize)
     }
 
     /// [`LINES`] rows at a time, stopping at the ends.
     pub fn jump(&mut self, dir: i32) -> bool {
-        self.go(self.moved_by(dir.signum() as isize * LINES as isize))
+        self.moved(dir.signum() as isize * LINES as isize)
     }
 
     /// The next category.
@@ -307,15 +296,14 @@ impl Page {
         if f.query.as_ref() != Some(&self.query) {
             return;
         }
-        let at = self.selected().and_then(|s| f.rows.iter().position(|r| r.id == s.id));
+        let kept = self.selected().and_then(|s| f.rows.iter().position(|r| r.id == s.id));
         (self.rows, self.states) = (f.rows, f.states);
         // news only when the site did answer before
         self.notice = f.net == Net::Unreachable && (self.notice || self.net != Net::Unreachable);
         self.net = f.net;
         self.waiting = false;
-        self.cur = at.unwrap_or_else(|| self.moved_by(0));
+        self.at.go(kept.unwrap_or(self.at.cur), self.rows.len(), LINES);
         self.asked = self.asked.filter(|id| self.selected().is_some_and(|r| r.id == *id));
-        self.scroll();
     }
 
     pub fn status_of(&self, r: &Row) -> Option<&Status> {
@@ -359,22 +347,22 @@ impl Page {
     }
 
     pub fn selected(&self) -> Option<&Row> {
-        self.rows.get(self.cur)
+        self.rows.get(self.at.cur)
     }
 
     /// The row on screen line `i` (0..LINES).
     pub fn line(&self, i: usize) -> Option<&Row> {
-        if i < LINES { self.rows.get(self.top + i) } else { None }
+        if i < LINES { self.rows.get(self.at.top + i) } else { None }
     }
 
     /// Whether the list goes on above and below the screen.
     pub fn more(&self) -> (bool, bool) {
-        (self.top > 0, self.top + LINES < self.rows.len())
+        (self.at.top > 0, self.at.top + LINES < self.rows.len())
     }
 
     /// The screen line of the selected row.
     pub fn cursor(&self) -> usize {
-        self.cur - self.top
+        self.at.cur - self.at.top
     }
 
     /// Whether a picture that arrived is still the selected row's.

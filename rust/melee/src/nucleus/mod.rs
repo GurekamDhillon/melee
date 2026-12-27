@@ -707,7 +707,7 @@ fn view_thread(sh: Arc<Shared>) {
 fn rescan(sh: &Shared) {
     let _one = sh.scan.lock();
     let loaded = sh.lock().loaded_mods.clone();
-    let mods = installed::scan(&sh.mods, &loaded);
+    let mods = installed::scan(&sh.mods, &loaded, &sh.iso);
     let mut g = sh.lock();
     if g.mods != mods {
         g.mods = mods;
@@ -739,7 +739,8 @@ fn run_acts(sh: &Shared) {
             _ if sh.online.load(Relaxed) => Err(ONLINE.into()),
             Act::Remove(_) => installed::mark_removed(&sh.mods, &m.ids).map(|_| String::new()),
             Act::Press(_) if m.removing => installed::take_back(&sh.mods, &m.ids),
-            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.on),
+            // one that is in use but blocked from the next launch reads "A: keep on."
+            Act::Press(_) => installed::set_on(&sh.mods, &m.ids, !m.on || (m.now && m.refused.is_some())),
         };
         rescan(sh);
         let (Ok(note) | Err(note)) = r;
@@ -1095,7 +1096,7 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     sh.bump();
     save_queue(sh, false);
     // the record: the catalog's, else (missing, an older cache, or the bulk list's empty early copy) straight from the API
-    let (mut msg, mut note) = (String::new(), String::new());
+    let (mut msg, mut note, mut count) = (String::new(), String::new(), String::new());
     let mut ok = false;
     if !have {
         let r = (sh.get)(sh, &format!("{}/mods/{id}", sh.api), &HTTP_NUCLEUS_API, &mut |_, _| sh.halted());
@@ -1117,9 +1118,12 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
         match m {
             None => msg = "That mod is not in the catalog.".into(),
             Some(m) => match install_mod(sh, &m, disc) {
-                Ok(s) => {
+                Ok(d) => {
                     ok = true;
-                    (msg, note) = s;
+                    if d.bad > 0 {
+                        count = format!("{} of {} installed.", d.good, d.good + d.bad);
+                    }
+                    (msg, note) = (d.msg, d.note);
                 }
                 Err(s) => {
                     msg = s;
@@ -1148,11 +1152,11 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
         sh.bump();
         return false;
     }
-    g.dq.finish(id, ok, if ok { "" } else { &msg });
+    g.dq.finish(id, ok, if ok { &count } else { &msg });
     if ok {
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
-        g.restart = true;
+        g.restart |= msg.contains("Restart");
         g.installed += 1;
     }
     if g.dq.next().is_none() {
@@ -1168,8 +1172,7 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     true
 }
 
-/// The panel's sentence, and what the page adds to the mod's state.
-fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>) -> Result<(String, String), String> {
+fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>) -> Result<install::Done, String> {
     let why = catalog::why_not(m);
     if !why.is_empty() {
         return Err(why.into());
@@ -1209,7 +1212,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         item_pct(sh, 85);
         let mut reference = |_: &str| None;
         let mut env = install::Env { reference: &mut reference, gate: &gate };
-        return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log).map(|d| (d.msg, d.note));
+        return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log);
     }
     // the files: per-file download, else (a zip-only post, or the per-file address failed) an entry of the post's zip
     let usable: Vec<&catalog::NcFile> = m
@@ -1314,12 +1317,12 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
     if sh.halted() && r.as_ref().map_or(true, |d| d.bad > 0) {
         return paused();
     }
-    let d = r.map_err(|e| if first_err.is_empty() { e } else { format!("{e} ({first_err})") })?;
-    let bad = d.bad + missing;
-    if bad > 0 {
+    let mut d = r.map_err(|e| if first_err.is_empty() { e } else { format!("{e} ({first_err})") })?;
+    d.bad += missing;
+    if d.bad > 0 {
         drop_downloads(sh, m);
     }
-    Ok((d.msg, if bad > 0 { format!("{} of {} installed.", d.good, d.good + bad) } else { d.note }))
+    Ok(d)
 }
 
 const PIC_MAX_BODY_ART: usize = 4 << 20;
@@ -1752,6 +1755,20 @@ mod tests {
         }
     }
 
+    /// How many of its parts went in is a post's own, whatever is pressed on other rows.
+    #[test]
+    fn a_count_stays_on_its_row() {
+        let t = Tmp::new("count");
+        let (mut e, _) = installer(&t, crate::cosmetics_import::tests::zip(&[("mods/p/mod.json", b"{}"), ("mods/mine/mod.json", b"{}")]));
+        t.put("mods/mine/files/x.dat", "by hand");
+        e.act(Act::Press(1));
+        queue_step(&e.sh, &mut None);
+        for _ in 0..2 {
+            assert_eq!(state(&mut e, 1).unwrap(), (State::OnNext, "1 of 2 installed.".into()));
+            e.act(Act::Press(-(fnv32("mine") as i64)));
+        }
+    }
+
     /// On but blocked: A turns it off and on.
     #[test]
     fn a_blocked_mod_can_be_turned_off() {
@@ -1760,10 +1777,16 @@ mod tests {
         t.put("mods/m/mod.json", r#"{"requires":["gone"]}"#);
         rescan(&e.sh);
         let id = -(fnv32("m") as i64);
-        assert_eq!(state(&mut e, id).unwrap(), (State::Refused, "It needs gone (not installed).".into()));
+        assert_eq!(state(&mut e, id).unwrap(), (State::Refused, "It needs gone, not installed.".into()));
         for want in [State::Off, State::Refused, State::Off] {
             e.act(Act::Press(id));
             assert_eq!(state(&mut e, id).unwrap().0, want);
+        }
+        // in use, and blocked from the next launch: "A: keep on."
+        e.set_loaded(Loaded { boot: vec!["m".into()], ..Default::default() });
+        for _ in 0..2 {
+            e.act(Act::Press(id));
+            assert!(state(&mut e, id).unwrap().0 == State::OffNext && e.sh.lock().mods[0].on);
         }
     }
 

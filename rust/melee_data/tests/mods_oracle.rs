@@ -34,6 +34,16 @@ fn hxp(p: &str, root: &str) -> String {
     }
 }
 
+/// `set_save`, as the C writes enabled.txt. The game's own writer is melee's nucleus/install.rs.
+fn save(s: &mut ModSet) -> i32 {
+    let path = s.dir.join("enabled.txt");
+    let mut text = b"# Mods enabled at the next boot, one folder name per line. Written by the game's\n# mods menu; hand edits are fine. Delete this file to enable every mod.\n".to_vec();
+    s.mods.iter().filter(|m| m.enabled).for_each(|m| text.extend([&m.id[..], b"\n"].concat()));
+    std::fs::create_dir_all(&s.dir).and_then(|_| std::fs::write(&path, text)).unwrap();
+    s.log.push(format!("gw: mods: wrote {}", path.display()));
+    0
+}
+
 struct Run {
     out: String,
     logged: usize,
@@ -154,7 +164,7 @@ fn run_script(script: &str, root: &str) -> String {
             }
             "SAVE" => {
                 r.boot();
-                let rc = r.set.as_mut().unwrap().save();
+                let rc = save(r.set.as_mut().unwrap());
                 let data = std::fs::read(format!("{root}/mods/enabled.txt")).unwrap_or_default();
                 r.flush_logs();
                 writeln!(r.out, "SAVE {rc} {}", hx(&data)).unwrap();

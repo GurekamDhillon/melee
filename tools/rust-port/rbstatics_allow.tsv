@@ -123,3 +123,4 @@ melee_engine/src/skins_host.rs	CHECK_CACHE	set once at boot (set_check_cache, wi
 melee/src/ladder_client.rs	thread_local SAVE_TICK	the "Save my replays" row's last tick (three plain values, no heap); read and written only by the overlay's row code, never by the sim
 melee_runtime/src/tu/gekko_fp.rs	thread_local MEMO	sinf's and cosf's memo tables: the sim reads them, but a hit needs the exact bits of the input and gives what computing it gives, so what a load leaves in them changes nothing; fixed arrays, no heap
 melee_runtime/src/tu/mtx.rs	thread_local SRT_MEMO	HSD_MtxSRT's memo table, as gekko_fp.rs MEMO: keyed by the exact bits of every input (the empty key cannot occur: its has_ps word is neither 0 nor 1)
+melee/src/voice_host.rs	FILE	tests' trace only (MELEE_TEST_VOICE_TRACE): the writer is made once and its buffer never grows

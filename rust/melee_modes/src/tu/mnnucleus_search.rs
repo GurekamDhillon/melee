@@ -2,9 +2,10 @@
 //! made, and the Names screen behind the keyboard is never on screen: its object goes as soon as the keyboard is up.
 #![allow(static_mut_refs, clippy::missing_safety_doc)]
 
+use super::menu_parts::{gobj_free, text_alive, texts_free};
 use super::mnevent::ext::HSD_GObjFree;
 use super::mnmain::{line_sis, mn_804A04F0, mn_804D6BC8};
-use super::mnnucleus::{gobj_free, reopen, text_alive, texts_free};
+use super::mnnucleus::reopen;
 use super::name_keyboard::{self, Press, Typist};
 use super::nucleus_page::PageQuery;
 use core::ffi::c_void;

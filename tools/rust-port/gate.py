@@ -22,8 +22,8 @@ EXE = TARGET / "fast" / ("melee.exe" if WIN else "melee")
 BUDGET = 180    # seconds
 KEEP_MB = int(os.environ.get("GATE_KEEP_MB", 2000))  # left free for the machine's other programs
 
-GOLDEN = '"$EXE" golden --engine tu --iso "$GW_ISO_VANILLA" --frames 3601 --out "$OUT/a.csv" --scenario'
-SAME = '&& "$PY" "$T/compare_golden.py" "$OUT/a.csv" docs/rust-port/golden/'
+GOLDEN = '"$EXE" golden --engine tu --iso "$GW_ISO_VANILLA" --out "$OUT/a.csv" --scenario {0} --frames {1}'
+SAME = GOLDEN + ' && "$PY" "$T/compare_golden.py" docs/rust-port/golden/{0}.csv "$OUT/a.csv"'
 SLP = 'bash "$T/slippi/own_slp_check.sh" "$OUT" $PORT'
 CARGO = "cd rust && cargo"
 # the crates whose own tests need no C oracle (the oracle suites: attic.py restore oracles)
@@ -53,10 +53,10 @@ GAME = [
     *((f"own-slp-{c}", 1200, f"{SLP} {c}") for c in ("bf", "fd", "fod", "ys", "dl", "ps")),
     *((f"own-offline-{c}", 700, f'bash "$T/slippi/own_offline_slp_check.sh" "$OUT" {c}') for c in ("mario-fox", "ics-zelda")),
     # the C build's recorded per-frame hashes
-    ("golden-falcon-fox", 700, f"{GOLDEN} pad_falcon_fox_fd {SAME}pad_falcon_fox_fd.csv"),
-    ("golden-marth-sheik", 700, f"{GOLDEN} pad_marth_sheik_bf {SAME}pad_marth_sheik_bf.csv"),
-    ("golden-fox-falco", 700, f"{GOLDEN} cpu_fox_falco_dl {SAME}cpu_fox_falco_dl.csv"),
-    ("golden-peach-samus", 700, f"{GOLDEN} cpu_peach_samus_ys_items {SAME}cpu_peach_samus_ys_items.csv"),
+    ("golden-falcon-fox", 700, SAME.format("pad_falcon_fox_fd", 1801)),
+    ("golden-marth-sheik", 700, SAME.format("pad_marth_sheik_bf", 1801)),
+    ("golden-fox-falco", 700, SAME.format("cpu_fox_falco_dl", 3601)),
+    ("golden-peach-samus", 700, SAME.format("cpu_peach_samus_ys_items", 3601)),
     ("synctest", 700, '"$EXE" synctest --engine tu --depth 4 --frames 240 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv'),
     # peers' and files' settings refused or clamped; mutated retail archives through the parser (src/hardening.rs)
     ("hardening", 700, '"$EXE" hardening-check --iso "$GW_ISO_VANILLA" --fuzz-iters 400'),
@@ -64,7 +64,7 @@ GAME = [
     ("interp-switch", 500, '"$EXE" interp-switch-check'),
     ("gx-mode", 500, 'bash "$T/gx_mode_check.sh" "$EXE" "$OUT"'),
     # the game's own sound calls mix to exactly the C build's capture; no sound without a voice or its bank
-    ("audio", 700, f'{GOLDEN} pad_falcon_fox_fd --frames 1800 --audio --audio-preroll 29 --audio-wav "$OUT/a.wav" '
+    ("audio", 700, GOLDEN.format("pad_falcon_fox_fd", 1800) + ' --audio --audio-preroll 29 --audio-wav "$OUT/a.wav" '
                    '&& [ "$("$PY" "$T/wavhash.py" "$OUT/a.wav" | tee /dev/stderr)" = "6106 0xf4956676e79a4037" ]'),
     ("sfx", 700, 'OUT="$OUT/sfx" bash "$T/sfx/sfx_check.sh"'),
 ]

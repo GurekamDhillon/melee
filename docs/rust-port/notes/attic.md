@@ -40,7 +40,8 @@ Paths like `src/melee/...` and `pc/platform/...` in older notes mean the tree at
   `cargo test -p <crate>` stops compiling for everyone else.
 - **A regenerated oracle** lands on an ignored path, so `git status` stays silent about it. `attic.py status` lists it as
   changed; `git add -f` commits it.
-- **A new test:** just add it. The ignore list holds exact paths, so nothing new is ever ignored by accident.
+- **A new file:** just add it. The list holds exact files, and only folders that were archived whole (`src/`, `libs/`,
+  `extern/`, `cmake/`, `pc/platform/`...). A new file inside one of those folders is ignored like the rest: `git add -f`.
 - **A merge from an older branch** that touched an archived file stops with "deleted by us". `git rm <file>` leaves it in
   the attic (the edit stays in that branch's history); `git add -f <file>` brings the edited file back.
 - **The C:** STATUS.md has the rule. It is read, never changed.
@@ -58,8 +59,18 @@ The list itself is the marked section at the end of `.gitignore` (c) and of `rus
 - **The recorded data** (`rust/*/tests/data/`, 9.1 million lines, 495 MB). It is data, not code. Much of it serves only
   archived tests, so it is the next candidate if the checkout should shrink further.
 
+## The workspace repo
+
+Tools there that read the C from the game checkout (`GW_MELEE`, else `<workspace>/melee`), such as `tools/port`,
+`tools/mex_port`, `tools/geno`, `tools/model_parts`, `tools/roguelite` and `ports/ir`, stop with an error on a
+checkout of this branch. Run `attic.py restore c` in it, or point `GW_MELEE` at a `pc-port` checkout, the branch most of
+them were written for.
+
 ## Traps
 
+- **To git a restored file is disposable.** Switching to a commit from before 2026-12-26 overwrites it without a word, your
+  edits included, and switching back removes it. `git add -f` what you edited first, or switch with
+  `git checkout --no-overwrite-ignore`, which stops instead.
 - **Regenerating is not restoring.** Of 176 regenerated items oracles, 107 came out identical, 50 differ and 19
   generators fail: some files were edited by hand afterwards. Get them from git.
 - **A generator that finds no C can still write its output.** Without the tree, `gen_extattr.py` wrote an empty table

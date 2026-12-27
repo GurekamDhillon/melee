@@ -8,7 +8,7 @@ use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, mn_804A04F0, sfxForwa
 use super::mnsettings;
 use super::nucleus_card::first_tobj;
 use super::slippi_online::{row_of, LADDER_ON, MODE_RANKED};
-use core::sync::atomic::Ordering::Relaxed;
+use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use melee_runtime::tu::sislib_font::{HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS};
 use melee_types::*;
 use std::collections::BTreeMap;
@@ -19,14 +19,25 @@ use std::vec::Vec;
 /// The NUCLEUS row's number, and its light's (`mn_8022BFBC`).
 pub const NUCLEUS_SEL: i32 = 5;
 
-/// `MELEE_NUCLEUS_PAGE=1`: the menus have our rows (off by default; read once).
+/// The host's word on whose game this is, before a menu asks: a player's has our rows.
+pub static PLAYER: AtomicBool = AtomicBool::new(false);
+
+/// The menus have our rows: in a player's game. `MELEE_NUCLEUS_PAGE=1` or `=0` decides for any run (read once).
 pub fn nucleus_enabled() -> bool {
     #[cfg(test)]
     if let Some(on) = tests::SWITCH.get() {
         return on;
     }
     static V: OnceLock<bool> = OnceLock::new();
-    *V.get_or_init(|| std::env::var("MELEE_NUCLEUS_PAGE").is_ok_and(|v| v == "1"))
+    *V.get_or_init(|| rows_on(std::env::var("MELEE_NUCLEUS_PAGE").ok().as_deref(), PLAYER.load(Relaxed)))
+}
+
+fn rows_on(said: Option<&str>, player: bool) -> bool {
+    match said {
+        Some("1") => true,
+        Some("0") => false,
+        _ => player,
+    }
 }
 
 pub struct Extra {
@@ -211,6 +222,13 @@ mod tests {
     fn switch(on: bool) {
         SWITCH.set(Some(on));
         set_host(Host { start: |_| Ok(STARTS.set(STARTS.get() + 1)), closed: || CLOSED.get(), codes: || false, lab: || LAB.get() });
+    }
+
+    #[test]
+    fn the_variable_goes_before_whose_game_it_is() {
+        for (said, player, on) in [(None, true, true), (None, false, false), (Some("0"), true, false), (Some("1"), false, true), (Some(""), true, true)] {
+            assert_eq!(rows_on(said, player), on, "{said:?} {player}");
+        }
     }
 
     #[test]

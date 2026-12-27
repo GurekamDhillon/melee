@@ -797,6 +797,7 @@ fn main_inner() -> ExitCode {
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
     // the disc's menus unless they ask (their goldens and determinism pairs are of those)
     slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));
+    melee_modes::tu::menu_rows::PLAYER.store(slippi_menus::our_rows(&args), std::sync::atomic::Ordering::Relaxed);
     if args.windows(2).any(|w| w[0] == "--engine" && w[1] == "legacy") {
         eprintln!("melee: --engine legacy was removed with the vs_match model (consolidation step 19); the engine is the only game loop");
         return ExitCode::from(2);

@@ -1947,10 +1947,15 @@ pub(crate) mod tests {
             s.put("coll joint", at, v);
         });
         assert_eq!([joint(0x24, 10), joint(0x24, 11), joint(0, 1)], [false, true, true], "a joint's points and lines");
+        assert!(parse(&{
+            let mut s = Stage::new();
+            s.names.push(("map_head", "class"));
+            s.dat()
+        }).is_none(), "two of the same name: the game takes the last one");
         // names, for the game's own reader too
         for (n, over) in [(melee_runtime::dat::MAX_NAMES as usize, false), (melee_runtime::dat::MAX_NAMES as usize + 1, true)] {
             let mut s = Stage::new();
-            s.names.resize(n, ("more", "class"));
+            (s.names.len()..n).for_each(|i| s.names.push((Box::leak(format!("more {i}").into_boxed_str()), "class")));
             assert_eq!([parse(&s.dat()).is_none(), melee_runtime::dat::DatArchive::parse(&s.dat()).is_err()], [over; 2], "{n} names");
         }
         assert!(runs_on(&|s| {

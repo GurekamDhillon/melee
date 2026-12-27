@@ -215,6 +215,8 @@ fn bindable(d: &Dat, t: &Tree, i: usize) -> Result<bool, String> {
 /// Its verdicts are cached by the skin's SHA-256: a change to what passes here bumps
 /// `melee_engine::skin_checks::CHECK_VERSION`.
 pub fn check(skin: &[u8], joint: &str, fighter: Option<&[u8]>) -> Result<usize, String> {
+    // it refuses two symbols of the same name: the game would take the other one
+    crate::cosmetics::Archive::parse(skin)?;
     let sd = Dat::parse(skin)?;
     let top = sd.root(|n| n == joint).ok_or_else(|| format!("no {joint} root in the file"))?;
     let st = tree(&sd, top, true)?;
@@ -453,6 +455,21 @@ mod tests {
         let d = b.finish("PlyTest5K_Share_joint", js[0]);
         assert!(check(&d, J, None).unwrap_err().contains("cyclic"));
         assert!(check(&d, "PlyOther5K_Share_joint", None).unwrap_err().contains("no PlyOther5K_Share_joint"));
+    }
+
+    #[test]
+    fn two_joints_of_one_name_are_refused() {
+        let costume = |second: &str| {
+            let mut b = melee_runtime::dat::DatBuilder::new();
+            for name in [J, second] {
+                let joint = b.alloc(0x40, 4);
+                b.put_u32(joint + 4, JOBJ_SKELETON_ROOT);
+                b.public(name, joint);
+            }
+            b.finish()
+        };
+        assert_eq!(check(&costume("PlyTest5K_Share_matanim_joint"), J, None), Ok(0));
+        assert!(check(&costume(J), J, None).unwrap_err().contains("two symbols"));
     }
 
     /// The corpus, when it is on this machine (MELEE_SKIN_CORPUS=<dir of .dat files>, plus GW_ISO_VANILLA for the

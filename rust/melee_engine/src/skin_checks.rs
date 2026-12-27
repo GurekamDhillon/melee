@@ -31,7 +31,8 @@ use std::path::{Path, PathBuf};
 /// 2 (Dec 27): skin_guard::check takes a first weight just under 1 as a blend, as the draw does.
 /// 3 (Dec 27): names longer than the file, and particle pictures that run past the end of the data, are refused.
 /// 4 (Dec 27): an archive has at most 2,048 names.
-pub const CHECK_VERSION: u32 = 4;
+/// 5 (Dec 27): no two of them are the same.
+pub const CHECK_VERSION: u32 = 5;
 
 const MAGIC: &str = "melee-skin-checks 1";
 /// The largest cache file read (a line per checked file; far under this).

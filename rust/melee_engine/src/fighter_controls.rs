@@ -266,6 +266,12 @@ pub unsafe fn MatchBegin(d: *mut melee_types::StartMeleeData) {
         MatchSet(port, ck, choice);
         eprintln!("fighter controls: frozen P{} controller {} ck {ck} choice 0x{:04x} ({how})", p + 1, port + 1, MatchGet(port));
     }
+    // UCF's ring of raw sticks is filled for people only (Fighter_procInput) but read for CPUs too: the last flick of
+    // whoever had the port before would give a CPU there UCF's second chances (ftCo_Ucf084ShieldSdi and the others) in
+    // the whole match, and the match's replay would go another way in a new process. People keep theirs, as in Slippi.
+    for p in (0..4).filter(|&p| MatchCK(p) < 0) {
+        melee_fighter::fighter::UCF_PAD[p as usize] = Default::default();
+    }
 }
 
 /// Points the game's hooks here (before seams_gen fills the rest with "feature off").
@@ -346,8 +352,11 @@ mod tests {
         d.players[2].slot = 4;
         d.players[3].slot = 5; // no such controller
         d.players[3].sub_color = 1; // a team shade is not a controller
+        let flick = melee_fighter::fighter::UcfPad { x: [80, 0, -80, 0], ..Default::default() };
+        unsafe { melee_fighter::fighter::UCF_PAD = [flick; 4] };
         unsafe { MatchBegin(&mut d) };
         assert_eq!((MatchCK(0), MatchGet(0), MatchCK(2), MatchGet(2), MatchCK(3), MatchCK(1)), (ck, 4, 8, 0, -1, -1));
+        assert_eq!(unsafe { melee_fighter::fighter::UCF_PAD }.map(|p| p == flick), [true, false, true, false], "nobody's flick is left for a CPU");
         // an offline replay: each controller's recorded word, and its samples are not mapped again
         set_session(Session::Replay([0, 0, fc::TAP_OFF, 0]));
         unsafe { MatchBegin(&mut d) };

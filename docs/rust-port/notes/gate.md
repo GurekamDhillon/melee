@@ -19,16 +19,24 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
 |---|---|---|
 | exe under test | a clean release build | the `fast` profile, incremental, in a checkout that stays warm (`_build/gate`, gdws `merge`) |
 | unit tests | the engine compiled a second time, with unwinding | the exe's own crates (`-Zpanic-abort-tests`, .cargo/config.toml) |
+| test files | 36 programs, each linked with the engine (77 s) | one program per package, `tests/all.rs` (12 s) |
 | arithmetic lint | its own toolchain, clippy, then eight MIR dumps (about 7 minutes) | the MIR one `cargo check` of the shipped feature set writes |
-| game checks | one at a time | all at once |
+| game checks | one at a time, matches in real time | all at once, matches at four times the speed |
 
 `fast` and release give byte-identical output (notes/buildspeed.md). A release is checked itself: `release.py ship` unpacks the
 package and runs the game checks and the rollback speed guard on it (`gate.sh --exe FILE`). An exe beside its PDB is not
 what players have: every package up to 0.1.8 lacked `melee.snapmask`, and only this run showed it.
 
+`MELEE_SPEED=4` (dbgenv, 1 to 8) runs the game clock, the simulated lag and the time sync of a match that many times as fast, the
+same on both sides: the same frames, inputs and rollback depths in a quarter of the time. `--exe` checks in real time.
+
+Builds may go through the workspace's compiler wrapper (`_build/quickbuild`, its README). `build-check` never does: it compiles
+what ships as it is.
+
 ## Rules for a new check
 
 - It finds something no other check can. Say what in its line of the table.
+- A new test file needs its `mod` line in the package's `tests/all.rs`: the gate names one that has none.
 - It takes at most a minute alone, split into parts that run side by side if need be, and uses only `$OUT` and its eight
   ports from `$PORT`.
 - A check that must run alone, or needs a quiet machine, belongs in `perf/`, not here.

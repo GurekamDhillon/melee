@@ -8,7 +8,7 @@
 //!     same two writes the main menu makes when a mode is picked (`MenuExitData.pending_mode`, `gm_801A4B60`), checked
 //!     against `menuguard` first. A menu input path, not a sim one: like any menu choice it changes the flow, so a
 //!     `--record` replay of a session that used it does not reproduce (the browser is a menu, never used in a match).
-//!   - LAUNCH the LAB / workbench (Geno's GM_LAB match), a replay, online host / join / spectate, and a mod game mode:
+//!   - LAUNCH the LAB / workbench (Geno's GM_LAB match), a replay, and online host / join / spectate:
 //!     these are boot-time modes of `melee play`, so the game relaunches itself with the same options plus the new ones
 //!     (`--replay`, `--netplay host|join CODE --np-css`, `--spectate`, `MELEE_SCENE=mode=lab..`) and this run quits.
 //!     `MELEE_BROWSER_DRY_RUN=1` logs the relaunch instead (the headless checks). The log never shows the disc path.
@@ -57,7 +57,6 @@ struct Perf {
 enum Launch {
     Retail(u32),
     Scene(&'static str),
-    ModMode(String),
     Unavailable(&'static str),
 }
 
@@ -230,7 +229,6 @@ impl RetailPlay {
             // an install finished: the installed mods and the skin catalog show it now (enabled for the next launch)
             self.browser.modset = None;
             self.browser_fill_mods();
-            self.browser_fill_modes();
             self.browser_fill_skins();
         }
     }
@@ -269,7 +267,6 @@ impl RetailPlay {
                 Launch::Unavailable(n) => *n,
                 Launch::Retail(_) => "Opens from the main menu.",
                 Launch::Scene(_) => "Relaunches the game into the match.",
-                Launch::ModMode(_) => "Enables the mod and relaunches.",
             };
             v.push(rec(&[id, group, title, desc, if avail { "1" } else { "0" }, note]));
             ids.push((id.to_string(), l));
@@ -281,16 +278,6 @@ impl RetailPlay {
         }
         push(&mut v, "workbench", "Geno", "Workbench", "Geno's workbench match (GM_LAB with two level-9 CPUs) for watching a define.", Launch::Scene("mode=workbench;p1=kirby/cpu9;p2=fox/cpu9;stage=fd"));
         // not listed: the Envoy camp (a player has no way into it, envoy-v3-ui.md)
-        if let Some(ms) = self.browser.modset.as_ref() {
-            for m in &ms.mods {
-                let k = m.kind_str().to_ascii_lowercase();
-                if k == "mode" || k == "gamemode" || k == "game_mode" {
-                    let id = format!("mod:{}", m.id_str());
-                    let name = String::from_utf8_lossy(&m.name).into_owned();
-                    push(&mut v, &id, "Mods", if name.is_empty() { &id } else { &name }, &String::from_utf8_lossy(&m.desc), Launch::ModMode(m.id_str()));
-                }
-            }
-        }
         self.browser.modes = ids;
         self.ui.as_mut().unwrap().set_list(mui::LIST_MODES, v);
     }
@@ -353,8 +340,6 @@ impl RetailPlay {
     }
 
     fn browser_request(&mut self, op: i32, arg: &str) {
-        use crate::nucleus::installed;
-        const BUSY: &str = "The mods folder is busy. Try again.";
         let mut st = |rp: &mut RetailPlay, code: u8, t: &str| status(rp.ui.as_mut().unwrap(), code, t);
         match op {
             mui::REQ_LAUNCH => {
@@ -386,30 +371,21 @@ impl RetailPlay {
                         if ok { st(self, 2, &format!("starting mode {arg}")) } else { st(self, 1, "That mode cannot start from here.") }
                     }
                     Launch::Scene(scene) => self.browser_relaunch(&[], Some(scene), &format!("mode {arg}")),
-                    Launch::ModMode(id) => {
-                        match self.browser.modset.as_mut().map(|ms| installed::switch(ms, &id, true)) {
-                            Some(None) => return st(self, 1, BUSY),
-                            Some(Some(Err(e))) => return st(self, 1, &e),
-                            _ => {}
-                        }
-                        self.browser_relaunch(&[], None, &format!("mod mode {id}"))
-                    }
                 }
             }
             mui::REQ_MOD_SET => {
                 let (id, on) = arg.split_once('\0').unwrap_or((arg, "1"));
                 let on = on == "1";
                 let Some(ms) = self.browser.modset.as_mut() else { return st(self, 1, "No mods folder.") };
-                match installed::switch(ms, id, on) {
+                match crate::nucleus::installed::switch(ms, id, on) {
                     Some(Ok(())) => {
                         let restart = ms.restart_needed();
                         self.browser.told = None; // the menu page reads the folder again
                         self.browser_fill_mods();
-                        self.browser_fill_modes();
                         st(self, 0, &format!("{id} {}: {}", if on { "on" } else { "off" }, if restart { "applies at the next launch" } else { "as at this launch" }));
                     }
                     Some(Err(e)) => st(self, 1, &e),
-                    None => st(self, 1, BUSY),
+                    None => st(self, 1, "The mods folder is busy. Try again."),
                 }
             }
             mui::REQ_REPLAY_PLAY => {

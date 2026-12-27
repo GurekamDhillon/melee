@@ -1,7 +1,7 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{conflicts, enabled_edit, enabled_query, io_reason, lock, meta, try_lock, turn_on};
+use super::install::{conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use melee_data::modreg::ModSet;
@@ -52,7 +52,6 @@ fn post_of(dir: &Path, j: Option<&Json>) -> Option<i64> {
 pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
     let set = ModSet::load(mods, false);
     let pending = pending(mods);
-    let has = |v: &[String], id: &str| v.iter().any(|x| x.eq_ignore_ascii_case(id));
     let mut out: Vec<Installed> = Vec::new();
     for (i, m) in set.mods.iter().enumerate() {
         let id = m.id_str();
@@ -205,8 +204,10 @@ pub fn mark_removed(mods: &Path, ids: &[String]) -> Result<(), String> {
     let _lock = lock(mods);
     let mark = || {
         let mut p = pending_lines(mods);
-        for id in ids.iter().filter(|i| !pending(mods).contains(i)) {
-            p.push(if enabled_query(mods, id)? { id.clone() } else { format!("{id}{WAS_OFF}") });
+        for id in ids {
+            if !p.iter().any(|l| l.trim_end_matches(WAS_OFF) == id) {
+                p.push(if enabled_query(mods, id)? { id.clone() } else { format!("{id}{WAS_OFF}") });
+            }
         }
         enabled_edit(mods, &[], ids)?;
         set_pending(mods, &p)

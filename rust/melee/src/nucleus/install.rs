@@ -247,7 +247,7 @@ fn line_id(line: &str) -> &str {
     std::str::from_utf8(melee_data::modreg::enabled_id(line.as_bytes())).unwrap_or("")
 }
 
-fn has(ids: &[String], id: &str) -> bool {
+pub fn has(ids: &[String], id: &str) -> bool {
     ids.iter().any(|x| x.eq_ignore_ascii_case(id))
 }
 

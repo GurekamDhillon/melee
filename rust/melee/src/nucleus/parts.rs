@@ -10,6 +10,7 @@ use melee_engine::dat_custom::Bounds;
 use melee_engine::part_looks::{self, Part};
 use melee_gx::texture::texture_source_size;
 use melee_runtime::dat::DatBuilder;
+use melee_runtime::tobj::track;
 use melee_types::{ftData, ftLk_DatAttrs, MarsAttributes};
 use std::collections::{HashMap, HashSet};
 
@@ -140,8 +141,9 @@ impl<'a> Copier<'a> {
         self.to.public("look_joint", new);
         for (i, &s) in states.iter().enumerate() {
             if let Some(m) = self.from.ptr(s + 4)? {
-                let m = self.copy(MatAnimJoint, m)?;
-                self.to.public(&format!("state{i}_matanim"), m);
+                let new = self.copy(MatAnimJoint, m)?;
+                self.settings_exist(joint, m)?;
+                self.to.public(&format!("state{i}_matanim"), new);
             }
         }
         let dat = std::mem::take(&mut self.to).finish();
@@ -211,6 +213,9 @@ impl<'a> Copier<'a> {
                 let mut arrays = Vec::new();
                 let mut o = 0;
                 while f.word(at + o)? != 0xFF {
+                    if o == 32 * 0x18 {
+                        return Err("more kinds of vertex data than there are".into());
+                    }
                     if let Some(p) = f.ptr(at + o + 0x14)? {
                         arrays.push((p, f.word(at + o + 0x10)? & 0xFFFF));
                     }
@@ -244,6 +249,9 @@ impl<'a> Copier<'a> {
                         has(o, "a list of pictures")?;
                     }
                 }
+                if let Some(anim) = f.ptr(at + 8)? {
+                    self.numbers_fit(anim, images, palettes)?;
+                }
                 (0x18, vec![(0, TexAnim), (8, Anim), (0xC, Images(images as u16)), (0x10, Palettes(palettes as u16))])
             }
             RenderAnim => (8, vec![(0, ColourAnim), (4, ColourAnim)]),
@@ -256,6 +264,116 @@ impl<'a> Copier<'a> {
             Bytes(n) => (n, vec![]),
             Block => (self.starts.extent(at), vec![]),
         })
+    }
+
+    /// The things in the list that begins at `first`. The copy found that it ends.
+    fn list(&self, first: Option<u32>, next: u32) -> Result<Vec<u32>, String> {
+        let (mut all, mut at) = (Vec::new(), first);
+        while let Some(x) = at {
+            all.push(x);
+            at = self.from.ptr(x + next)?;
+        }
+        Ok(all)
+    }
+
+    /// Each texture animation under `anims` finds the settings it changes in its texture: the game does not check. The two
+    /// trees are walked side by side, as `HSD_JObjAddAnimAll` does.
+    fn settings_exist(&self, joint: u32, anims: u32) -> Result<(), String> {
+        let f = self.from;
+        let mut todo = vec![(joint, anims)];
+        while let Some((joint, anims)) = todo.pop() {
+            for (o, p) in [(8, 0), (0xC, 4)] {
+                todo.extend(f.ptr(joint + o)?.zip(f.ptr(anims + p)?));
+            }
+            for (mesh, anim) in self.list(f.ptr(joint + 0x10)?, 4)?.into_iter().zip(self.list(f.ptr(anims + 8)?, 0)?) {
+                let textures = match f.ptr(mesh + 8)? {
+                    Some(material) => self.list(f.ptr(material + 8)?, 4)?,
+                    None => continue,
+                };
+                for anim in self.list(f.ptr(anim + 8)?, 0)? {
+                    let tracks = f.ptr(anim + 8)?.map_or(Ok(None), |a| f.ptr(a + 8))?;
+                    for track in self.list(tracks, 0)? {
+                        let setting = match f.word(track + 0xC)? >> 24 {
+                            track::LOD_BIAS => 0x54,
+                            track::KONST_R..=track::TEV1_A => 0x58,
+                            _ => continue,
+                        };
+                        for &texture in &textures {
+                            if f.word(texture + 8)? == f.word(anim + 4)? && f.ptr(texture + setting)?.is_none() {
+                                return Err("an animation of a setting that its texture does not have".into());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Every number the animation at `anim` gives a texture has its picture or palette: the game does not check. It reads
+    /// a track as `melee_runtime::tu::fobj` does.
+    fn numbers_fit(&self, anim: u32, images: u32, palettes: u32) -> Result<(), String> {
+        let f = self.from;
+        let (mut next, mut tracks) = (f.ptr(anim + 8)?, 0);
+        while let Some(track) = next {
+            next = f.ptr(track)?;
+            tracks += 1;
+            if tracks > 64 {
+                return Err("too many tracks".into());
+            }
+            let (kind, frac) = (f.word(track + 0xC)? >> 24, f.word(track + 0xC)? >> 16 & 0xFF);
+            let count = match kind {
+                track::TIMG => images,
+                track::TCLT => palettes,
+                _ => continue,
+            };
+            if count == 0 {
+                return Err("picture 0 of 0".into());
+            }
+            let mut data = match f.ptr(track + 0x10)? {
+                Some(at) => f.bytes(at, f.word(track + 4)?)?.iter().copied(),
+                _ => return Err("a track without data".into()),
+            };
+            let more = |byte: &mut dyn FnMut() -> Result<u8, &'static str>, mut last: u8, mut n: u32, mut shift: u32| {
+                while last & 0x80 != 0 {
+                    last = byte()?;
+                    n += ((last & 0x7F) as u32).checked_shl(shift).ok_or("a number that is too long")?;
+                    shift += 7;
+                }
+                Ok::<u32, &str>(n)
+            };
+            let mut left = 0;
+            // a track can end after a wait as well as after a key
+            while data.len() > 0 {
+                let mut byte = || data.next().ok_or("a track that ends too soon");
+                if left == 0 {
+                    let head = byte()?;
+                    if !matches!(head & 0xF, 1 | 2 | 6) {
+                        return Err("a curve between pictures".into());
+                    }
+                    left = more(&mut byte, head, (head as u32 >> 4 & 7) + 1, 3)?;
+                    if left > 0xFFFF {
+                        return Err("a number that is too long".into());
+                    }
+                }
+                left -= 1;
+                let value = match frac & 0xE0 {
+                    _ if frac == 0 => f32::from_le_bytes([byte()?, byte()?, byte()?, byte()?]),
+                    0x20 => i16::from_le_bytes([byte()?, byte()?]) as f32,
+                    0x40 => u16::from_le_bytes([byte()?, byte()?]) as f32,
+                    0x60 => byte()? as i8 as f32,
+                    0x80 => byte()? as f32,
+                    _ => 0.0,
+                } / (1u32 << (frac & 0x1F)) as f32;
+                if !(0.0..count as f32).contains(&value) {
+                    return Err(format!("picture {value} of {count}"));
+                }
+                // how long to the next key; the last one has none
+                let Ok(wait) = byte() else { break };
+                more(&mut byte, wait, 0, 7)?;
+            }
+        }
+        Ok(())
     }
 
     /// The same thing at `x` here and at `y` in `other`, with all it leads to. Unlike `same_graph` it knows how long each
@@ -523,6 +641,7 @@ mod tests {
         texture: [u32; 2],
         texture_anim: [u32; 2],
         track: [u32; 2],
+        keys: [u32; 2],
         skinned: [u32; 2],
         weight: [u32; 2],
     }
@@ -548,7 +667,8 @@ mod tests {
             at.joint_anim[i] = lead(&mut b, states, 0x14);
             let anims = lead(&mut b, states + 4, 0xC);
             at.script[i] = lead(&mut b, states + 0xC, 8);
-            let anim = lead(&mut b, anims + 8, 0x10);
+            let of_child = lead(&mut b, anims, 0xC);
+            let anim = lead(&mut b, of_child + 8, 0x10);
             at.texture_anim[i] = lead(&mut b, anim + 8, 0x18);
             at.end_frame[i] = lead(&mut b, at.texture_anim[i] + 8, 0x10) + 4;
             // the picture's number: 0, from the first frame on
@@ -556,8 +676,8 @@ mod tests {
             b.put_u32(at.track[i] + 4, 2);
             b.put_u8(at.track[i] + 0xC, 1);
             b.put_u8(at.track[i] + 0xD, 0x60);
-            let keys = lead(&mut b, at.track[i] + 0x10, 2);
-            b.put_u8(keys, 6);
+            at.keys[i] = lead(&mut b, at.track[i] + 0x10, 2);
+            b.put_u8(at.keys[i], 6);
             for (list, bytes) in [(0xC, 32), (0x10, 4)] {
                 let list = lead(&mut b, at.texture_anim[i] + list, 4);
                 let entry = lead(&mut b, list, 0x18);
@@ -634,6 +754,20 @@ mod tests {
         b.set_model(dat.roots[0].1).unwrap();
         assert!(a.same_look(&b, Joint, joint, dat.roots[0].1) && a.same_look(&b, MatAnimJoint, anims, dat.roots[1].1));
 
+        // nothing was forgotten on the way
+        unsafe {
+            let anim = &*(*(*look.matanims[0]).child).matanim;
+            let pictures = &*anim.texanim;
+            assert!(!anim.renderanim.is_null() && !(*(*anim.renderanim).chananim).aobjdesc.is_null());
+            assert!(!(*pictures.imagetbl).is_null() && !(*pictures.tluttbl).is_null() && !(*(*pictures.aobjdesc).fobjdesc).ad.is_null());
+            let child = (*look.joint).child;
+            let mesh = &*(*child).u.dobjdesc;
+            let (texture, skinned) = (&*(*mesh.mobjdesc).texdesc, &*(*mesh.pobjdesc).next);
+            assert!(!texture.imagedesc.is_null() && !texture.tlutdesc.is_null() && !(*mesh.mobjdesc).mat.is_null());
+            let weights = *(skinned.u.envelope_p as *const *const melee_types::HSD_EnvelopeDesc);
+            assert_eq!([(*weights).joint, (*weights.add(1)).joint, (*weights.add(2)).joint], [look.joint, child, std::ptr::null_mut()]);
+        }
+
         let r = after(|b, at| {
             b.put_u8(at.picture[0], 7);
             b.put_f32(at.end_frame[1], 90.0);
@@ -651,6 +785,13 @@ mod tests {
         let r = r.unwrap();
         assert_eq!((parts_of(&r), r.left_out), (vec![Part::Item(1)], vec!["Part 0: its model has different bones.".to_string()]));
         assert_eq!(after(bones).err().unwrap(), "Part 0: its model has different bones.");
+    }
+
+    #[test]
+    fn some_slots_take_no_look() {
+        let purin = super::super::catalog::fighter_by_pl("Pr").unwrap();
+        let r = take(purin, &fighter(|_, _| {}), &fighter(|b, at| (b.put_u8(at.picture[0], 7), b.put_u8(at.picture[1], 7)).0)).unwrap();
+        assert_eq!((parts_of(&r), r.left_out), (vec![Part::Item(0)], vec!["Part 1: this part doesn't work yet.".to_string()]));
     }
 
     #[test]
@@ -700,12 +841,17 @@ mod tests {
         }
         // what would stop the game, or this
         type Edit = fn(&mut DatBuilder, &At);
-        let edits: [(&str, Edit); 13] = [
+        let edits: [(&str, Edit); 18] = [
             ("a mesh list that loops", |b, at| b.put_ptr(at.mesh[0] + 4, at.mesh[0])),
             ("a material without a colour", |b, at| b.put_u32(at.material[0] + 4, 0x2000_0000)),
             ("a texture that repeats 0 times", |b, at| b.put_u8(at.texture[0] + 0x3C, 0)),
             ("a picture that is cut off", |b, at| b.put_ptr(at.picture[0] + 4, at.picture[0] + 4)),
             ("a picture number too high", |b, at| b.put_u16(at.texture_anim[0] + 0x14, 0)),
+            ("the same, further on", |b, at| b.put_u8(at.keys[0] + 1, 1)),
+            ("a curve between pictures", |b, at| b.put_u8(at.keys[0], 4)),
+            ("a key without its value", |b, at| b.put_u32(at.track[0] + 4, 1)),
+            ("a track for a colour that is not there", |b, at| b.put_u8(at.track[0] + 0xC, 23)),
+            ("a track for a level of detail that is not there", |b, at| b.put_u8(at.track[0] + 0xC, 11)),
             ("a list of palettes that is not there", |b, at| b.put_ptr(at.texture_anim[0] + 0x10, 0xFFFF_FFF0)),
             ("a mesh on another part's joint", |b, at| b.put_ptr(at.skinned[0] + 0x14, at.child[1])),
             ("the same, rigid", |b, at| (b.put_u16(at.skinned[0] + 0xC, 0), b.put_ptr(at.skinned[0] + 0x14, at.child[1])).0),
@@ -735,8 +881,8 @@ mod tests {
             let e = after(edit).err();
             assert!(matches!(e.as_deref(), Some("Part 0: this part doesn't work yet." | "The game could not read this fighter file.")), "{what}: {e:?}");
         }
-        // pointers inside key data are data
-        assert!(after(|b, at| (b.put_u8(at.picture[0], 7), b.put_ptr(at.track[0] + 0x10, at.track[0] + 0xC)).0).is_ok());
+        // a place in a picture that the file calls a pointer is part of the picture
+        assert!(after(|b, at| b.put_ptr(at.picture[0] + 4, at.mesh[0])).is_ok());
         // every word of the file in turn leads somewhere else
         for at in (0..whole.len() as u32 - 0x20).step_by(4) {
             let _ = after(|b, _| {

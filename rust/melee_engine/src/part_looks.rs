@@ -55,33 +55,8 @@ pub fn load(dat: &[u8]) -> Result<PartLook, String> {
     if joint.is_null() && trail.is_none() {
         return Err("no look in it".into());
     }
-    let matanims = (0..*STATE_LIST.end()).map(|i| d.native_root(&format!("state{i}_matanim")).unwrap_or(null_mut()) as *mut HSD_MatAnimJoint).collect::<Vec<_>>();
-    if !matanims.iter().all(|&m| unsafe { pictures_exist(m) }) {
-        return Err("an animation shows a picture it does not have".into());
-    }
+    let matanims = (0..*STATE_LIST.end()).map(|i| d.native_root(&format!("state{i}_matanim")).unwrap_or(null_mut()) as *mut HSD_MatAnimJoint).collect();
     Ok(PartLook { joint, matanims, trail, file: Some(LookFile { raw, _decoded: d }) })
-}
-
-/// Every picture and palette number of the material animations under `m` has its picture: the game does not check.
-unsafe fn pictures_exist(m: *const HSD_MatAnimJoint) -> bool {
-    let (mut joints, mut steps) = (vec![m], 0..1 << 16);
-    while let Some(m) = joints.pop() {
-        let Some(m) = m.as_ref() else { continue };
-        joints.extend([m.child as *const _, m.next as *const _]);
-        let mut mat = m.matanim;
-        while let Some(a) = mat.as_ref() {
-            let mut tex = a.texanim;
-            while let Some(t) = tex.as_ref() {
-                // a list that loops ends here
-                if steps.next().is_none() || t.aobjdesc.as_ref().is_some_and(|a| !crate::fighter_art::numbers_fit(a, t.n_imagetbl, t.n_tluttbl)) {
-                    return false;
-                }
-                tex = t.next;
-            }
-            mat = a.next;
-        }
-    }
-    true
 }
 
 struct Choice {

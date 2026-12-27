@@ -96,10 +96,12 @@ class Step:
             self.p = subprocess.Popen(cmd, cwd=self.cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, **kw)
 
     def stop(self):
-        if WIN:
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.p.pid)], capture_output=True)
-        elif self.p.poll() is None:
-            os.killpg(self.p.pid, signal.SIGKILL)
+        if self.p.poll() is None:
+            if WIN:
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.p.pid)], capture_output=True)
+            else:
+                os.killpg(self.p.pid, signal.SIGKILL)
+            self.p.wait()
 
     def finish(self):
         self.s = time.monotonic() - self.t0
@@ -193,8 +195,12 @@ def main():
                 live.remove(s)
                 done.append(s)
                 text = s.finish()
-                if s.name.startswith("build-tests"):
-                    todo += [u for u in unit_steps(text) if want(u)] if s.ok else []
+                if s.name.startswith("build-tests") and s.ok:
+                    units = unit_steps(text)
+                    if not units:
+                        s.ok = False
+                        print(f"FAIL {s.name}: cargo names no test program")
+                    todo += filter(want, units)
                 elif s.name.startswith("unit-"):
                     tests += sum(int(l.split()[3]) for l in text.splitlines() if l.startswith("test result: ok."))
             failed = {s.name for s in done if not s.ok}

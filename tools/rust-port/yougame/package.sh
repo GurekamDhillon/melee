@@ -3,7 +3,7 @@
 # from the YouGame app ("disc": true, {disc} in yougame-native.json); nothing of the disc is in the zip.
 #   bash tools/rust-port/yougame/package.sh [--skip-build] [--out DIR]
 # Builds melee.exe (release, cargo -j 3, own target dir YG_TARGET_DIR, static CRT, paths remapped), lays out
-#   melee-rust/melee.exe  yougame-native.json  version.txt  LICENSE.txt (GPL-3, rust/LICENSE)
+#   melee-rust/melee.exe  melee.snapmask  yougame-native.json  version.txt  LICENSE.txt (GPL-3, rust/LICENSE)
 #   THIRD_PARTY_NOTICES.txt (every crate linked in, with its licence texts)  README.txt
 # zips it, then audits the zip: no disc data (GameCube/Wii disc headers, Melee's DAT/USD/HPS file names, big
 # binary blobs other than melee.exe), no disc-image paths, no personal paths or user names; prints sha256 + size.
@@ -47,6 +47,7 @@ exe="$target/release/melee.exe"
 stage="$out/melee-rust"
 rm -rf "$stage"; mkdir -p "$stage"
 cp "$exe" "$stage/melee.exe"
+"$exe" --write-snapmask; cp "$target/release/melee.snapmask" "$stage/"   # rollback needs it, players have no PDB (snapmask.rs)
 cp "$here/yougame-native.json" "$stage/yougame-native.json"
 cp "$repo/rust/LICENSE" "$stage/LICENSE.txt"
 rev="$(git -C "$repo" rev-parse --short=10 HEAD)"

@@ -8,8 +8,8 @@
     release.py ship     <ver> --channel stable|test [--linux-archive FILE] [--notes FILE] [--required]
                         [--min-netplay VER] [--exe PATH] --publish staging|github [--dry-run]
 
-`ship` is the one release command: build (release, real-net, static CRT, remapped paths), the gate's game checks and
-speed guard on that exe, package + audit, sign the manifest with the update key, publish. `--publish github` creates the PUBLIC GitHub release on GurekamDhillon/melee
+`ship` is the one release command: build (release, real-net, static CRT, remapped paths), package + audit, the gate's game
+checks and speed guard on the unpacked package, sign the manifest with the update key, publish. `--publish github` creates the PUBLIC GitHub release on GurekamDhillon/melee
 and mirrors the manifest to the site: run it only with the owner's approval. `--publish staging` uploads to the
 staging site only (/download/files/ on the VPS).
 
@@ -242,6 +242,11 @@ def package(v, plat, exe, out):
         "THIRD_PARTY_NOTICES.txt": third_party_notices().encode(),
         "README.txt": README.format(v=v).encode(),
     }
+    if plat == "windows-x64":
+        # rollback needs the exe's host mask, and players have no PDB (melee_engine/src/snapmask.rs). 0.1.8 went out without
+        # it: online play decoded GX in the tick, and a load restored every statics byte. Linux: in the exe
+        subprocess.check_call([exe, "--write-snapmask"])
+        files["melee.snapmask"] = open(os.path.splitext(exe)[0] + ".snapmask", "rb").read()
     browser_wasm = os.path.join(REPO, "build", "mods", "browser.wasm")
     if os.path.isfile(browser_wasm):
         files["mods/browser.wasm"] = open(browser_wasm, "rb").read()
@@ -412,9 +417,11 @@ def main():
             if git("status", "--porcelain", "--untracked-files=no"):
                 die("the tree has uncommitted changes")
         exe = o.exe or build_exe("windows-x64")
-        subprocess.check_call([shutil.which("bash"), "tools/rust-port/gate.sh", "--exe", os.path.abspath(exe)], cwd=REPO)
         out = os.path.join(o.out, v)
         paths = [package(v, "windows-x64", exe, out)]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:  # what a player unpacks: no PDB beside the exe
+            shutil.unpack_archive(paths[0], d)
+            subprocess.check_call([shutil.which("bash"), "tools/rust-port/gate.sh", "--exe", os.path.join(d, "melee-rs", "melee.exe")], cwd=REPO)
         if o.linux_archive:
             if os.path.basename(o.linux_archive) != archive_name(v, "linux-x64"):
                 die(f"{o.linux_archive}: expected {archive_name(v, 'linux-x64')}")

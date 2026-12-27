@@ -91,16 +91,6 @@ impl Gcm {
         self.overlay = Some(f);
     }
 
-    /// Drop the cached replacement of disc file `path` (a file of the disc itself, not one only the overlay has), so
-    /// the next open asks the overlay again: a cosmetic choice changed between matches (offline; never under a
-    /// rollback session, whose snapshots would restore the old cache).
-    pub fn forget_replaced(&self, path: &str) {
-        let n = self.entry_for_path_disc(path);
-        if n >= 0 {
-            self.replaced.borrow_mut().remove(&n);
-        }
-    }
-
     /// `len` bytes of the game's main.dol at its RAM address `addr` (DOL header at the disc's +0x420 offset).
     pub fn dol_bytes(&mut self, addr: u32, len: usize) -> Result<Vec<u8>, String> {
         let h = read_at(self.f.as_mut(), 0x420, 4)?;

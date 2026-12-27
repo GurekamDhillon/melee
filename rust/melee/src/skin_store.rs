@@ -95,8 +95,8 @@ pub fn mods_dir() -> Option<PathBuf> {
     crate::cfg::text("mods_dir").map(PathBuf::from)
 }
 
-/// The player's mods folder: [`mods_dir`], else `<exe dir>/mods` (a fresh release install sets nothing: the
-/// quick-vault drawer installs there and mods.rs mounts it from the next launch). None with `MELEE_MODS=0`.
+/// The player's mods folder: [`mods_dir`], else `<exe dir>/mods` (a fresh release install sets nothing:
+/// the first install makes it and mods.rs mounts it from the next launch). None with `MELEE_MODS=0`.
 pub fn player_mods_dir() -> Option<PathBuf> {
     if !crate::cfg::flag("mods", true) {
         return None;
@@ -569,7 +569,7 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     files.extend(partner.filter(|_| !pjson.is_empty()).map(|pd| (format!("files/{prel}"), pd.into())));
     files.extend(art.into_iter().map(|(rel, g)| (format!("files/{rel}"), g.into())));
     use crate::nucleus::install;
-    // the seeds, the quick vault, the Nucleus page and another game may want the same skin at once: the second one waits
+    // the seeds, the Nucleus page, the looks lists and another game may want the same skin at once: the second one waits
     // here, and then finds it done
     let lock = install::lock(mods);
     // on before it is there: stopped in between, it is made again, never left off

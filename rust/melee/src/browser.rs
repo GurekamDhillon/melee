@@ -183,7 +183,7 @@ impl RetailPlay {
     fn nucleus_pump(&mut self, panel: bool) {
         use crate::nucleus_page_host as page;
         // the online character select counts too: a match may start from it any moment
-        let offline = self.browser_offline() && !crate::skin_drawer::online();
+        let offline = self.browser_offline() && !crate::skin_exchange::online();
         let Some(e) = self.browser.nc.as_mut() else { return };
         e.set_online(!offline);
         for l in e.pump() {
@@ -320,7 +320,7 @@ impl RetailPlay {
     fn browser_fill_skins(&mut self) {
         let skins = crate::cosmetics::list(&crate::cosmetics::dir());
         let pick = crate::cosmetics::chosen(&skins);
-        let verdicts = crate::cosmetics::booted().map(|sh| sh.lock().unwrap().verdict.clone()).unwrap_or_default();
+        let verdicts = std::collections::HashMap::<String, Result<usize, String>>::new();
         let v = skins
             .iter()
             .map(|s| {
@@ -410,19 +410,7 @@ impl RetailPlay {
                     return st(self, 1, "that skin is not in the catalog");
                 }
                 crate::cfg::open().set_str(&format!("skin_{slot}"), name);
-                let note = match crate::cosmetics::booted().filter(|_| self.browser_offline()) {
-                    Some(sh) => {
-                        let disc = &mut melee_engine::host::Host::get().disc;
-                        let r = crate::cosmetics::mount(&sh, &mut |f| disc.read_vanilla(f).ok(), &slot, path.as_deref());
-                        disc.forget_replaced(&crate::cosmetics::slot_file(&slot));
-                        match (&r, path.is_some()) {
-                            (_, false) => "vanilla from the next match".to_string(),
-                            (Ok(n), _) => format!("mounted ({n} joints match): next match"),
-                            (Err(e), _) => format!("refused: {e}"),
-                        }
-                    }
-                    None => "saved: applies at the next launch".into(),
-                };
+                let note = "skins are on the character select";
                 self.browser_fill_skins();
                 st(self, 0, &format!("{} -> {name}: {note}", crate::cosmetics::slot_file(&slot)));
             }

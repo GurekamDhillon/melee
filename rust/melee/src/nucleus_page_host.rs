@@ -12,14 +12,9 @@ use std::sync::Arc;
 /// On the system heap: a rollback load must not rewind it (`melee_engine::arena::SysStatic`).
 static MAIL: melee_engine::arena::SysStatic<Mailbox> = melee_engine::arena::SysStatic::new(Mailbox::default);
 
-/// Give the page and the select's looks lists their host, when one of them is on.
+/// Give the page and the select's looks lists their host.
 pub fn init() {
-    if !melee_modes::tu::menu_rows::nucleus_enabled() && !looks::enabled() {
-        return;
-    }
-    if looks::enabled() {
-        unsafe { melee_modes::tu::skins_view::ROWS = Some(installed) };
-    }
+    unsafe { melee_modes::tu::skins_view::ROWS = Some(installed) };
     nucleus_page::set_host(Host {
         open: |q| MAIL.with(|m| m.open(q)),
         close: || MAIL.with(|m| m.close()),
@@ -36,8 +31,8 @@ pub fn init() {
 
 /// Every skin in the game, for the looks lists.
 fn installed() -> Vec<looks::Have> {
-    use melee_engine::skins_host::{ck_to_fk, DrawerRowsCK};
-    let have = |fighter: i32, r: melee_engine::skins_host::DrawerRow| looks::Have {
+    use melee_engine::skins_host::{ck_to_fk, SkinRowsCK};
+    let have = |fighter: i32, r: melee_engine::skins_host::SkinRow| looks::Have {
         fighter: fighter as u8,
         costume: r.costume,
         name: r.name,
@@ -47,7 +42,7 @@ fn installed() -> Vec<looks::Have> {
         post: r.source.map_or(0, |s| s.nucleus_mod),
         files: r.source.map_or([0; 2], |s| [s.nucleus_file, s.partner.map_or(0, |p| p.nucleus_file)]),
     };
-    (0..melee_types::CKind_Playable_Count as i32).flat_map(|ck| DrawerRowsCK(ck).into_iter().map(move |r| have(ck_to_fk(ck), r))).collect()
+    (0..melee_types::CKind_Playable_Count as i32).flat_map(|ck| SkinRowsCK(ck).into_iter().map(move |r| have(ck_to_fk(ck), r))).collect()
 }
 
 /// The page is open, or has been this run.

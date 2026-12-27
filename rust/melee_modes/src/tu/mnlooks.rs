@@ -1,4 +1,4 @@
-//! port: a list on a select screen (`MELEE_LOOKS=1`): the character select's own name-list plate, loaded a second time, with
+//! port: a list on a select screen: the character select's own name-list plate, loaded a second time, with
 //! the names of its pages or a title, five rows, a highlight and two lines of help. Whose list it is and what its rows
 //! mean is its caller's (`mncharsel_looks.rs`, `mnstagesel_looks.rs`).
 #![allow(non_snake_case, static_mut_refs)]

@@ -179,7 +179,6 @@ pub mod mncharsel;
 pub mod skins_view;
 pub mod looks;
 mod mnlooks;
-pub mod nucleus_drawer;
 pub mod nucleus_card;
 pub mod menu_parts;
 pub mod nucleus_page;

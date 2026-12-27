@@ -411,16 +411,6 @@ fn plan_skin(root: &Path, plan: &mut Vec<Write>, slot: &str, name: &str, dat: Ve
     Ok(())
 }
 
-/// One costume into the catalog: checked as `import` checks it, under a free name. (The Nucleus installer used it
-/// until skins everywhere Task 5 sent Nucleus costumes to skins_host; kept for a catalog import path.)
-/// Returns the line `import` would print for it.
-#[allow(dead_code)]
-pub fn install_skin(root: &Path, slot: &str, name: &str, dat: Vec<u8>, pics: Vec<(&'static str, Vec<u8>)>) -> Result<String, String> {
-    let mut plan = Vec::new();
-    plan_skin(root, &mut plan, slot, name, dat, pics)?;
-    Ok(commit(plan)?.join(", "))
-}
-
 /// Import any supported file: `.dat` / `.usd` costume, `.zip` (mod or Nucleus vault), `.png` picture.
 /// `slot` / `name` / `kind` override what the file names say; `skin` gives a picture to that installed skin.
 /// Returns one line per thing imported.
@@ -616,28 +606,9 @@ pub fn portrait_on(slot: &str) -> bool {
     crate::cfg::text(&format!("portrait_{slot}")).is_none_or(|v| v != "off" && v != "0")
 }
 
-/// The pictures to show: (slot, kind) -> PNG path. The selected skin's own picture, else the costume's (unless
-/// `portrait_<slot>=off`). With the looks list no skin stands in for a colour: only the costumes'.
+/// The pictures to show: (slot, kind) -> PNG path, for the costumes whose pictures are on.
 pub fn chosen_pictures(root: &Path) -> HashMap<(String, &'static str), PathBuf> {
-    let skins = crate::cosmetics::list(root);
-    let pick = if crate::cosmetics_convert::looks() { HashMap::new() } else { crate::cosmetics::chosen(&skins) };
-    let mut out = HashMap::new();
-    for (slot, k, p) in slot_pictures(root) {
-        if portrait_on(&slot) {
-            out.insert((slot, k), p);
-        }
-    }
-    for (slot, name) in pick {
-        if let Some(sk) = skins.iter().find(|s| s.slot == slot && s.name.eq_ignore_ascii_case(&name)) {
-            for k in ["csp", "stock"] {
-                let p = sk.path.with_extension(format!("{k}.png"));
-                if p.is_file() {
-                    out.insert((slot.clone(), k), p);
-                }
-            }
-        }
-    }
-    out
+    slot_pictures(root).into_iter().filter(|p| portrait_on(&p.0)).map(|(slot, kind, path)| ((slot, kind), path)).collect()
 }
 
 /// Every costume picture in `portraits/` (slot, kind, path), by slot.

@@ -16,7 +16,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #   norand   the sources of the page and the list never call the game's random numbers
 #   hidden   a hidden run that was given no folder of its own, beside a copy of the exe with a mods and a Cosmetics folder:
 #            both stay as they were, byte for byte (needs COSTUMES, see below)
-# The looks list of the character select (MELEE_LOOKS=1). These need COSTUMES=<folder with PlFxNr.dat, PlMsBk.dat,
+# The looks list of the character select. These need COSTUMES=<folder with PlFxNr.dat, PlMsBk.dat,
 # PlCaBu.dat and PlMrNr.dat from your own disc>:
 #   looks    50 rounds of looks_rounds_pad.txt: both players' lists opened, skins installed and put on, a match and back;
 #            every list closes with nothing left, and the live game arena grows as it does without the list (64 KB)
@@ -80,7 +80,7 @@ closed_clean() { # LOG WHAT WANT, WHAT as in "WHAT: closed"
 to_portrait() { printf '90 0000 0 0\n18 0000 0 100\n20 0000 0 0\n3 0100 0 0\n30 0000 0 0\n6 0000 100 0\n10 0000 0 100\n20 0000 0 0\n3 0100 0 0\n60 0000 0 0\n19 0000 0 -100\n20 0000 0 0\n'; }
 play_looks() { # NAME FRAMES --headless|"" ENV...
   local n=$1 frames=$2 head=$3; shift 3
-  play "$n" 40 0 "$frames" "$head" MELEE_NUCLEUS_PAGE=0 MELEE_LOOKS=1 MELEE_RETAIL_FIRST=2 "$@"
+  play "$n" 40 0 "$frames" "$head" MELEE_NUCLEUS_PAGE=0 MELEE_RETAIL_FIRST=2 "$@"
 }
 costumes() { local f; for f in PlFxNr PlMsBk PlCaBu PlMrNr; do [ -f "${COSTUMES:-}/$f.dat" ] || { bad "$1: no $f.dat in COSTUMES"; return 1; }; done; }
 stamp() { python -I -c "import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[0x14:0x18] = int(sys.argv[2]).to_bytes(4, 'big'); open(sys.argv[3], 'wb').write(d)" "$@"; } # a copy of its own
@@ -148,9 +148,11 @@ for c in "${checks[@]}"; do
   looks)
     costumes looks || continue
     d="$out/looks"; mkdir -p "$d/mods"; l="$d/run.log"
-    { to_portrait; for _ in $(seq "$rounds"); do grep -v '^#' "$here/looks_rounds_pad.txt" | tr -d '\r'; done; printf '3 0100 0 0\n60 0000 0 0\n3 0200 0 0\n60 0000 0 0\n'; } >"$d/pad.txt"
-    # every match leaves something in the arena, so the same rounds without the list are the measure
-    play_looks looks $((rounds * 2200 + 2000)) "$fast" MELEE_TURBO=1 MELEE_MEM_EVERY=30 MELEE_LOOKS=0; mv "$l" "$d/without.log"; rm -rf "$d/card" "$d/nucleus"
+    walk() { to_portrait; for _ in $(seq "$rounds"); do grep -v '^#' "$here/looks_rounds_pad.txt" | tr -d '\r' | sed "$1"; done; printf '3 0100 0 0\n60 0000 0 0\n3 0200 0 0\n60 0000 0 0\n'; }
+    # every match leaves something in the arena, so the same rounds without the list are the measure: no button before Start
+    walk '1,/^3 1000/{/^3 1000/!s/ 0... 0 0$/ 0000 0 0/}' >"$d/pad.txt"
+    play_looks looks $((rounds * 2200 + 2000)) "$fast" MELEE_TURBO=1 MELEE_MEM_EVERY=30; mv "$l" "$d/without.log"; rm -rf "$d/card" "$d/nucleus"
+    walk '' >"$d/pad.txt"
     play_looks looks $((rounds * 2200 + 2000)) "$fast" MELEE_TURBO=1 MELEE_MEM_EVERY=30
     closed_clean "$l" "looks" $((rounds * 2 + 2))
     n=$(grep -ac ": scene vs " "$l"); [ "$n" = "$rounds" ] && ok "$n matches" || bad "$n matches, want $rounds"
@@ -184,7 +186,7 @@ for c in "${checks[@]}"; do
       [ "$(slots)" = 3 ] && ok "launch $n: 3 slots" || bad "launch $n: $(slots) slots, want 3"
     done
     [ "$(cd "$d/Cosmetics" && find . -type f -exec sha256sum {} + | sort)" = "$before" ] && ok "the old folder is as it was" || bad "the old folder changed"
-    MELEE_LOOKS=1 MELEE_MODS_DIR="$d/mods" MELEE_COSMETICS_DIR="$d/Cosmetics" "$exe" cosmetics unconvert >"$d/unconvert.log" 2>&1
+    MELEE_MODS_DIR="$d/mods" MELEE_COSMETICS_DIR="$d/Cosmetics" "$exe" cosmetics unconvert >"$d/unconvert.log" 2>&1
     [ "$(slots)" = 0 ] && ok "unconvert: none left" || bad "unconvert: $(slots) left (see $d/unconvert.log)"
     ;;
   pair)
@@ -192,7 +194,7 @@ for c in "${checks[@]}"; do
     d="$out/pair"; mkdir -p "$d/host/mods" "$d/guest/mods" "$d/host/Cosmetics/skins/plmrnr" "$d/guest/Cosmetics/skins/plmrnr"
     for w in host guest; do stamp "$COSTUMES/PlMrNr.dat" $((${#w} + 10)) "$d/$w/Cosmetics/skins/plmrnr/$w.dat"; done
     for n in 1 2; do stamp "$COSTUMES/PlMrNr.dat" $((n + 20)) "$d/host/Cosmetics/skins/plmrnr/more$n.dat"; done
-    side() { echo "MELEE_LOOKS=1 MELEE_MODS_DIR=$d/$1/mods MELEE_COSMETICS_DIR=$d/$1/Cosmetics MELEE_SKIN_PLMRNR=$1"; }
+    side() { echo "MELEE_MODS_DIR=$d/$1/mods MELEE_COSMETICS_DIR=$d/$1/Cosmetics MELEE_SKIN_PLMRNR=$1"; }
     export MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_NO_BROWSER=1 MELEE_LADDER_ISSUER=http://127.0.0.1:9 MELEE_LADDER_ACCOUNT="$d/none.json" MELEE_SKIN_SEEDS=0
     # the first launch converts; the pairs are played with both sides' skins there
     for w in host guest; do printf '600 0000 0 0\n' >"$d/$w/pad.txt"; mkdir -p "$out/pair/$w"; (cd "$d/$w" && env $(side "$w") MELEE_CARD=0 MELEE_RETAIL_FIRST=2 MELEE_PAD_SCRIPT="$d/$w/pad.txt" MELEE_VOLUME=0 "$exe" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio --headless --max-frames 600 >"$d/$w/first.log" 2>&1)

@@ -1,8 +1,8 @@
-//! port: the looks list of the stage select (`MELEE_LOOKS=1`): Y opens the looks of the stage under the cursor, the same page
+//! port: the looks list of the stage select: Y opens the looks of the stage under the cursor, the same page
 //! as the character select's (`mnlooks.rs` draws it, `looks.rs` decides).
 use super::super::looks::{self, Act, Of, Page, Preview, Room, Wearer};
 use super::super::menu_parts::{gobj_free, gobj_new, show, text_on, Picture, WHITE};
-use super::super::mncharsel::{lists::{plate_of, VS_PLATE}, nd_swallow};
+use super::super::mncharsel::{lists::{plate_of, VS_PLATE}, swallow_pad};
 use super::super::mnlooks::{Head, Place, Reader};
 use super::super::nucleus_page::{self, Feed, Net, PageQuery};
 use super::super::slippi_css;
@@ -39,7 +39,7 @@ const GX_LINK: u8 = 4;
 const GX_PRIO: u8 = 0x88;
 
 fn on() -> bool {
-    looks::enabled() && !looks::shared() && !super::super::slippi_proc::sss_active()
+    !looks::shared() && !super::super::slippi_proc::sss_active()
 }
 
 /// The select's enter; `cam`: its camera.
@@ -85,7 +85,7 @@ pub(super) unsafe fn sss_frame() {
             open(p);
         }
         if HOLD[p] || OPEN.as_ref().is_some_and(|l| l.port == p) {
-            nd_swallow(p);
+            swallow_pad(p);
             busy |= 1 << p; // semantics: allow(below 4)
         }
     }

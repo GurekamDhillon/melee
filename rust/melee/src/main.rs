@@ -49,7 +49,6 @@ mod skin_art;
 mod skin_share;
 mod stage_check;
 mod skin_guard;
-mod skin_drawer;
 mod skin_store;
 mod card_import;
 mod nucleus;
@@ -787,16 +786,13 @@ fn main_inner() -> ExitCode {
     // one data home for every build (data_home.rs): the card, settings.cfg, the ladder account and the Slippi login,
     // after the launcher's and YouGame's own choices (each default only where its variable is unset)
     data_home::apply(&args);
-    // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): initialized after settings.txt
-    // and data_home so any user mods_dir configuration applies
+    // after settings.cfg and data_home, which may name the mods folder
     if matches!(args.first().map(String::as_str), Some("play" | "spectate" | "clip" | "spectate-follow")) {
         nucleus::installed::start(&args);
     }
-    crate::skin_drawer::init();
     crate::nucleus_page_host::init();
-    if melee_modes::tu::nucleus_drawer::enabled() || melee_modes::tu::looks::enabled() {
-        unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
-    }
+    // the lists' texts share the selects' small text heap
+    unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
     // the disc's menus unless they ask (their goldens and determinism pairs are of those)
     slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));
@@ -1115,18 +1111,14 @@ fn skin_override_test_env() {
 /// `--mods DIR [--enable id,id]` (else `MELEE_MODS_DIR` / settings): the gdmods mounted over the disc, as a `Gcm` overlay.
 pub(crate) fn engine_mods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Overlay>, String> {
     let under = engine_gdmods_overlay(args)?;
-    // costume skins over the gdmods (cosmetics.rs: only skeleton-identical skins mount, so no hash can change)
     let iso = iso_path(args).ok();
-    let sh = if crate::cfg::flag("cosmetics", true) { iso.as_deref().and_then(cosmetics::boot) } else { None };
-    cosmetics::set_booted(sh.clone());
-    let o = match sh {
-        Some(sh) => Some(cosmetics::overlay(sh, under)),
-        None => under,
-    };
+    if let (true, Some(mut disc)) = (crate::cfg::flag("cosmetics", true), iso.as_deref().and_then(|i| melee_engine::gcm::Gcm::open(i).ok())) {
+        cosmetics_import::apply_pictures(&mut |f| disc.read(f).ok());
+    }
     // `--slippi-menus on`: Slippi's menu files over everything (all or nothing; off leaves the boot unchanged)
     Ok(match slippi_menus::load(args, iso.as_deref()) {
-        Some(s) => Some(slippi_menus::wrap(s, o)),
-        None => o,
+        Some(s) => Some(slippi_menus::wrap(s, under)),
+        None => under,
     })
 }
 

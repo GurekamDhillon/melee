@@ -64,11 +64,10 @@ Moved verbatim from RUST_PORT.md (original lines noted per block). Current truth
 - Sim boundary: harness-owned, system heap (`SysHeap` in retail_flow.rs). While open it zeroes the owning port's pad at
   the input boundary (like an exclusive gd-ui capture), before the recorder and the rollback submit; never a replay feed.
 - `rust/melee/src/cosmetics.rs`: catalog `Cosmetics/skins/<slot>/<name>.dat` (`cosmetics_dir=` moves it), `melee
-  cosmetics list|import FILE [--slot PlXxYy.dat] [--name N]|select SLOT NAME|none|check`, choice `skin_<slot>=name`. A
-  skin mounts only when its root symbol names and its `*_Share_joint` tree (shape, transform-relevant JObj flags, rest
-  pose bits) equal the vanilla costume's; anything else is refused everywhere (logged, shown in the overlay). So skins
-  are a local choice and never enter the netplay handshake. Offline a changed choice applies at the next match
-  (`Gcm::forget_replaced`); under netplay / rollback at the next launch.
+  cosmetics list|import FILE [--slot PlXxYy.dat] [--name N]|portrait SLOT on|off|check|unconvert`. Each file becomes a skin of
+  its own at the next launch (nucleus-page.md); nothing is mounted over a colour. A skin is safe online only when its root
+  symbol names and its `*_Share_joint` tree (shape, transform-relevant JObj flags, rest pose bits) equal the vanilla
+  costume's.
 - Verified (headless, Fox green-costume data renamed into the PlFxNr slot as the test skin, scratch only): recorded
   match with the skin on and the overlay toggling HUD / input display / skin mid-match, replayed with cosmetics and the
   overlay off: 3839 match frames, 0 mismatches (same with the skin on). Falcon's costume as a Fox skin: refused (symbols

@@ -750,7 +750,7 @@ impl Overlay {
             choice("ui_palette", "Palette", &PALETTES.iter().enumerate().map(|(i, p)| (p.0, ["0", "1", "2", "3"][i])).collect::<Vec<_>>(), "0", true, "The style's accent colours; each style keeps its own."),
         ];
         // the looks lists on the character select have them
-        let skins = if crate::cosmetics_convert::looks() { Vec::new() } else { crate::cosmetics::list(&crate::cosmetics::dir()) };
+        let skins: Vec<crate::cosmetics::Skin> = Vec::new();
         let pick = crate::cosmetics::chosen(&skins);
         let mut slots: Vec<String> = skins.iter().map(|s| s.slot.clone()).collect();
         slots.dedup();

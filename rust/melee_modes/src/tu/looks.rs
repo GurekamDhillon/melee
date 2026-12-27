@@ -8,12 +8,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 
-/// `MELEE_LOOKS=1` (off by default; read once).
-pub fn enabled() -> bool {
-    static V: OnceLock<bool> = OnceLock::new();
-    *V.get_or_init(|| std::env::var("MELEE_LOOKS").is_ok_and(|v| v == "1"))
-}
-
 /// Rows on screen.
 pub const LINES: usize = 5;
 

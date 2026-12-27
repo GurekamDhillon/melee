@@ -239,15 +239,10 @@ impl Old<'_> {
 /// The mods folder and its record, for the select: no disk on the game thread.
 static MEM: melee_engine::arena::SysStatic<(PathBuf, Record)> = melee_engine::arena::SysStatic::new(Default::default);
 
-/// The looks list replaces the old mounts (`MELEE_LOOKS=1`).
-pub fn looks() -> bool {
-    std::env::var("MELEE_LOOKS").is_ok_and(|v| v == "1")
-}
-
 /// Once a run, on a thread of its own, after the game has built its skin registry and never during netplay.
 pub fn start_at_launch(mods: PathBuf, iso: Option<String>) {
     static STARTED: std::sync::Once = std::sync::Once::new();
-    if !looks() || !crate::cfg::flag("cosmetics", true) {
+    if !crate::cfg::flag("cosmetics", true) {
         return;
     }
     STARTED.call_once(move || {
@@ -289,7 +284,7 @@ pub fn start_at_launch(mods: PathBuf, iso: Option<String>) {
 
 /// The rows of `ck` by the key of the mod each came from ([`install_key`]): a pick is by hash, whoever made the slot.
 fn rows(ck: i32) -> Vec<(String, u8)> {
-    skins_host::DrawerRowsCK(ck).iter().filter_map(|r| Some((install_key(&r.source?), r.costume))).collect()
+    skins_host::SkinRowsCK(ck).iter().filter_map(|r| Some((install_key(&r.source?), r.costume))).collect()
 }
 
 fn is_mod(i: &Item, key: &str) -> bool {

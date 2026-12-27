@@ -69,7 +69,7 @@ fn vault_layout() -> Vec<Label> {
 }
 
 fn css_layout() -> Vec<Label> {
-    let mut v = vec![lb("FOX - QUICK VAULT", 1.9, 1.1, 0.020, WHITE)];
+    let mut v = vec![lb("FOX", 1.9, 1.1, 0.020, WHITE)];
     // The drawer lists the fighter's installed skins first, in the X / Y cycle order (FOX_SKINS), then Nucleus
     // entries; installed rows carry cyan numbers. A equips (an installed row: the door jumps to that costume).
     list(&mut v, 1.9, 2.1, 0.85, 0.016, 1.2, GOLD);
@@ -148,10 +148,8 @@ fn open_fox_door(sa: &mut StageAnim, c: usize) {
     sa.set_hidden_all(2, 0, true);
 }
 
-/// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark. Under the door,
-/// the drawer's button hint (approved, Dec 12).
+/// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark.
 fn door_labels(out: &mut Vec<Label>, c: usize) {
-    out.push(lb("R: Quick Vault", -12.6, 9.55, 0.012, DIM));
     match fox_skin(c) {
         None => out.push(lb("FOX", -11.9, 7.0, 0.030, WHITE)),
         Some(s) => {
@@ -303,7 +301,7 @@ fn capture(args: &[String]) -> Result<(), String> {
     if !matches!(view.as_str(), "vault" | "css" | "cycle") {
         return Err("--view must be vault, css or cycle".into());
     }
-    // css: the quick-vault drawer open over the CSS; cycle: the CSS after `--step` X presses on door 1.
+    // css: a list of skins open over the CSS; cycle: the CSS after `--step` X presses on door 1.
     let css = view != "vault";
     let drawer = view == "css";
     let step: usize = get("--step")
@@ -343,7 +341,7 @@ fn capture(args: &[String]) -> Result<(), String> {
     let capsule = entries.len() as u32;
     entries.extend(retail::clone_model(&mut dat, &a, "MenMainConEv_Top", 1)?);
     if drawer {
-        // The quick-vault drawer plate: the same clean-room bevel in opaque navy, behind the list.
+        // The list's plate: the same clean-room bevel in opaque navy, behind the list.
         entries.push(preview_card(&mut dat, PLATE_COLORS));
     }
     entries.push(preview_card(&mut dat, CARD_COLORS));

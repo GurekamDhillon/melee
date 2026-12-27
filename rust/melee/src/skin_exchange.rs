@@ -39,7 +39,7 @@ pub struct ApprovedList {
 }
 
 /// Skins that must not be installed, offered, equipped or fetched, whatever list names them: (SHA-256 hex of the
-/// main file, why). Checked by the quick-vault drawer (skin_drawer.rs), the seed run (skin_seed.rs) and the exchange
+/// main file, why). Checked by the conversion of old skins (cosmetics_convert.rs), the seed run (skin_seed.rs) and the exchange
 /// ([`decide`], [`ApprovedList::approves`]).
 pub const BLOCKED: &[(&str, &str)] = &[
     // post 17331 file 15904 (Donkey Kong, "Custom Funky Kong Costume with CSPs", colour 0): reproducibly aborts the
@@ -285,6 +285,12 @@ pub fn at_match_launch(cl: &mut melee_net::slippi::Client, local_port: u8, remot
     }
     skins_host::set_port_override(ov);
     ov
+}
+
+/// A netplay session, or an online select: a match may start from it any moment.
+pub fn online() -> bool {
+    use melee_modes::tu::slippi_css as css;
+    css::rollback_is_live() || css::active() || css::on_sss()
 }
 
 /// Wait until no rollback game is alive (nucleus/mod.rs: no network starts during a netplay session). False when the

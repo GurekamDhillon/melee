@@ -3,7 +3,7 @@
 //! a TObj over an 8x8 GX RGB5A3 placeholder texture generated here (two colours, not a Nucleus thumbnail).
 //!
 //! One builder serves both users through [`CardSink`]: the offscreen probe (melee mn_nucleus_probe.rs) writes it into
-//! its in-memory archive image, and the CSS quick-vault drawer (mncharsel.rs) writes a [`DatBuilder`] archive,
+//! its in-memory archive image, and the Nucleus page (mnnucleus.rs) writes a [`DatBuilder`] archive,
 //! decodes it like any archive and loads it with `HSD_JObjLoadJoint`.
 
 use melee_runtime::dat::DatBuilder;
@@ -91,7 +91,7 @@ pub fn card_display_list() -> Vec<u8> {
     dl
 }
 
-/// The quick-vault drawer's portrait: the card's inset quad alone, a little in front of it, its V flipped so an image
+/// The Nucleus page's picture: the card's inset quad alone, a little in front of it, its V flipped so an image
 /// (the skin's CSP, swapped in as the TObj's image at run time) stands upright; 4 vertices.
 pub fn portrait_display_list() -> Vec<u8> {
     let mut dl = vec![GX_QUADS, 0, 4];

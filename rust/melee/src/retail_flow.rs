@@ -1675,11 +1675,6 @@ impl RetailPlay {
                 o.set_value("lcancel_indicator", pr.opts.lcancel_indicator);
                 o.set_value("no_screen_shake", pr.opts.no_screen_shake);
             }
-            if let Some(sh) = crate::cosmetics::booted() {
-                for (slot, v) in sh.lock().unwrap().verdict.iter() {
-                    o.set_note(&format!("skin_{slot}"), match v { Ok(n) => format!("mounted: {n} joints match"), Err(e) => format!("refused: {e}") });
-                }
-            }
             self.settings = Some(o);
         }
         // the ladder's rows and strip (ladder_client.rs: reads its thread's view without waiting; nothing but the
@@ -1805,28 +1800,6 @@ impl RetailPlay {
                     let r = crate::cosmetics_import::apply_pictures(&mut |f| disc.read_vanilla(f).ok());
                     log(&format!("cosmetics: {k} = {} ({r})", c.value));
                     self.settings.as_mut().unwrap().set_note(k, r);
-                }
-                k if k.starts_with("skin_") => {
-                    let slot = k[5..].to_string();
-                    let o = self.settings.as_mut().unwrap();
-                    // live only offline and only when the boot mounted the cosmetics overlay (it answers the slots)
-                    let Some(sh) = crate::cosmetics::booted().filter(|_| offline) else {
-                        o.set_note(k, "saved: applies at the next launch".into());
-                        continue;
-                    };
-                    let path = if c.value == "none" { None } else { crate::cosmetics::list(&crate::cosmetics::dir()).into_iter().find(|s| s.slot == slot && s.name == c.value).map(|s| s.path) };
-                    let disc = &mut melee_engine::host::Host::get().disc;
-                    let r = crate::cosmetics::mount(&sh, &mut |f| disc.read_vanilla(f).ok(), &slot, path.as_deref());
-                    disc.forget_replaced(&crate::cosmetics::slot_file(&slot));
-                    let note = match (&r, path.is_some()) {
-                        (_, false) => "vanilla from the next match".to_string(),
-                        (Ok(n), _) => format!("mounted ({n} joints match): next match"),
-                        (Err(e), _) => format!("refused: {e}"),
-                    };
-                    log(&format!("cosmetics: {} -> {} ({note})", crate::cosmetics::slot_file(&slot), c.value));
-                    let pr = crate::cosmetics_import::apply_pictures(&mut |f| disc.read_vanilla(f).ok());
-                    log(&format!("cosmetics: pictures: {pr}"));
-                    o.set_note(k, note);
                 }
                 _ => {}
             }

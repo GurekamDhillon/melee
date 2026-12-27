@@ -1,4 +1,4 @@
-//! port: the looks lists of the character select (`MELEE_LOOKS=1`): A on a portrait opens the list of that door's skins above
+//! port: the looks lists of the character select: A on a portrait opens the list of that door's skins above
 //! the door (`mnlooks.rs` draws it, `looks.rs` decides), with pages for its effects and the stages. The door's portrait previews the row
 //! under the cursor.
 use super::super::looks::{self, Act, Door, Have, Of, Page, Press, Preview, Room, Tab, Wearer};
@@ -155,7 +155,7 @@ pub(super) unsafe fn press(hand: usize, taken: bool) -> bool {
         return false;
     }
     open(port, d);
-    nd_swallow(port);
+    swallow_pad(port);
     true
 }
 
@@ -278,7 +278,7 @@ pub(super) unsafe fn frame() {
             }
         }
         if LISTS[p].is_some() || HOLD[p] {
-            nd_swallow(p);
+            swallow_pad(p);
             busy |= 1 << p; // semantics: allow(below 4)
         }
     }

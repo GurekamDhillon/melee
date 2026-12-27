@@ -4,7 +4,7 @@
 
 use super::menu_parts::{glyphs, i4, joint_no, Picture};
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree};
-use super::mnmain::{mn_80229A04, mn_803EAE68, mn_804A04F0, sfxForward, MainMenuData};
+use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, mn_804A04F0, sfxForward, MainMenuData};
 use super::nucleus_card::first_tobj;
 use super::slippi_online::{row_of, LADDER_ON, MODE_RANKED};
 use core::sync::atomic::Ordering::Relaxed;
@@ -127,6 +127,7 @@ const LABEL_H: usize = 30;
 /// Puts our words on the plates of a menu: when it is built, and each frame from then on, as a move of the cursor brings the
 /// disc's picture back and a row can turn grey.
 pub(super) unsafe fn labels(menu: *mut MainMenuData) {
+    // not in a SysStatic: a rewind takes the map and the memory it owns back together
     static mut MADE: BTreeMap<(&str, bool), Picture> = BTreeMap::new();
     let kind = (*menu).menu_kind as i32;
     let ours = EXTRAS.iter().filter(|e| e.kind == kind && at(kind, e.sel).is_some()).map(|e| (e.sel, e.label, (e.shown)() == Shown::Grey));
@@ -134,7 +135,7 @@ pub(super) unsafe fn labels(menu: *mut MainMenuData) {
     let ladder = (kind == MENU_KIND_8 as i32 && LADDER_ON.load(Relaxed)).then(|| (row_of(MODE_RANKED) as i32, "Ladder", false));
     for (sel, words, grey) in ours.chain(ladder) {
         let plate = (*menu).tree[mn_803EAE68[mn_80229A04(kind as _, sel) as usize] as usize];
-        let Some(strip) = first_tobj(joint_no((*plate).child, 3)).as_mut() else { continue };
+        let Some(strip) = first_tobj(joint_no((*plate).child, mn_803EAE7C[1] as i32)).as_mut() else { continue };
         let picture = MADE.entry((words, grey)).or_insert_with(|| {
             let font = if HSD_SisLib_FontAtlas.is_null() { &[] } else { core::slice::from_raw_parts(HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS) };
             let mut p = Picture::new(LABEL_W, LABEL_H, GX_TF_IA4 as u32);
@@ -154,10 +155,10 @@ fn paint(words: &str, grey: bool, font: &[TextGlyphTexture]) -> Vec<u8> {
             line.extend([[0; 32]; 11]); // the labels' words stand closer than the font's space, 18, would have them
         }
         for (tile, l, r) in glyphs(word) {
-            let texel = |x, y| {
+            let texel = |x, y| font.get(tile).filter(|_| x < 32).map_or(0, |t| {
                 let (at, sh) = i4(32, x, y);
-                font.get(tile).filter(|_| x < 32).map_or(0, |t| t.data[at] >> sh & 15) // semantics: allow(sh is 0 or 4)
-            };
+                t.data[at] >> sh & 15 // semantics: allow(sh is 0 or 4)
+            });
             line.extend((l - 1..33 - r).map(|x| core::array::from_fn(|y| texel(x as usize, y))));
         }
     }
@@ -173,7 +174,7 @@ fn paint(words: &str, grey: bool, font: &[TextGlyphTexture]) -> Vec<u8> {
             // semantics: allow(menu drawing)
             line.get(u.floor() as isize as usize).and_then(|c| c.get(v as usize)).map_or(0, |&i| i as u32)
         }).sum();
-        ((sum * 3).saturating_sub(104) / 32).min(15) as u8 // the mean, with edges as hard as the labels'
+        ((sum * 3).saturating_sub(104) / 32).min(15) as u8 // the mean with 1.5 times the contrast about the middle, rounded: the labels' edges are hard
     };
     let ink: Vec<u8> = (0..LABEL_W * LABEL_H).map(ink).collect();
     let mut gx = vec![0; LABEL_W * LABEL_H.next_multiple_of(4)];
@@ -227,7 +228,8 @@ mod tests {
                 block.data[at] |= 15 << sh;
             }
             for words in EXTRAS.iter().map(|e| e.label).chain(["Ladder", "Game Settings", "Direct Connection"]) {
-                let gx = paint(words, false, &[block; HSD_SISLIB_FONT_GLYPHS]);
+                let [gx, grey] = [false, true].map(|grey| paint(words, grey, &[block; HSD_SISLIB_FONT_GLYPHS]));
+                assert!(gx.iter().zip(grey).all(|(on, off)| (on & 15, on >> 5) == (off & 15, off >> 4)), "{words}: grey is half as strong");
                 let px = |n: usize| gx[(n / 176 / 4 * 22 + n % 176 / 8) * 32 + n / 176 % 4 * 8 + n % 8];
                 let ink: Vec<usize> = (0..176 * 30).filter(|&n| px(n) & 15 > 7).collect();
                 let columns = ink.iter().map(|n| n % 176);

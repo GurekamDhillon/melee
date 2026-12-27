@@ -12,6 +12,7 @@ use melee_gx::texture::texture_source_size;
 use melee_runtime::dat::DatBuilder;
 use melee_runtime::tobj::track;
 use melee_types::{ftData, ftLk_DatAttrs, MarsAttributes};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 pub struct Taken {
@@ -112,15 +113,18 @@ struct Copier<'a> {
     done: HashMap<(Kind, u32), u32>,
     /// What is being copied, from the root down.
     open: Vec<(Kind, u32)>,
+    /// Work left for this part. A small file can name the same things again and again.
+    steps: Cell<u32>,
 }
 
 impl<'a> Copier<'a> {
     fn new(from: &'a Archive<'a>) -> Self {
-        Copier { from, starts: from.bounds(), tree: HashSet::new(), to: DatBuilder::new(), done: HashMap::new(), open: Vec::new() }
+        Copier { from, starts: from.bounds(), tree: HashSet::new(), to: DatBuilder::new(), done: HashMap::new(), open: Vec::new(), steps: Cell::new(0) }
     }
 
     /// From here on `joint` is the part's model.
     fn set_model(&mut self, joint: u32) -> Result<(), String> {
+        self.steps.set(1 << 24);
         self.tree.clear();
         let mut todo = vec![joint];
         while let Some(j) = todo.pop() {
@@ -128,6 +132,11 @@ impl<'a> Copier<'a> {
                 todo.extend([self.from.ptr(j + 8)?, self.from.ptr(j + 0xC)?].into_iter().flatten());
             }
         }
+        Ok(())
+    }
+
+    fn step(&self, n: u32) -> Result<(), String> {
+        self.steps.set(self.steps.get().checked_sub(n).ok_or("too much to check")?);
         Ok(())
     }
 
@@ -298,6 +307,7 @@ impl<'a> Copier<'a> {
                             track::KONST_R..=track::TEV1_A => 0x58,
                             _ => continue,
                         };
+                        self.step(textures.len() as u32 + 1)?;
                         for &texture in &textures {
                             if f.word(texture + 8)? == f.word(anim + 4)? && f.ptr(texture + setting)?.is_none() {
                                 return Err("an animation of a setting that its texture does not have".into());
@@ -331,13 +341,17 @@ impl<'a> Copier<'a> {
                 return Err("picture 0 of 0".into());
             }
             let mut data = match f.ptr(track + 0x10)? {
-                Some(at) => f.bytes(at, f.word(track + 4)?)?.iter().copied(),
+                Some(at) => {
+                    let length = f.word(track + 4)?;
+                    self.step(length)?;
+                    f.bytes(at, length)?.iter().copied()
+                }
                 _ => return Err("a track without data".into()),
             };
             let more = |byte: &mut dyn FnMut() -> Result<u8, &'static str>, mut last: u8, mut n: u32, mut shift: u32| {
                 while last & 0x80 != 0 {
                     last = byte()?;
-                    n += ((last & 0x7F) as u32).checked_shl(shift).ok_or("a number that is too long")?;
+                    n = ((last & 0x7F) as u32).checked_shl(shift).and_then(|more| n.checked_add(more)).ok_or("a number that is too long")?;
                     shift += 7;
                 }
                 Ok::<u32, &str>(n)
@@ -348,11 +362,12 @@ impl<'a> Copier<'a> {
                 let mut byte = || data.next().ok_or("a track that ends too soon");
                 if left == 0 {
                     let head = byte()?;
-                    if !matches!(head & 0xF, 1 | 2 | 6) {
-                        return Err("a curve between pictures".into());
+                    // steps only: a line goes on rising after the last key
+                    if !matches!(head & 0xF, 1 | 6) {
+                        return Err("a line or a curve between pictures".into());
                     }
                     left = more(&mut byte, head, (head as u32 >> 4 & 7) + 1, 3)?;
-                    if left > 0xFFFF {
+                    if !(1..=0xFFFF).contains(&left) {
                         return Err("a number that is too long".into());
                     }
                 }
@@ -841,13 +856,14 @@ mod tests {
         }
         // what would stop the game, or this
         type Edit = fn(&mut DatBuilder, &At);
-        let edits: [(&str, Edit); 18] = [
+        let edits: [(&str, Edit); 19] = [
             ("a mesh list that loops", |b, at| b.put_ptr(at.mesh[0] + 4, at.mesh[0])),
             ("a material without a colour", |b, at| b.put_u32(at.material[0] + 4, 0x2000_0000)),
             ("a texture that repeats 0 times", |b, at| b.put_u8(at.texture[0] + 0x3C, 0)),
             ("a picture that is cut off", |b, at| b.put_ptr(at.picture[0] + 4, at.picture[0] + 4)),
             ("a picture number too high", |b, at| b.put_u16(at.texture_anim[0] + 0x14, 0)),
             ("the same, further on", |b, at| b.put_u8(at.keys[0] + 1, 1)),
+            ("a line between pictures", |b, at| b.put_u8(at.keys[0], 2)),
             ("a curve between pictures", |b, at| b.put_u8(at.keys[0], 4)),
             ("a key without its value", |b, at| b.put_u32(at.track[0] + 4, 1)),
             ("a track for a colour that is not there", |b, at| b.put_u8(at.track[0] + 0xC, 23)),

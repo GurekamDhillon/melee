@@ -467,8 +467,8 @@ impl View {
             let r = self.page.line(i);
             let status = r.and_then(|r| self.page.status_of(r));
             let tag = status.map_or(String::new(), |s| s.tag());
-            put(t.rows, i, &mut s.rows[i], r.map_or(String::new(), |r| row_title(&r.title, &tag)));
-            put(t.tags, i, &mut s.tags[i], tag);
+            put(t.rows, i, &mut s.rows[i], &r.map_or(String::new(), |r| row_title(&r.title, &tag)));
+            put(t.tags, i, &mut s.tags[i], &tag);
             // dimmed: it can't be installed
             let dim = status.is_none() && r.is_some_and(|r| !r.why.is_empty());
             if dim != s.dim[i] {
@@ -483,12 +483,12 @@ impl View {
             }
         }
         let n = self.page.count();
-        put(t.count, 0, &mut s.count, if n == 0 { String::new() } else { n.to_string() });
+        put(t.count, 0, &mut s.count, &if n == 0 { String::new() } else { n.to_string() });
         let mut filters = self.page.query.filters(FILTERS_MAX).into_iter();
         for (i, old) in s.filters.iter_mut().enumerate() {
-            put(t.filters, i, old, filters.next().unwrap_or_default());
+            put(t.filters, i, old, &filters.next().unwrap_or_default());
         }
-        self.bar.set(self.page.selected().map_or(String::new(), |r| fit(&r.title, 40)), waiting_line(&self.page, self.waited));
+        self.bar.set(&self.page.selected().map_or(String::new(), |r| fit(&r.title, 40)), &waiting_line(&self.page, self.waited));
     }
 }
 

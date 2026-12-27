@@ -27,12 +27,13 @@ pub const MENU_KIND_ROWS: u8 = 11;
 /// A row as the page shows it.
 #[derive(Clone, PartialEq, Default)]
 pub struct Line {
+    /// Every row has one of its own: the cursor follows it.
     pub key: String,
     pub label: String,
     pub value: String,
     /// Left and right change it: arrows at the value.
     pub step: bool,
-    /// Dim and stepped over.
+    /// Dim, stepped over, and it refuses a press.
     pub off: bool,
     /// The description bar.
     pub help: String,
@@ -51,7 +52,7 @@ pub struct Screen {
     pub name: &'static str, // for the log
     pub light: i32,   // the main menu row it is behind: its colour, and its title on the tab
     pub shown: usize, // rows on screen: 4 or 7
-    pub head: fn() -> Head,
+    pub head: fn() -> Head, // its words are read once, when the rows are built
     pub lines: fn() -> Arc<Vec<Line>>,
     pub press: unsafe fn(Key, &Line) -> Then,
     pub back: Option<unsafe fn()>, // None: the menu it was opened from, on the same row
@@ -94,8 +95,6 @@ struct View {
     s: &'static Screen,
     lines: Arc<Vec<Line>>,
     at: Cursor,
-    /// It came from a menu made of plates: they still cross the line over the rows.
-    plates: bool,
     /// Frames until the page in front is gone; the rows are built then.
     delay: u8,
     rows: Vec<Row>,
@@ -115,12 +114,12 @@ pub fn up(s: &Screen) -> bool {
     unsafe { VIEW.as_ref() }.is_some_and(|v| v.left.is_none() && core::ptr::eq(v.s, s))
 }
 
-/// The caller frees its own think object. `delay`: the frames the page in front needs to go.
+/// The caller frees its own think object. `delay`: the frames the page in front needs to go. Not for a `press` or `back` of
+/// this page: the old think object goes after them and would empty the new one's slot.
 pub unsafe fn open(s: &'static Screen, row: usize, delay: u8) {
     finish_now();
     SCREEN = Some(s);
-    let plates = mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some();
-    if plates {
+    if mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some() {
         FROM = (mn_804A04F0.cur_menu as i32, mn_804A04F0.hovered_selection);
     }
     mn_804D6BC8.cooldown = 5;
@@ -128,8 +127,8 @@ pub unsafe fn open(s: &'static Screen, row: usize, delay: u8) {
     mn_804A04F0.cur_menu = MENU_KIND_ROWS as _;
     mn_804A04F0.hovered_selection = 0;
     mn_804A04F0.entering_menu = 1;
-    let mut v = View { s, lines: (s.lines)(), at: Cursor::default(), plates, delay, rows: Vec::new(), head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
-    v.at.go(row, v.lines.len(), s.shown);
+    let mut v = View { s, lines: Arc::default(), at: Cursor { top: 0, cur: row }, delay, rows: Vec::new(), head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
+    v.pull();
     if delay == 0 {
         v.build();
     }
@@ -166,7 +165,7 @@ pub unsafe fn finish_now() {
 }
 
 unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
-    let Some(v) = VIEW.as_mut() else { return };
+    let Some(v) = VIEW.as_mut().filter(|v| v.left.is_none()) else { return };
     let pad = mn_80229624(4);
     mn_804A04F0.buttons = pad as u64;
     let on = |b: _MenuInput| pad & b as u32 != 0;
@@ -190,12 +189,12 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         }
         return;
     }
-    let same = v.pull(); // a press is for the row the player saw
+    let same = v.pull();
     let step = v.lines.get(v.at.cur).is_some_and(|l| l.step);
     let (up, side, page) = (pick(MenuInput_Up, MenuInput_Down), pick(MenuInput_Left, MenuInput_Right), pick(MenuInput_LTrigger, MenuInput_RTrigger));
     let key = if on(MenuInput_AButton) {
         Some(if step { Key::Side(1) } else { Key::A })
-    } else if up != 0 {
+    } else if up != 0 && !v.lines.is_empty() {
         v.at.go(next(&v.lines, v.at.cur, up), v.lines.len(), v.s.shown);
         sfxMove();
         None
@@ -204,10 +203,9 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     } else {
         (page != 0 && matches!((v.s.head)(), Head::Strip(..))).then_some(Key::Page(page))
     };
-    if let Some(key) = key.filter(|_| same) {
-        let line = v.lines.get(v.at.cur).cloned().unwrap_or_default();
-        match (v.s.press)(key, &line) {
-            Then::Stay if matches!(key, Key::A) => sfxForward(),
+    if let Some(then) = key.and_then(|k| v.press(k, same)) {
+        match then {
+            Then::Stay if matches!(key, Some(Key::A)) => sfxForward(),
             Then::Stay => sfxMove(),
             Then::Refused => lbAudioAx_80024030(3),
             Then::Gone => {
@@ -215,9 +213,6 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
                 leave();
                 return HSD_GObjFree(gobj);
             }
-        }
-        if let Key::Page(_) = key {
-            (v.lines, v.at) = Default::default(); // the next page, from its top
         }
         v.pull();
     }
@@ -263,16 +258,31 @@ impl View {
         let key = self.lines.get(self.at.cur).map_or("", |l| &l.key);
         let to = follow(&lines, key, self.at.cur);
         let same = lines.get(to).is_some_and(|l| l.key == key);
-        self.at.go(to, lines.len(), self.s.shown);
+        if !lines.is_empty() {
+            self.at.go(to, lines.len(), self.s.shown); // without rows, for a frame or longer, it keeps its place
+        }
         self.lines = lines;
         same
+    }
+
+    /// A press is for the row the player saw: another one (not `same`) does not hear it, and one that is off refuses it.
+    unsafe fn press(&mut self, key: Key, same: bool) -> Option<Then> {
+        let line = self.lines.get(self.at.cur).cloned().unwrap_or_default();
+        if let Key::Page(_) = key {
+            self.at = Cursor::default(); // the next page starts at its top, also if its rows come a frame late
+        } else if !same || line.off {
+            return same.then_some(Then::Refused);
+        }
+        Some((self.s.press)(key, &line))
     }
 
     /// The words go where the plates are; `on`: once those have all but stopped turning.
     unsafe fn place(&self, on: bool) {
         let look = look(self.s);
+        // the plates of the menu it came from still cross the line over the rows
+        let plates = mn_803EB6B0[mn_804A04F0.prev_menu as usize].think.is_some();
         for t in [self.head, self.side] {
-            (*t).hidden = (self.plates && !on) as u8;
+            (*t).hidden = (plates && !on) as u8;
         }
         for r in &self.rows {
             for (t, x) in [(r.label, look.label_x), (r.value, VALUE_X)] {
@@ -319,6 +329,7 @@ impl View {
         for (i, r) in self.rows.iter_mut().enumerate() {
             let at = self.at.top + i;
             let (line, on) = self.lines.get(at).map_or((&none, false), |l| (l, at == self.at.cur));
+            let lit = on && !line.off;
             // no line, no row: as `preview_hide` (mnmain.rs), which leaves its parts' own visibility alone
             (*r.holder).flags = if at < self.lines.len() { (*r.holder).flags | DRAW_BITS } else { (*r.holder).flags & !DRAW_BITS };
             let well = line.step || !line.value.is_empty();
@@ -331,21 +342,19 @@ impl View {
                     HSD_JObjAnimAll(j);
                 }
             }
-            show(r.arrow, on && !well && self.s.shown == 7);
+            show(r.arrow, lit && !well && self.s.shown == 7);
             show(r.glow, on);
-            show(r.arrows, on && line.step);
-            put(r.label, 0, &mut r.shown.0, line.label.clone());
-            put(r.value, 0, &mut r.shown.1, line.value.clone());
-            HSD_SisLib_803A74F0(r.label, 0, if on { &BLACK } else if line.off { &OFF } else { &UNLIT });
+            show(r.arrows, lit && line.step);
+            put(r.label, 0, &mut r.shown.0, &line.label);
+            put(r.value, 0, &mut r.shown.1, &line.value);
+            HSD_SisLib_803A74F0(r.label, 0, if lit { &BLACK } else if line.off { &OFF } else { &UNLIT });
             HSD_SisLib_803A74F0(r.value, 0, if line.off { &OFF } else { &WHITE });
         }
         let line = self.lines.get(self.at.cur).unwrap_or(&none);
-        if self.s.shown == 7 {
-            // the rules page's bar: no place for a name, and one line stands in the middle
-            self.bar.set(String::new(), line.help.clone());
+        // the rules page's bar has no place for a name, and one line stands in the middle
+        let rules = self.s.shown == 7;
+        if self.bar.set(if rules { "" } else { &line.label }, &line.help) && rules {
             (*self.bar.status).pos_y = if wrap(&line.help).contains('\n') { 8.0 } else { 8.65 };
-        } else {
-            self.bar.set(line.label.clone(), line.help.clone());
         }
     }
 }
@@ -434,10 +443,11 @@ unsafe extern "C" fn model_leave(g: *mut HSD_GObj) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::cell::{Cell, RefCell};
 
-    /// Rows by key; a capital is off.
+    /// Rows by key; a capital is a row that is off.
     fn lines(keys: &str) -> Vec<Line> {
-        keys.chars().map(|c| Line { key: c.to_string(), off: c.is_uppercase(), ..Line::default() }).collect()
+        keys.chars().map(|c| Line { key: c.to_lowercase().to_string(), off: c.is_uppercase(), ..Line::default() }).collect()
     }
 
     #[test]
@@ -467,7 +477,7 @@ mod tests {
     fn the_cursor_follows_its_row() {
         assert_eq!(follow(&lines("xabc"), "b", 1), 2);
         assert_eq!(follow(&lines("bc"), "b", 1), 0);
-        assert_eq!(follow(&lines("aBc"), "B", 1), 1, "it stays on a row that goes off");
+        assert_eq!(follow(&lines("aBc"), "b", 1), 1, "it stays on a row that goes off");
     }
 
     #[test]
@@ -475,5 +485,46 @@ mod tests {
         assert_eq!(follow(&lines("acd"), "b", 1), 1);
         assert_eq!(follow(&lines("aCd"), "b", 1), 2);
         assert_eq!((follow(&lines("ab"), "c", 2), follow(&[], "c", 2)), (1, 0));
+    }
+
+    #[test]
+    fn a_press_never_lands_on_another_row() {
+        thread_local! {
+            static ROWS: Cell<&'static str> = const { Cell::new("") };
+            static HEARD: RefCell<String> = const { RefCell::new(String::new()) };
+        }
+        static S: Screen = Screen {
+            name: "",
+            light: 0,
+            shown: 4,
+            head: || Head::Strip(&[], 0),
+            lines: || Arc::new(lines(ROWS.get())),
+            press: |key, line| {
+                HEARD.set(if let Key::Page(_) = key { "turn".into() } else { line.key.clone() });
+                Then::Stay
+            },
+            back: None,
+        };
+        let mut v = View { s: &S, lines: Arc::default(), at: Cursor::default(), delay: 0, rows: vec![], head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
+        // a frame with these rows and a key: what the screen heard, whether the row refused it, and the cursor after it
+        let mut frame = |rows, key| {
+            ROWS.set(rows);
+            let same = v.pull();
+            let then = unsafe { v.press(key, same) };
+            (HEARD.take(), matches!(then, Some(Then::Refused)), v.at.cur)
+        };
+        let nothing = |at| (String::new(), false, at);
+        assert_eq!(frame("Abcd", Key::A), nothing(1), "it opens past a row that is off, and nobody saw it yet");
+        assert_eq!(frame("Abcd", Key::A), ("b".into(), false, 1));
+        assert_eq!(frame("xAbcd", Key::A), ("b".into(), false, 2));
+        assert_eq!(frame("xAcd", Key::A), nothing(2), "c took its place");
+        for key in [Key::A, Key::Side(1)] {
+            assert_eq!(frame("xACd", key), (String::new(), true, 2));
+        }
+        assert_eq!((frame("", Key::A), frame("xAcd", Key::A)), (nothing(2), nothing(2)));
+        // a page turns without rows too, and starts at the top when its rows are late
+        assert_eq!(frame("", Key::Page(1)), ("turn".into(), false, 0));
+        assert_eq!((frame("Abcd", Key::A), frame("Abcd", Key::Page(1))), (nothing(1), ("turn".into(), false, 0)));
+        assert_eq!((frame("Abcd", Key::Side(1)), frame("efgh", Key::A)), ((String::new(), true, 0), nothing(0)));
     }
 }

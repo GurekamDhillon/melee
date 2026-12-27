@@ -1696,11 +1696,7 @@ impl RetailPlay {
                 }
                 "music" | "sfx" => {
                     let v: i32 = c.value.parse().unwrap_or(100);
-                    if c.key == "music" {
-                        melee_audio::ax::set_music_volume(v);
-                    } else {
-                        melee_audio::ax::set_sfx_volume(v);
-                    }
+                    melee_audio::sim::with(|s| if c.key == "music" { s.ax.set_music_volume(v) } else { s.ax.set_sfx_volume(v) });
                 }
                 k if k.starts_with("chat_") => {
                     crate::chat::setting_changed(k, &c.value);

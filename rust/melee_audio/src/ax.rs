@@ -59,38 +59,12 @@ pub struct Voice {
     pub itd_tr: i32,
     /// Last main L/R/S contribution, for the de-pop ramp.
     pub last_out: [i32; 3],
-    /// A music stream voice (the HPS PStream), gained by [`music_gain`]; every other voice is SFX ([`sfx_gain`]).
+    /// A music stream voice (the HPS PStream), gained by `Ax::music_gain`; every other voice is SFX (`Ax::sfx_gain`).
     pub music: bool,
 }
 
-// ---- music / SFX gain (host settings, never game-visible) ------------------------------------
-//
-// The PC settings "Music" and "SFX" sliders (0..100, linear). Applied in the mix to each voice's sample before its
-// sends (dry and aux alike), so at 100 / 100 the mix is bit-for-bit the C shim's. Statics, not fields of `Ax`: a
-// rollback load rewrites the `Sound` this mixer lives in, and a setting must not be rewound with it. Plain atomics
-// (no heap), so no SysStatic is needed.
-static MUSIC_Q15: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1 << 15);
-static SFX_Q15: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1 << 15);
-
 fn pct_q15(percent: i32) -> i32 {
     (percent.clamp(0, 100) << 15) / 100
-}
-
-/// Set the music volume (0..100).
-pub fn set_music_volume(percent: i32) {
-    MUSIC_Q15.store(pct_q15(percent), std::sync::atomic::Ordering::Relaxed);
-}
-/// Set the SFX volume (0..100): every voice that is not the music stream, and the native clips.
-pub fn set_sfx_volume(percent: i32) {
-    SFX_Q15.store(pct_q15(percent), std::sync::atomic::Ordering::Relaxed);
-}
-/// The music gain in Q15 (32768 = unchanged).
-pub fn music_gain() -> i32 {
-    MUSIC_Q15.load(std::sync::atomic::Ordering::Relaxed)
-}
-/// The SFX gain in Q15 (32768 = unchanged).
-pub fn sfx_gain() -> i32 {
-    SFX_Q15.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 impl Default for Voice {
@@ -182,6 +156,10 @@ pub struct Ax {
     dpop_step: [i32; 3],
     /// The native clips: they play in real time across rollbacks (Geno defines manage their starts by frame).
     clips: ClipBank,
+    /// The PC settings "Music" and "SFX" in Q15 (never game-visible), applied in the mix to each voice's sample before
+    /// its sends (dry and aux alike): at 100 / 100 the mix is bit-for-bit the C shim's.
+    music_gain: i32,
+    sfx_gain: i32,
     frames_run: u32,
     reported_first: bool,
     /// AISetStreamVol / AISetDSPSampleRate state (shim_misc.c). Deliberately not applied: the
@@ -353,6 +331,8 @@ impl Ax {
             dpop: [0; 3],
             dpop_step: [0; 3],
             clips: Default::default(),
+            music_gain: 1 << 15,
+            sfx_gain: 1 << 15,
             frames_run: 0,
             reported_first: false,
             ai_stream_vol_left: 255,
@@ -370,7 +350,16 @@ impl Ax {
         }
     }
 
-    /// Mark a voice as the music stream's (host-side; [`music_gain`] applies to it until it is acquired again).
+    /// Set the music volume (0..100).
+    pub fn set_music_volume(&mut self, percent: i32) {
+        self.music_gain = pct_q15(percent);
+    }
+    /// Set the SFX volume (0..100): every voice that is not the music stream, and the native clips.
+    pub fn set_sfx_volume(&mut self, percent: i32) {
+        self.sfx_gain = pct_q15(percent);
+    }
+
+    /// Mark a voice as the music stream's (host-side; `music_gain` applies to it until it is acquired again).
     pub fn set_voice_music(&mut self, voice: usize, music: bool) {
         if voice < NUM_VOICES {
             self.voices[voice].music = music;
@@ -819,7 +808,7 @@ impl Ax {
 
     fn mix_clips(&mut self) {
         let b = &mut self.clips;
-        let g = sfx_gain() as i64;
+        let g = self.sfx_gain as i64;
         for c in b.slot.iter_mut() {
             let Some(pcm) = c.pcm.as_ref() else { continue };
             let mut i = 0;
@@ -854,7 +843,7 @@ impl Ax {
         self.aux_a.bus.fill(0);
         self.aux_b.bus.fill(0);
 
-        let (music, sfx) = (music_gain(), sfx_gain());
+        let (music, sfx) = (self.music_gain, self.sfx_gain);
         for i in 0..NUM_VOICES {
             let s = &mut self.voices[i];
             if self.in_use[i] && s.dec.active && s.configured {

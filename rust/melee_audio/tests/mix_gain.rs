@@ -1,6 +1,5 @@
-//! The Music and SFX volume settings (melee_audio::ax::set_music_volume / set_sfx_volume) on synthetic banks: each
-//! scales only its own voices, and 100 / 100 is the unscaled mix bit for bit. One test in its own binary: the
-//! gains are process-wide statics.
+//! The Music and SFX volume settings (`Ax::set_music_volume` / `set_sfx_volume`) on synthetic banks: each scales only
+//! its own voices, and 100 / 100 is the unscaled mix bit for bit.
 
 use melee_audio::disc::StreamSource;
 use melee_audio::sound::{AudioFs, Sound};
@@ -119,9 +118,14 @@ fn hps(blocks: usize, frames: usize) -> Vec<u8> {
 }
 
 
-/// `n` sub-frames of the mix: the stream (when `music`) and one long SFX (when `sfx`) started together.
-fn capture(music: bool, sfx: bool, n: usize) -> Vec<i16> {
+/// 60 sub-frames of the mix: the stream (when `music`) and one long SFX (when `sfx`) started together, at the
+/// `(music, sfx)` volumes `vol` (None: never set).
+fn capture(music: bool, sfx: bool, vol: Option<(i32, i32)>) -> Vec<i16> {
     let mut s = booted(vec![("/audio/test.hps".to_string(), hps(4, 800))]);
+    if let Some((m, x)) = vol {
+        s.ax.set_music_volume(m);
+        s.ax.set_sfx_volume(x);
+    }
     if music {
         assert!(s.lb_play_bgm_file("test.hps", 0x7F, 1));
     }
@@ -129,7 +133,7 @@ fn capture(music: bool, sfx: bool, n: usize) -> Vec<i16> {
         assert!(s.lb_audio_ax_800237a8(0, 0x7F, 0x40) >= 0);
     }
     let mut out = Vec::new();
-    for _ in 0..n {
+    for _ in 0..60 {
         out.extend_from_slice(&s.sub_frame());
     }
     out
@@ -141,32 +145,17 @@ fn energy(v: &[i16]) -> f64 {
 
 #[test]
 fn music_and_sfx_gains_apply_separately() {
-    use melee_audio::ax::{set_music_volume, set_sfx_volume};
-    const N: usize = 60;
-    set_music_volume(100);
-    set_sfx_volume(100);
-    let both = capture(true, true, N);
-    let music_only = capture(true, false, N);
-    let sfx_only = capture(false, true, N);
+    let music_only = capture(true, false, None);
+    let sfx_only = capture(false, true, None);
     assert!(energy(&music_only) > 0.0 && energy(&sfx_only) > 0.0);
     // Music 0: exactly the SFX-only mix; SFX 0: exactly the music-only mix.
-    set_music_volume(0);
-    assert_eq!(capture(true, true, N), sfx_only, "music 0 left music in the mix");
-    set_music_volume(100);
-    set_sfx_volume(0);
-    assert_eq!(capture(true, true, N), music_only, "sfx 0 left sfx in the mix");
+    assert_eq!(capture(true, true, Some((0, 100))), sfx_only, "music 0 left music in the mix");
+    assert_eq!(capture(true, true, Some((100, 0))), music_only, "sfx 0 left sfx in the mix");
     // Half music: the music part's energy drops to about a quarter, the SFX untouched.
-    set_sfx_volume(0);
-    set_music_volume(50);
-    let half = capture(true, true, N);
-    let r = energy(&half) / energy(&music_only);
+    let r = energy(&capture(true, true, Some((50, 0)))) / energy(&music_only);
     assert!((0.22..0.28).contains(&r), "music 50%: energy ratio {r}");
-    set_music_volume(100);
-    set_sfx_volume(25);
-    let q = capture(false, true, N);
-    let r = energy(&q) / energy(&sfx_only);
+    let r = energy(&capture(false, true, Some((100, 25)))) / energy(&sfx_only);
     assert!((0.05..0.075).contains(&r), "sfx 25%: energy ratio {r}");
-    // Back at 100 / 100: the unscaled mix, bit for bit.
-    set_sfx_volume(100);
-    assert_eq!(capture(true, true, N), both);
+    // 100 / 100: the unscaled mix, bit for bit.
+    assert_eq!(capture(true, true, Some((100, 100))), capture(true, true, None));
 }

@@ -142,8 +142,10 @@ fn request_banks(flags: u32, mask: u64) {
 pub fn apply_mix_settings() {
     let mut s = crate::cfg::open();
     let (m, x) = (s.get_int("music", 100).clamp(0, 100), s.get_int("sfx", 100).clamp(0, 100));
-    melee_audio::ax::set_music_volume(m);
-    melee_audio::ax::set_sfx_volume(x);
+    sim::with(|s| {
+        s.ax.set_music_volume(m);
+        s.ax.set_sfx_volume(x);
+    });
     if m != 100 || x != 100 {
         eprintln!("audio: music {m}%, sfx {x}% (master volume and the host page gain multiply on top)");
     }
@@ -302,16 +304,6 @@ impl Audio {
         if let Some(o) = self.out.as_mut() {
             o.driver.set_volume_live(percent);
         }
-    }
-
-    /// Live music volume (0..100; settings `music`, Hero's "Music" slider): the HPS stream voices only.
-    pub fn set_music(&mut self, percent: i32) {
-        melee_audio::ax::set_music_volume(percent);
-    }
-
-    /// Live SFX volume (0..100; settings `sfx`): every voice but the music stream.
-    pub fn set_sfx(&mut self, percent: i32) {
-        melee_audio::ax::set_sfx_volume(percent);
     }
 
     /// A handle for the headless `golden` run, which owns the DSP clock itself.

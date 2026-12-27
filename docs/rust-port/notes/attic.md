@@ -18,7 +18,7 @@ python tools/rust-port/attic.py restore c          # or: oracles; or nothing for
 python tools/rust-port/attic.py clean c            # take them away again
 ```
 
-`bash tools/rust-port/oracle_tests.sh ...` works as before: it restores the oracles first.
+`bash tools/rust-port/oracle_tests.sh ...` works as before: it restores both parts first.
 
 Restored files are git-ignored, so they never show up in `git status` or in a commit. Search tools that honour
 `.gitignore` skip them too: use `rg --no-ignore`. The script never overwrites or removes a file you changed, and it
@@ -58,6 +58,8 @@ The list itself is the marked section at the end of `.gitignore` (c) and of `rus
 - **36 generated tests of melee_runtime** and what they use. `melee_runtime/Cargo.toml` names them one by one, and cargo
   refuses the whole workspace when such a file is missing. Taking the entries out instead would be worse: after a
   restore cargo would find the files by itself, with the wrong harness, and run nothing.
+- **The THP decoder's unit test** (`melee_runtime`, `src/tu/THPDec.rs`). It compiles the C as it runs, so a plain
+  `cargo test -p melee_runtime` fails there and names the restore command. The gate does not run it.
 - **The recorded data** (`rust/*/tests/data/`, 9.1 million lines, 495 MB). It is data, not code. Much of it serves only
   archived tests, so it is the next candidate if the checkout should shrink further.
 

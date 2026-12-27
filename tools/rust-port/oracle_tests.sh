@@ -6,9 +6,10 @@
 #   bash tools/rust-port/oracle_tests.sh [cargo test args...]    e.g. -p melee_items --no-fail-fast
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
-# most of these tests are generated and live in the attic (docs/rust-port/notes/attic.md); this puts back what is missing
+# most of these tests are generated and live in the attic, and one compiles the C as it runs (docs/rust-port/notes/attic.md);
+# this puts back what is missing
 command -v python >/dev/null 2>&1 || python() { python3 "$@"; }
-python "$repo/tools/rust-port/attic.py" restore oracles
+python "$repo/tools/rust-port/attic.py" restore
 cd "$repo/rust"
 export RUSTC_BOOTSTRAP=1
 export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Zmerge-functions=disabled"

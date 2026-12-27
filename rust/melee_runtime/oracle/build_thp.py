@@ -11,8 +11,11 @@ ROOT = Path(__file__).resolve().parents[3]
 os.chdir(ROOT)
 BUILD = ROOT / 'rust/target/shard985-thp'
 CLANG = r'C:\Program Files\LLVM\bin\clang.exe'
-sys.path.insert(0, str(ROOT / 'rust/melee_types/gen'))
+sys.path[:0] = [str(ROOT / 'rust/melee_types/gen'), str(ROOT / 'tools/rust-port')]
 import gen_types as g
+import attic
+
+attic.need('c')  # a unit test of tu/THPDec.rs runs this (docs/rust-port/notes/attic.md)
 
 def adapted_source():
     s = (ROOT / 'libs/dolphin/src/dolphin/thp/THPDec.c').read_text()

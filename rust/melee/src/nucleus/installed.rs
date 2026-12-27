@@ -71,11 +71,10 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
         let offline = if live == Some(Kind::Stage) { stage_looks::why_not(mods, m, &mut disc) } else { None };
         // a skin counts only with a row in the game's registry, mounted or not
         let taken = verdict.is_some_and(|v| v != Verdict::Refused);
-        // Slippi's own menu files answer first
-        let hidden = live == Some(Kind::Menu) && live_mods::files(m).iter().all(|(n, _)| crate::slippi_menus::owns(n));
+        let hidden = live_mods::hidden(m);
         let refused = match () {
             _ if m.enabled_boot && !set.order.contains(&i) => Some(format!("It {}.", m.status_str().replace(" (", ", ").replace(')', ""))), // the menu font has no brackets
-            _ if hidden => Some("Slippi's menus go before it.".into()),
+            _ if hidden => Some(live_mods::HIDDEN.into()),
             _ if kind == "skin" && !taken && (boot || verdict.is_some()) => Some(String::new()),
             _ => None,
         };
@@ -106,7 +105,7 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
                 let waits = |m: &Installed| m.on && !m.now && m.refused.is_none();
                 let wait = waits(o) || waits(&one);
                 if o.note != one.note {
-                    o.note.clear();
+                    o.note = o.refused.clone().or(one.refused.clone()).unwrap_or_default();
                 }
                 o.refused = o.refused.take().and(one.refused);
                 o.now = (o.now || one.now) && !wait;

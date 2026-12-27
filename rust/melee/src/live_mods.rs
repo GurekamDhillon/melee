@@ -20,9 +20,9 @@ pub type Disc<'a> = &'a mut dyn FnMut(&str) -> Option<Vec<u8>>;
 /// banks and skins, has 16 MiB more than the console's. Pokemon Stadium reads its other shapes into a buffer of fixed
 /// size in the match (`grStadium_801D511C`).
 pub fn limit(name: &str, retail: usize) -> usize {
-    match name.as_bytes() {
-        [b'G', b'r', b'P', b's', b'1'..=b'4', b'.', ..] => 0x5_0000,
-        [b'E', b'f', ..] => retail + (1 << 20),
+    match name.to_ascii_lowercase().as_bytes() {
+        [b'g', b'r', b'p', b's', b'1'..=b'4', b'.', ..] => 0x5_0000,
+        [b'e', b'f', ..] => retail + (1 << 20),
         _ => retail + (4 << 20),
     }
 }
@@ -50,6 +50,12 @@ pub fn kind(m: &Mod) -> Option<Kind> {
     let kept = |f: &str| has_ext(f, ".ssm") || ["EfCoData.", "EfMnData.", "IfAll."].iter().any(|k| f.starts_with(k));
     (!files(m).iter().any(|(n, _)| kept(n))).then_some(kind)
 }
+
+/// A menu mod that never shows: Slippi's own menu files answer first.
+pub fn hidden(m: &Mod) -> bool {
+    kind(m) == Some(Kind::Menu) && files(m).iter().all(|(n, _)| crate::slippi_menus::owns(n))
+}
+pub const HIDDEN: &str = "Slippi's menus go before it.";
 
 /// When one that is turned on shows, for the player.
 pub fn when(k: Kind) -> &'static str {

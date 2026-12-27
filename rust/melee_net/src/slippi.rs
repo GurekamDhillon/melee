@@ -1676,7 +1676,7 @@ impl Client {
                     timing = Timing { frame: 0, time_us: now };
                 }
                 let send_time = now - rm.ping_us / 2;
-                let off = send_time - timing.time_us + FRAME_US * (timing.frame - m.frame) as i64;
+                let off = (send_time - timing.time_us) * melee_core::dbgenv::speed() as i64 + FRAME_US * (timing.frame - m.frame) as i64;
                 if rm.offsets.len() < OFFSET_SAMPLES {
                     rm.offsets.push(off as i32);
                 } else {

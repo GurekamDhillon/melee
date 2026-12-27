@@ -580,9 +580,9 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
     if let Some(spec) = arg(args, "--link") {
         let local_port: u8 = arg(args, "--local-port").and_then(|v| v.parse().ok()).filter(|&p: &u8| p < 2).unwrap_or(0);
         let decider = args.iter().any(|a| a == "--host");
-        let (lag, loss) = (Duration::from_millis(num("--lag-ms", 0) as u64), num("--loss-pct", 0) as u32);
+        let (lag, loss) = (Duration::from_millis(num("--lag-ms", 0) as u64) / melee_core::dbgenv::speed(), num("--loss-pct", 0) as u32);
         let t = crate::slippi_link::take(&spec, crate::slippi_link::bind_ip(), num("--port", 0) as u16, |udp| {
-            Box::new(Degraded { inner: Box::new(udp), lag, loss_pct: loss, jitter: Duration::from_millis(num("--jitter-ms", 0) as u64), rng: 0x5150_0000 ^ local_port as u32, q: VecDeque::new() })
+            Box::new(Degraded { inner: Box::new(udp), lag, loss_pct: loss, jitter: Duration::from_millis(num("--jitter-ms", 0) as u64) / melee_core::dbgenv::speed(), rng: 0x5150_0000 ^ local_port as u32, q: VecDeque::new() })
         })
         .map_err(|e| (1, e))?;
         let tag = if decider { "decider" } else { "guest" };
@@ -614,9 +614,9 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
     };
     let tp: Box<dyn Transport> = Box::new(Degraded {
         inner: Box::new(udp),
-        lag: Duration::from_millis(num("--lag-ms", 0) as u64),
+        lag: Duration::from_millis(num("--lag-ms", 0) as u64) / melee_core::dbgenv::speed(),
         loss_pct: num("--loss-pct", 0) as u32,
-        jitter: Duration::from_millis(num("--jitter-ms", 0) as u64),
+        jitter: Duration::from_millis(num("--jitter-ms", 0) as u64) / melee_core::dbgenv::speed(),
         rng: 0x5150_0000 ^ local_port as u32,
         q: VecDeque::new(),
     });
@@ -835,7 +835,7 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         let mut it = v.split(':');
         Some((it.next()?.parse::<i32>().ok()?, it.next().and_then(|n| n.parse().ok()).unwrap_or(3)))
     });
-    let tick = Duration::from_micros(16683);
+    let tick = Duration::from_micros(16683) / melee_core::dbgenv::speed();
     let mut next_tick = Instant::now();
     let mut done_at: Option<Instant> = None;
     let mut ticks = 0u64;

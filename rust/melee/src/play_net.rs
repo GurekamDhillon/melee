@@ -1708,8 +1708,8 @@ impl Netem {
     pub fn from_args(args: &[String]) -> Netem {
         let num = |k: &str| arg(args, k).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
         Netem {
-            lag: Duration::from_millis(num("--np-lag-ms")),
-            jitter: Duration::from_millis(num("--np-jitter-ms")),
+            lag: Duration::from_millis(num("--np-lag-ms")) / melee_core::dbgenv::speed(),
+            jitter: Duration::from_millis(num("--np-jitter-ms")) / melee_core::dbgenv::speed(),
             loss: num("--np-loss-pct").min(100) as u32,
             dup: num("--np-dup-pct").min(100) as u32,
             reorder: num("--np-reorder-pct").min(100) as u32,

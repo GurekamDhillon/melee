@@ -89,3 +89,9 @@ mod tests {
         assert_eq!(crate::env_once!(|| 41 + 1), 42);
     }
 }
+
+/// MELEE_SPEED=2..8, for tests: the game's clock and a simulated lag run that many times as fast (in real time a match mostly
+/// waits). Both sides of a match need the same.
+pub fn speed() -> u32 {
+    crate::env_once!(|| std::env::var("MELEE_SPEED").ok().and_then(|v| v.parse().ok()).filter(|n| (1..=8).contains(n)).unwrap_or(1)) as u32
+}

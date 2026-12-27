@@ -190,7 +190,7 @@ impl PresentCheck {
 /// milliseconds: nothing flashes) and drops on the first present after the peer's first input.
 #[derive(Default)]
 struct WaitScreen {
-    own: Option<(melee_modhost::ui::cmd::Batch, melee_gx::ui::Atlas)>,
+    batch: Option<melee_modhost::ui::cmd::Batch>,
     /// the cover was set on the presenter by the last present
     shown: bool,
 }
@@ -230,38 +230,37 @@ impl WaitScreen {
         (d >= WAIT_SHOW && !std::env::var("MELEE_WAITSCREEN").is_ok_and(|v| v == "0")).then_some(if alive { WAIT_LINES[1] } else { WAIT_LINES[0] })
     }
     /// Set (or clear) the cover on the renderer for this present; after the UI layer's own frame, so it is on top.
-    fn apply(&mut self, r: &mut melee_gx::render::Renderer, text: Option<&str>, ui_set: bool) {
+    fn apply(&mut self, r: &mut melee_gx::render::Renderer, atlas: &mut melee_gx::ui::Atlas, text: Option<&str>, ui_set: bool) {
         use melee_modhost::ui::cmd::{self as cmd, Batch, Pen};
         let Some(t) = text else {
             // off: clear the cover unless another UI frame already replaced it this present
             if std::mem::take(&mut self.shown) && !ui_set {
-                if let Some(o) = self.own.as_mut() {
-                    r.set_ui(None, &mut o.1);
-                }
+                r.set_ui(None, atlas);
             }
             return;
         };
-        let o = self.own.get_or_insert_with(|| (Batch::with_capacity(256), melee_gx::ui::Atlas::new()));
-        o.0.begin();
+        let _h = SysHeap::enter();
+        let b = self.batch.get_or_insert_with(|| Batch::with_capacity(256));
+        b.begin();
         let mut p = Pen::new(0xFFFF);
         p.layer = cmd::LAYER_MODAL;
         // a translucent black box in the middle of the 640x480 canvas (the middle in either aspect), one size for both
         // lines (the longer one plus padding), the line over it as the online select's status text (white, the big role)
         let st = cmd::style(WAIT_ROLE);
-        let w = WAIT_LINES.iter().map(|l| o.1.measure(l, st)).fold(0.0f32, f32::max).ceil() + 2.0 * WAIT_PAD_X;
+        let w = WAIT_LINES.iter().map(|l| atlas.measure(l, st)).fold(0.0f32, f32::max).ceil() + 2.0 * WAIT_PAD_X;
         let h = st.size + 2.0 * WAIT_PAD_Y;
         let (x, y) = (320.0 - w * 0.5, 240.0 - h * 0.5);
-        o.0.rect(&p, &o.1, x, y, w, h, WAIT_BOX_RGBA, 0.0);
+        b.rect(&p, atlas, x, y, w, h, WAIT_BOX_RGBA, 0.0);
         // the text's y is the top of its line (the caps sit centred in the line's `size`), so the box's middle is the
         // line's middle
-        o.0.text(&p, &o.1, 320.0, 240.0 - st.size * 0.5, WAIT_ROLE, 0xFFFF_FFFF, cmd::ALIGN_CENTER, 0.0, t);
+        b.text(&p, atlas, 320.0, 240.0 - st.size * 0.5, WAIT_ROLE, 0xFFFF_FFFF, cmd::ALIGN_CENTER, 0.0, t);
         // the game frame stays shown under the box (no hide_gx)
-        o.0.finish(false);
+        b.finish(false);
         if !self.shown {
             log(&format!("wait screen: {t}"));
         }
         self.shown = true;
-        r.set_ui(Some(&o.0.frame), &mut o.1);
+        r.set_ui(Some(&b.frame), atlas);
     }
 }
 
@@ -641,10 +640,17 @@ impl RetailPlay {
         }
         // without UI mods the native layers (set flow, settings overlay) share one batch and atlas, built now: never
         // lazily in a fight (agy #5), never in the arena
+        let h = SysHeap::enter();
         if self.ui.is_none() && self.shared.is_none() {
-            let _h = SysHeap::enter();
             self.shared = Some(crate::setflow::Shared::new());
         }
+        // the glyphs go to the GPU now too (40 MB), not in the first frame that draws them, which may be a match's
+        match (&mut self.presenter, &self.ui, &mut self.shared) {
+            (Some(p), Some(u), _) => u.with_frame(|f, a| p.renderer.upload_ui(f, a)),
+            (Some(p), _, Some(s)) => p.renderer.upload_ui(&s.batch.frame, &mut s.atlas),
+            _ => {}
+        }
+        drop(h);
         // GX decode on its own thread, as play.rs does for its engine match (port/memfix): the windowed retail flow
         // never snapshots the arena (play turns trim on), so the thread's frames may hold its blocks. Without this the
         // FIFO decode and draw packing ran inside every tick (Temple 4P: tick p50 5.7 ms instead of ~2).
@@ -2302,6 +2308,7 @@ impl RetailPlay {
                     if let Some(o) = self.settings.as_mut() {
                         o.refresh_msaa();
                     }
+                    p.renderer.prepare_ui(p.format());
                     self.presenter = Some(p)
                 }
                 Err(e) => {
@@ -2396,9 +2403,18 @@ impl RetailPlay {
         // the online start's wait screen over everything (nothing unless the session holds the start for the peer)
         let wait = if matches!(self.cur.1, 2 | 3) { self.net.as_ref().and_then(|n| n.start_wait()) } else { None };
         let had = self.wait.shown;
-        self.wait.apply(&mut p.renderer, WaitScreen::text(wait), ui_set);
-        // a melee:// link's confirmation / status line over everything (nothing while neither is up)
-        self.links.draw(&mut p.renderer, ui_set || self.wait.shown);
+        // both with the one atlas on the GPU: a second one's glyphs would go over the pictures in its page
+        let (cover, links, r) = (&mut self.wait, &mut self.links, &mut p.renderer);
+        let mut over = |a: &mut melee_gx::ui::Atlas| {
+            cover.apply(r, a, WaitScreen::text(wait), ui_set);
+            // a melee:// link's confirmation / status line over everything (nothing while neither is up)
+            links.draw(r, a, ui_set || cover.shown);
+        };
+        match (&self.ui, &mut self.shared) {
+            (Some(u), _) => u.with_frame(|_, a| over(a)),
+            (_, Some(s)) => over(&mut s.atlas),
+            _ => {}
+        }
         if had && !self.wait.shown {
             log(&format!("wait screen: off at tick {} (the peer's first input in)", self.tick_no));
         }

@@ -19,7 +19,7 @@ use std::path::Path;
 
 /// The rule's version. Raise it when the check, or `archive::check_loadable`, changes what passes: every file is then
 /// checked again.
-pub const STAGE_RULE: u32 = 3;
+pub const STAGE_RULE: u32 = 4;
 
 /// Why a file is refused, as the player reads it.
 type Why = &'static str;

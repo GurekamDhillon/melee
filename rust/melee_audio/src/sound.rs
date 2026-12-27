@@ -1233,7 +1233,11 @@ fn bank_fits(path: &str, file: &[u8]) -> bool {
     use crate::lbaudio::{BANK_SIZE, SSM_FILES};
     let name = path.rsplit('/').next().unwrap_or(path);
     let Some(i) = SSM_FILES.iter().position(|f| f.eq_ignore_ascii_case(name)) else { return true };
-    file.len() >= 8 && crate::layout::r32(file, 4) <= BANK_SIZE[i] as u32
+    if file.len() < 0x20 {
+        return false;
+    }
+    let (header, samples) = (crate::layout::r32(file, 0) as usize, crate::layout::r32(file, 4) as usize);
+    samples <= BANK_SIZE[i] as usize && (header + 0x10).next_multiple_of(0x20) + samples <= file.len()
 }
 
 impl AudioFs for DiscFs {
@@ -1260,10 +1264,16 @@ impl AudioFs for DiscFs {
 mod tests {
     #[test]
     fn an_oversized_bank_is_refused() {
-        let bank = |samples: i32| [0, samples].map(i32::to_be_bytes).concat();
+        let bank = |samples: i32, len: i32| {
+            let mut b = vec![0; 0x20 + len as usize];
+            b[4..8].copy_from_slice(&samples.to_be_bytes());
+            b
+        };
         let room = crate::lbaudio::BANK_SIZE[11];
-        assert_eq!([room, room + 1].map(|n| super::bank_fits("/audio/us/fox.ssm", &bank(n))), [true, false]);
-        assert!(super::bank_fits("/audio/menu01.hps", &bank(i32::MAX)) && !super::bank_fits("fox.ssm", b""));
+        let fox = |b: &[u8]| super::bank_fits("/audio/us/fox.ssm", b);
+        assert!(fox(&bank(room, room)) && !fox(&bank(room + 1, room + 1)));
+        assert!(!fox(&bank(room, room - 1)) && !fox(b""), "cut short");
+        assert!(super::bank_fits("/audio/menu01.hps", b""));
     }
 
     use melee_types::melee_core::gc::GcLayout;

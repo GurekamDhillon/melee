@@ -541,6 +541,11 @@ struct Plan {
 const SIM_MIN: u32 = 55;
 const STAGE_PROBE: [&str; 6] = ["GrNBa", "GrNLa", "GrSt", "GrOp", "GrPs", "GrIz"];
 
+/// The game has room for the file.
+fn fits(bn: &str, target: &str, retail: usize, len: usize) -> Result<(), String> {
+    if len <= live_mods::limit(target, retail) { Ok(()) } else { Err(format!("{bn} is too big for the game.")) }
+}
+
 /// Identify one file by content (`nc_loose_plan_file`).
 fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
     let bn = basename(&f.filename).to_string();
@@ -565,7 +570,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
         }
         let stem = f.stem.split('.').next().unwrap_or("").to_string();
         let ext = if has_ext(&f.stem, ".usd") { ".usd" } else { ".dat" };
-        let (mut best, mut bsim, mut hint) = (String::new(), -1i64, -1i64);
+        let (mut best, mut bsim, mut hint, mut size) = (String::new(), -1i64, -1i64, 0);
         let cands: Vec<&str> = std::iter::once(stem.as_str()).chain(STAGE_PROBE.iter().copied().filter(|c| *c != stem)).filter(|c| !c.is_empty()).collect();
         for (i, cand) in cands.iter().enumerate() {
             let Some(rb) = (env.reference)(&format!("{cand}.dat")) else { continue };
@@ -578,6 +583,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
             if miss == 0 && sim as i64 > bsim {
                 bsim = sim as i64;
                 best = cand.to_string();
+                size = rb.len();
             }
             if first && miss == 0 && sim >= SIM_MIN {
                 break; // the name told the truth
@@ -586,6 +592,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
         if bsim < SIM_MIN as i64 {
             return Err(if stem.is_empty() { format!("{bn}: could not tell which stage this is") } else { format!("{bn} does not look like {} (it matches {}% of the game's own file)", stage_name(&stem), hint.max(0)) });
         }
+        fits(&bn, &format!("{best}{ext}"), size, f.data.len())?;
         let note = if !stem.is_empty() && stem != best { format!("{bn} is named {stem} but is really {} - installed as {}", stage_name(&best), stage_name(&best)) } else { String::new() };
         let fam = if best.starts_with("GrPs") && best.len() == 5 { "GrPs".to_string() } else { best.clone() };
         return Ok(Plan { input: 0, group: format!("stage-{}", fam.to_ascii_lowercase()), kind: "stage", targets: vec![format!("{best}{ext}")], what: stage_name(&best).chars().take(47).collect(), note });
@@ -604,6 +611,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
     if sim < SIM_MIN {
         return Err(format!("{bn} does not look like the game's {target} ({sim}% alike)"));
     }
+    fits(&bn, &target, rb.len(), f.data.len())?;
     let note = if f.cat == FC_MENU { format!("menu files are global: only one mod can replace {target}") } else { String::new() };
     Ok(Plan { input: 0, group: if f.cat == FC_EFFECT { "fx" } else { "menu" }.into(), kind: "misc", targets: vec![target.clone()], what: target, note })
 }
@@ -645,7 +653,7 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             groups.push(p.group.clone());
         }
     }
-    let (mut installed, mut off, wanted) = (0, Vec::<String>::new(), groups.len());
+    let (mut installed, mut ids, mut off, wanted) = (0, Vec::<String>::new(), Vec::<String>::new(), groups.len());
     for g in &groups {
         let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == *g).take(64).collect();
         // prefix-named stages (GrPs ...) read the .usd on an American disc: the .dat is mirrored there unless the post has one
@@ -722,6 +730,7 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             log(format!("install {}: {t}: {}", post.id, v.why.unwrap_or("it changes only the look")));
         }
         installed += 1;
+        ids.push(mod_id.clone());
         log(format!("install {}: {mod_id}: {} file(s) for {grp_name}", post.id, targets.len()));
     }
     if installed == 0 {
@@ -729,8 +738,8 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
     }
     let note = turned_off(&off);
     let set = melee_data::modreg::ModSet::load(mods, false);
-    let when = |g: &String| set.find(format!("nucleus-{}-{g}", post.id).as_bytes()).and_then(|i| live_mods::kind(&set.mods[i])).map(live_mods::when);
-    let when = match groups.iter().map(when).collect::<Option<Vec<_>>>() {
+    let when = |id: &String| set.find(id.as_bytes()).and_then(|i| live_mods::kind(&set.mods[i])).map(live_mods::when);
+    let when = match ids.iter().map(when).collect::<Option<Vec<_>>>() {
         Some(w) if w.iter().all(|x| *x == w[0]) => w[0],
         Some(_) => "No restart needed.",
         None if installed == 1 => "Restart the game to use it.",

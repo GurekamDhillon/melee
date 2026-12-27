@@ -71,8 +71,11 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
         let offline = if live == Some(Kind::Stage) { stage_looks::why_not(mods, m, &mut disc) } else { None };
         // a skin counts only with a row in the game's registry, mounted or not
         let taken = verdict.is_some_and(|v| v != Verdict::Refused);
+        // Slippi's own menu files answer first
+        let hidden = live == Some(Kind::Menu) && live_mods::files(m).iter().all(|(n, _)| crate::slippi_menus::owns(n));
         let refused = match () {
             _ if m.enabled_boot && !set.order.contains(&i) => Some(format!("It {}.", m.status_str().replace(" (", ", ").replace(')', ""))), // the menu font has no brackets
+            _ if hidden => Some("Slippi's menus go before it.".into()),
             _ if kind == "skin" && !taken && (boot || verdict.is_some()) => Some(String::new()),
             _ => None,
         };
@@ -85,7 +88,7 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
                 "stage" => "Stage skin",
                 _ => "Mod",
             },
-            now: if kind == "skin" { taken } else { boot || live.is_some() && m.enabled_boot },
+            now: if kind == "skin" { taken } else { boot || live.is_some() && set.order.contains(&i) && !hidden },
             on: m.enabled_boot,
             refused,
             offline: verdict == Some(Verdict::Offline) || offline.is_some(),
@@ -99,8 +102,14 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
         };
         match out.iter_mut().find(|o| o.post == one.post) {
             Some(o) => {
+                // a post is live only if every part of it is
+                let waits = |m: &Installed| m.on && !m.now && m.refused.is_none();
+                let wait = waits(o) || waits(&one);
+                if o.note != one.note {
+                    o.note.clear();
+                }
                 o.refused = o.refused.take().and(one.refused);
-                o.now |= one.now;
+                o.now = (o.now || one.now) && !wait;
                 o.on |= one.on;
                 o.offline |= one.offline;
                 o.removing |= one.removing;
@@ -508,6 +517,19 @@ pub(crate) mod tests {
             set_on(&t.0, &ids(&[&format!("nucleus-{n}-{group}")]), true).unwrap();
             assert_eq!(status(None, Some(&t.one(n))).unwrap(), Status { state: State::On, note: live_mods::when(kind).into() });
         }
+    }
+
+    #[test]
+    fn a_post_is_live_only_if_every_part_is() {
+        let t = Tmp::new("parts");
+        for (part, file) in [("audio", "audio/x.hps"), ("menu", "MnSlChr.usd")] {
+            t.put(&format!("nucleus-7-{part}/mod.json"), r#"{"nucleus":{"id":7}}"#);
+            t.put(&format!("nucleus-7-{part}/files/{file}"), "x");
+        }
+        let s = || status(None, Some(&t.one(7))).unwrap();
+        assert_eq!(s(), Status { state: State::On, note: String::new() });
+        t.put("nucleus-7-audio/files/audio/us/fox.ssm", "x");
+        assert_eq!(s().state, State::OnNext);
     }
 
     #[test]

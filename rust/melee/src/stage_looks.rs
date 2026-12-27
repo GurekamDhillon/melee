@@ -3,7 +3,7 @@
 //! Which looks are ticked is in enabled.txt. What a stage has shown, and whether the disc's own look is ticked too, is
 //! in `<mods>/.looks/stages.json`. Looks are named by their mod's folder; the disc's is "".
 use crate::cosmetics_import::Json;
-use crate::live_mods::{self, Disc, Kind, ROOM};
+use crate::live_mods::{self, Disc, Kind};
 use crate::nucleus::{catalog::q, install, queue::write_atomic};
 use crate::stage_check;
 use melee_data::modreg::{skin_file_retail, Mod, ModSet, RETAIL};
@@ -108,8 +108,6 @@ pub fn save(mods: &Path, bags: &BTreeMap<String, Bag>) -> std::io::Result<()> {
 
 // ---- the running game: the hook's side is the game thread, the reading and checking a worker's
 
-/// What Pokemon Stadium reads a transformation into in mid-match (`grStadium_801D511C`).
-const TRANSFORM_MAX: usize = 0x5_0000;
 /// The longest a load waits for the worker.
 const WAIT: Duration = Duration::from_secs(2);
 
@@ -326,9 +324,8 @@ impl Game {
             let files = files_of(m, ask.row);
             let why = files.iter().find_map(|(n, p)| {
                 let Some(retail) = disc(n) else { return Some("the disc has no such file") };
-                let max = if n.len() > stem(ask.row).len() + 4 { TRANSFORM_MAX } else { retail.len() + ROOM };
                 match std::fs::metadata(p) {
-                    Ok(m) if m.len() <= max as u64 => ask.strict.then(|| check(&self.mods, n, p, disc).why).flatten(),
+                    Ok(m) if m.len() <= live_mods::limit(n, retail.len()) as u64 => ask.strict.then(|| check(&self.mods, n, p, disc).why).flatten(),
                     _ => Some("it is gone or too big"),
                 }
             });
@@ -380,7 +377,7 @@ impl Game {
     fn sound(&self, path: &str) -> Option<Vec<u8>> {
         let name = path.trim_start_matches('/');
         let file = self.lock().songs.iter().chain(&self.sounds).find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.1.clone())?;
-        std::fs::read(file).ok()
+        melee_core::inlimits::read_capped(&file, 64 << 20).ok()
     }
 
     /// The match is set up with what the last load showed.
@@ -523,7 +520,9 @@ fn apply(file: *const i8, phase: i32) {
         // numbers, so online the disc's answer
         let mut s = g.lock();
         let banks = if STRICT.load(Relaxed) { Vec::new() } else { s.banks.clone() };
-        let _ = live_mods::put(&mut s.bank_rows, banks, true);
+        if let Err(e) = live_mods::put(&mut s.bank_rows, banks, true) {
+            eprintln!("mods: the effect banks stay as they are: {e}");
+        }
     }
     let Some(row) = row(file) else { return };
     let shown = g.lock().shown.as_ref().map(|s| s.0);
@@ -729,7 +728,7 @@ mod tests {
         assert_eq!(files[0].1.sha256, melee_data::sysfiles::sha256(&files[0].1.bytes));
         assert_eq!(pick(&g, &mut turns, 1, false).0, first);
         // too big, cut short or gone: the other one, always
-        for bad in [&|p: &Path| std::fs::write(p, vec![0; 65 + ROOM]).unwrap(), &|p: &Path| std::fs::remove_file(p).unwrap()] as [&dyn Fn(&Path); 2] {
+        for bad in [&|p: &Path| std::fs::write(p, vec![0; 65 + (4 << 20)]).unwrap(), &|p: &Path| std::fs::remove_file(p).unwrap()] as [&dyn Fn(&Path); 2] {
             put_look(&t, 1, 64);
             bad(&t.0.join(&a).join("files/GrNBa.dat"));
             assert!((2..6).all(|no| pick(&g, &mut HashMap::new(), no, false).0 == b));
@@ -746,7 +745,7 @@ mod tests {
         put_look(&t, 1, 64);
         let good = std::fs::read(t.0.join(&a).join("files/GrNBa.dat")).unwrap();
         std::fs::write(t.0.join("nucleus-3-stage-grps/files/GrPs.usd"), &good).unwrap();
-        for (n, want) in [(TRANSFORM_MAX, "nucleus-3-stage-grps"), (TRANSFORM_MAX + 0x20, "")] {
+        for (n, want) in [(0x5_0000, "nucleus-3-stage-grps"), (0x5_0020, "")] {
             let mut b = melee_runtime::dat::DatBuilder::new();
             let at = b.alloc(n - 0x40, 4); // and 49 bytes around it
             b.public("map_head", at);

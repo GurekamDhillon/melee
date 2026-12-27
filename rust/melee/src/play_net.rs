@@ -2817,13 +2817,6 @@ impl NetDriver {
     /// mock unless --slippi-mm-real), the Slippi connection and the selections, before the window. Returns the driver
     /// and the match scenario the retail flow boots. Every `--slippi-K V` is `slippi-netplay`'s `--K V`.
     pub fn connect_slippi(args: &[String]) -> Result<(NetDriver, melee_engine::scenario::Scenario), String> {
-        // the same question as the online select's, about the mods this run will mount
-        if let Some(m) = crate::mods::Mods::from_args(args)? {
-            let ids: Vec<String> = m.active.iter().map(|m| m.id.clone()).collect();
-            if let Some(why) = crate::nucleus::installed::slippi_block(&m.dir, &ids, crate::iso_path(args).ok().as_deref()) {
-                return Err(why);
-            }
-        }
         let mut sub: Vec<String> = vec!["slippi-netplay".into()];
         let mut i = 0;
         while i < args.len() {

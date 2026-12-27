@@ -16,9 +16,16 @@ pub enum Kind {
 /// Reads one of the disc's own files.
 pub type Disc<'a> = &'a mut dyn FnMut(&str) -> Option<Vec<u8>>;
 
-/// How much larger than the disc's file one may be. The preload heap for stages and effect banks has 16 MiB more than
-/// the console's, and the fighters' skins share them.
-pub const ROOM: usize = 4 << 20;
+/// How large a file may be, by its name and the size of the disc's. The preload heap, for one stage and four fighters'
+/// banks and skins, has 16 MiB more than the console's. Pokemon Stadium reads its other shapes into a buffer of fixed
+/// size in the match (`grStadium_801D511C`).
+pub fn limit(name: &str, retail: usize) -> usize {
+    match name.as_bytes() {
+        [b'G', b'r', b'P', b's', b'1'..=b'4', b'.', ..] => 0x5_0000,
+        [b'E', b'f', ..] => retail + (1 << 20),
+        _ => retail + (4 << 20),
+    }
+}
 
 /// The post and the part of a folder that was installed from Nucleus as loose files: "nucleus-7-audio".
 fn group(id: &str) -> Option<&str> {
@@ -80,7 +87,7 @@ pub fn read_all(set: &ModSet, k: Kind, disc: Disc) -> Vec<(String, ModFile)> {
     for m in on(set, k) {
         let one = files(m).into_iter().map(|(n, p)| {
             let retail = disc(&n).ok_or_else(|| format!("the disc has no {n}"))?;
-            read(&m.id_str(), &n, &p, retail.len() + ROOM).map(|f| (n, f))
+            read(&m.id_str(), &n, &p, limit(&n, retail.len())).map(|f| (n, f))
         });
         match one.collect::<Result<Vec<_>, String>>() {
             Ok(mut files) => {
@@ -132,7 +139,7 @@ mod tests {
     #[test]
     fn the_last_mod_wins_a_file_and_a_bad_one_is_left_out() {
         let t = Tmp::new("live-read");
-        for (post, n) in [(1, 8), (2, 16), (3, ROOM)] {
+        for (post, n) in [(1, 8), (2, 16), (3, 1 << 20)] {
             let mut b = melee_runtime::dat::DatBuilder::new();
             b.alloc(n, 4);
             t.put(&format!("nucleus-{post}-fx/mod.json"), "{}");

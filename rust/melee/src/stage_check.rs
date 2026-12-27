@@ -3,10 +3,14 @@
 //!
 //! Free are meshes, materials, pictures and their keys, lights, the fog's values and shadows. How long a mesh's animation
 //! lasts is not: stages wait for one and then draw from the match's random numbers (`grAnime_801C83D0`, `grbattle.rs`).
+//! Most skins replace the background's joints too. For the stages in `ROWS` it is known which joints the match reads, so
+//! there the others are free.
 
 use crate::cosmetics::{class_like, Archive, Walk, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
 use crate::skin_share::{Cache, Entry};
 use melee_engine::dat_custom::Bounds;
+use melee_runtime::jobj::{make_matrix_local, JOBJ_USE_QUATERNION};
+use melee_runtime::mtx::{Quaternion, Vec3};
 use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
@@ -36,6 +40,42 @@ const DRAWN_PARAMS: [u32; 10] = [4, 0xB8, 0xBC, 0xC0, 0xC4, 0xC8, 0xCC, 0xD0, 0x
 /// The two pictures the stages' code asks for by name (`grizumi.c` 726, `grpstadium.c` 237). Fountain of Dreams stops the
 /// game without its own.
 const ASKED: [&str; 2] = ["GrdIzumi_cd_wt_GrdIzumiDummy1_1_image_desc", "GrdPStadiumBG_OVDummy_mat6962_GrdPStadiumDummy_0_image_desc"];
+/// Fountain of Dreams' stars. Its code draws them if they are there (`grizumi.c` 624).
+const STAR: &str = "GrdIzumiStar_TopN_joint";
+
+/// What a stage's own code does with single joints of its models, each as (model, joint number). The match reads no other
+/// joint of these stages, but for points, links and particles, which the file names itself.
+struct Row {
+    stage: &'static str,
+    /// The match reads where the joint is.
+    place: &'static [(usize, usize)],
+    /// The stage waits for the end of an animation on it.
+    wait: &'static [(usize, usize)],
+    /// The code uses it without a look whether it is there.
+    needs: &'static [(usize, usize)],
+    /// The code starts its animation by its number.
+    started: &'static [(usize, usize)],
+}
+
+const FREE: Row = Row { stage: "", place: &[], wait: &[], needs: &[], started: &[] };
+const ROWS: [Row; 6] = [
+    // the code ties ground to these (grPs_803E1248); only model 5 has joints in this file
+    Row { stage: "GrPs", place: &[(3, 0), (4, 0), (5, 0), (6, 0), (9, 0)], ..FREE },
+    // Whispy Woods
+    Row { stage: "GrOp", wait: &[(7, 0)], ..FREE },
+    Row { stage: "GrNBa", wait: &[(3, 0)], ..FREE },
+    // Randall
+    Row { stage: "GrSt", place: &[(2, 1)], started: &[(3, 5)], ..FREE },
+    Row {
+        stage: "GrNLa",
+        place: &[(3, 0), (7, 5)],
+        wait: &[(4, 1), (5, 1), (6, 1), (7, 1), (8, 1), (7, 2)],
+        started: &[(4, 1), (4, 2), (4, 16), (5, 1), (5, 2), (6, 1), (6, 2), (7, 1), (7, 2), (8, 1), (8, 2)],
+        ..FREE
+    },
+    // the platforms and the water below them
+    Row { stage: "GrIz", place: &[(3, 1), (3, 2), (3, 3), (3, 4), (3, 6)], needs: &[(2, 2), (2, 3)], ..FREE },
+];
 
 /// A file as the game has it in memory.
 struct File<'a> {
@@ -105,6 +145,13 @@ struct Joint {
     at: u32,
     above: Option<usize>,
     sets: Vec<[Option<u32>; 3]>,
+}
+
+impl Joint {
+    /// The joint's own animation, from each set that has one.
+    fn moves(&self, f: &File) -> Result<Vec<u32>, Why> {
+        self.sets.iter().filter_map(|s| f.ptr(s[0]? + 8).transpose()).collect()
+    }
 }
 
 /// A model with its joints in the order the game counts them (`Ground_801C3FA4`).
@@ -211,6 +258,29 @@ impl<'a> Model<'a> {
         Ok(on)
     }
 
+    /// Joint `i` and all below it.
+    fn under(&self, i: usize) -> Range<usize> {
+        let n = self.joints.len();
+        i.min(n)..(i + 1..n).find(|j| self.joints[*j].above < Some(i)).unwrap_or(n)
+    }
+
+    /// The joints that start particles and sounds: particle joints and those with a track of type 40, 41 or 42 (`JObjUpdateFunc`).
+    fn emitters(&self) -> Result<Vec<usize>, Why> {
+        let (f, mut found) = (self.f, Vec::new());
+        for (i, joint) in self.joints.iter().enumerate() {
+            let mut starts = f.word(joint.at + 4)? & JOBJ_PTCL != 0;
+            for anim in joint.moves(f)? {
+                for track in f.list(f.ptr(anim + 8)?, 0)? {
+                    starts |= (40..=42).contains(&(f.word(track + 0xC)? >> 24));
+                }
+            }
+            if starts {
+                found.push(i);
+            }
+        }
+        Ok(found)
+    }
+
     /// What a wait on these joints sees: flags and end frame of the first animation it finds. For every set alone, and for
     /// every set started on top of another one, because that leaves the older animations it has no record for.
     fn waits(&self, joints: Range<usize>, kinds: u32) -> Result<Vec<Option<(u32, u32)>>, Why> {
@@ -229,9 +299,9 @@ impl<'a> Model<'a> {
 
     /// How far joint `i`'s records are from the first one of each set. An animation started by number takes the `i`-th
     /// record in memory, whatever the tree says (grAnime_801C7C1C).
-    fn order(&self, i: usize) -> Vec<[Option<u32>; 3]> {
+    fn order(&self, i: usize) -> Option<Vec<[Option<u32>; 3]>> {
         let from = |(set, first): (&[Option<u32>; 3], &[Option<u32>; 3])| std::array::from_fn(|t| Some(set[t]?.wrapping_sub(first[t]?)));
-        self.joints[i].sets.iter().zip(&self.joints[0].sets).map(from).collect()
+        Some(self.joints.get(i)?.sets.iter().zip(&self.joints[0].sets).map(from).collect())
     }
 }
 
@@ -239,6 +309,7 @@ impl<'a> Model<'a> {
 struct Pair<'a> {
     a: &'a File<'a>,
     b: &'a File<'a>,
+    row: Option<&'a Row>,
     /// The blocks already compared, as scripts or not.
     seen: HashSet<(u32, u32, bool)>,
 }
@@ -289,9 +360,23 @@ impl<'a> Pair<'a> {
         Ok((f ^ g) & !RENDER_FLAGS == 0 && self.equal(x, y, 0x40, &[0, 4, 8, 0xC, meshes, 0x38]))
     }
 
-    /// The same joint, and in every set the same animation of it or none.
-    fn joint(&mut self, p: &Joint, q: &Joint) -> Result<bool, Why> {
-        if !self.desc(p.at, q.at)? {
+    /// The first joint of two models, turned out of the plane z = 0 by so little that x and y stay the same to the bit.
+    /// Exporters leave such a turn there.
+    fn tilted(&mut self, x: u32, y: u32) -> Result<bool, Why> {
+        let plane = |f: &File, at: u32| -> Result<[u32; 6], Why> {
+            let n = |k: u32| f.word(at + k).map(f32::from_bits);
+            let v = |k: u32| -> Result<Vec3, Why> { Ok(Vec3 { x: n(k)?, y: n(k + 4)?, z: n(k + 8)? }) };
+            let turn = v(0x14)?;
+            let m = make_matrix_local(0, &v(0x20)?, &Quaternion { x: turn.x, y: turn.y, z: turn.z, w: 0.0 }, &v(0x2C)?, None).0;
+            Ok([m[0][0], m[0][1], m[0][3], m[1][0], m[1][1], m[1][3]].map(f32::to_bits))
+        };
+        let (f, g) = (self.a.word(x + 4)?, self.b.word(y + 4)?);
+        Ok((f ^ g) & !RENDER_FLAGS == 0 && f & JOBJ_USE_QUATERNION == 0 && self.equal(x + 0x20, y + 0x20, 0x18, &[]) && plane(self.a, x)? == plane(self.b, y)?)
+    }
+
+    /// The same joint, and in every set the same animation of it or none. `tilt`: a tiny turn is no difference.
+    fn joint(&mut self, p: &Joint, q: &Joint, tilt: bool) -> Result<bool, Why> {
+        if !self.desc(p.at, q.at)? && !(tilt && self.tilted(p.at, q.at)?) {
             return Ok(false);
         }
         for (x, y) in p.sets.iter().zip(&q.sets) {
@@ -318,13 +403,16 @@ impl<'a> Pair<'a> {
     }
 
     /// Joint `i` of one model and `j` of the other are always in the same place: they and all joints above them are the
-    /// same. So it is when neither model has the joint.
-    fn place(&mut self, m: &Model, i: usize, n: &Model, j: usize) -> Result<bool, Why> {
-        let (mut i, mut j) = (m.joints.get(i), n.joints.get(j));
+    /// same. So it is when neither model has the joint. `ground`: only its x and y count.
+    fn place(&mut self, m: &Model, i: usize, n: &Model, j: usize, ground: bool) -> Result<bool, Why> {
+        let (mut i, mut j, mut flat) = (m.joints.get(i), n.joints.get(j), ground);
         while let (Some(p), Some(q)) = (i, j) {
-            if !self.joint(p, q)? {
+            flat = flat && p.moves(m.f)?.is_empty();
+            if !self.joint(p, q, flat && p.above.is_none())? {
                 return Ok(false);
             }
+            // the joint keeps what is on it at z = 0: no turn about x or y, no z of its own
+            flat = flat && [0x14, 0x18, 0x34].iter().all(|k| m.f.word(p.at + k).is_ok_and(|w| w << 1 == 0));
             (i, j) = (p.above.map(|i| &m.joints[i]), q.above.map(|j| &n.joints[j]));
         }
         Ok(i.is_none() && j.is_none() && m.loops == n.loops)
@@ -338,7 +426,7 @@ impl<'a> Pair<'a> {
         }
         for (i, (p, q)) in m.joints.iter().zip(&n.joints).enumerate() {
             let shapes = p.sets.iter().zip(&q.sets).all(|(x, y)| self.equal(x[2], y[2], 0xC, &[0, 4]));
-            if !shapes || p.above != q.above || !self.joint(p, q)? {
+            if !shapes || p.above != q.above || !self.joint(p, q, false)? {
                 return Err(PARTS);
             }
             // no stage waits for shapes alone
@@ -440,7 +528,7 @@ impl<'a> Pair<'a> {
             let (Some(p), Some(q)) = (a.ptr(p + 4)?, b.ptr(q + 4)?) else { return Err(UNKNOWN) };
             for i in (0..n).map(|i| 4 * i) {
                 let (p, q) = (a.word(p + i)?, b.word(q + i)?);
-                if p as u16 != q as u16 || !self.place(&m, (p >> 16) as usize, &o, (q >> 16) as usize)? {
+                if p as u16 != q as u16 || !self.place(&m, (p >> 16) as usize, &o, (q >> 16) as usize, false)? {
                     return Err(POINTS);
                 }
             }
@@ -461,15 +549,15 @@ impl<'a> Pair<'a> {
         };
         let (ma, mb) = (models(a, a.ptr(x + 8)?)?, models(b, b.ptr(y + 8)?)?);
         self.points(x, y, &ma, &mb)?;
-        for (x, y) in ma.into_iter().zip(mb) {
-            self.model(x, y)?;
+        for (k, (x, y)) in ma.into_iter().zip(mb).enumerate() {
+            self.model(k, x, y)?;
         }
         Ok(())
     }
 
-    fn model(&mut self, x: u32, y: u32) -> Check {
+    fn model(&mut self, k: usize, x: u32, y: u32) -> Check {
         let (a, b) = (self.a, self.b);
-        // the ground that moves with a joint
+        // the ground that moves with a joint: {collision joint, ?, joint number} each, and how many
         if !self.equal(x + 0x20, y + 0x20, 8, &[]) {
             return Err(GROUND);
         }
@@ -479,8 +567,11 @@ impl<'a> Pair<'a> {
         }
         let m = Model::entry(a, x, None)?;
         let n = Model::entry(b, y, Some(m.loops.len()))?;
+        if let Some(row) = self.row {
+            return self.named(k, row, x, &m, &n);
+        }
         self.whole(&m, &n)?;
-        if !self.equal(x + 0x2C, y + 0x2C, 8, &[]) || (0..m.joints.len()).any(|i| m.order(i) != n.order(i)) {
+        if (0..m.joints.len()).any(|i| m.order(i) != n.order(i)) {
             return Err(PARTS);
         }
         // the entry's camera. One with a field of view is two words shorter
@@ -491,6 +582,37 @@ impl<'a> Pair<'a> {
         }
         Ok(())
     }
+
+    /// The joints of model `k` that the match reads, in a stage with a row. `x`: the model's entry in the disc's file.
+    fn named(&mut self, k: usize, row: &Row, x: u32, m: &Model, n: &Model) -> Check {
+        let of = |column: &[(usize, usize)]| -> Vec<usize> { column.iter().filter(|c| c.0 == k).map(|c| c.1).collect() };
+        let mut ground = of(row.place);
+        for i in 0..m.f.word(x + 0x24)? {
+            ground.push(m.f.word(m.f.ptr(x + 0x20)?.ok_or(UNKNOWN)? + 6 * i + 2)? as u16 as usize);
+        }
+        for i in ground {
+            if !self.place(m, i, n, i, true)? {
+                return Err(PARTS);
+            }
+        }
+        let (p, q) = (m.emitters()?, n.emitters()?);
+        let mut same = p.len() == q.len();
+        for (i, j) in p.into_iter().zip(q) {
+            same = same && self.place(m, i, n, j, false)?;
+        }
+        if !same {
+            return Err(PARTICLES);
+        }
+        for i in of(row.wait) {
+            if m.loops != n.loops || m.waits(m.under(i), 7)? != n.waits(n.under(i), 7)? {
+                return Err(LENGTH);
+            }
+        }
+        if of(row.needs).iter().any(|i| *i >= n.joints.len()) || of(row.started).iter().any(|i| m.order(*i) != n.order(*i)) {
+            return Err(PARTS);
+        }
+        Ok(())
+    }
 }
 
 /// The same bytes, and every pointer leads to a block that is the same, wherever the blocks sit in their files.
@@ -498,11 +620,16 @@ impl<'a> Pair<'a> {
 pub(crate) fn same_graph(a: &Archive, at_a: u32, b: &Archive, at_b: u32) -> bool {
     let (Ok(a), Ok(b)) = (File::new(a), File::new(b)) else { return false };
     let n = a.len(at_a, false);
-    Pair { a: &a, b: &b, seen: HashSet::new() }.equal(at_a, at_b, n, &[])
+    Pair { a: &a, b: &b, row: None, seen: HashSet::new() }.equal(at_a, at_b, n, &[])
 }
 
-/// Everything the match reads from a stage file is the same in both. Err: what the player is told.
-pub fn looks_only(disc: &[u8], file: &[u8]) -> Check {
+/// Everything the match reads from a stage file is the same in both. `name`: the disc's ("GrPs.usd"). Err: what the
+/// player is told.
+pub fn looks_only(name: &str, disc: &[u8], file: &[u8]) -> Check {
+    compare(ROWS.iter().find(|row| name.split('.').next().is_some_and(|stem| stem.eq_ignore_ascii_case(row.stage))), disc, file)
+}
+
+fn compare(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Check {
     let parse = |dat| Archive::parse(dat).map(|arc| Archive { lax: true, ..arc }).map_err(|_| UNKNOWN);
     let (a, b) = (parse(disc)?, parse(file)?);
     let (a, b) = (File::new(&a)?, File::new(&b)?);
@@ -510,13 +637,14 @@ pub fn looks_only(disc: &[u8], file: &[u8]) -> Check {
     if b.arc.roots.iter().any(|r| find(&a, &r.0).is_none()) {
         return Err(UNKNOWN);
     }
-    let mut both = Pair { a: &a, b: &b, seen: HashSet::new() };
+    let mut both = Pair { a: &a, b: &b, row, seen: HashSet::new() };
     for (name, x) in &a.arc.roots {
         let (name, x) = (name.as_str(), *x);
-        let picture = ["_image", "_image_desc", "_tlut", "_tlut_desc"].iter().any(|end| name.ends_with(end));
+        let star = name == STAR && row.is_some();
+        let free = star || ["_image", "_image_desc", "_tlut", "_tlut_desc"].iter().any(|end| name.ends_with(end));
         let y = match find(&b, name) {
             Some(y) => y,
-            None if picture && !ASKED.contains(&name) => continue,
+            None if free && !ASKED.contains(&name) => continue,
             None => return Err(UNKNOWN),
         };
         let n = a.len(x, false);
@@ -533,7 +661,8 @@ pub fn looks_only(disc: &[u8], file: &[u8]) -> Check {
             "map_texg" => (both.particle_pictures(x, y)?, PARTICLES),
             // the lights
             "map_plit" => (true, UNKNOWN),
-            _ => (picture || both.equal(x, y, n, &[]), DATA),
+            STAR if star => (Model::new(&b, Some(y), Vec::new(), Vec::new()).map(|_| true)?, UNKNOWN),
+            _ => (free || both.equal(x, y, n, &[]), DATA),
         };
         if !same {
             return Err(why);
@@ -565,7 +694,7 @@ pub fn verdict(mods: &Path, name: &str, file: &Path, disc: &mut dyn FnMut(&str) 
     let other = format!("{stem}{}", if name.ends_with(".usd") { ".dat" } else { ".usd" });
     let mut answer: Option<Check> = None;
     for disc in [name, &other].into_iter().filter_map(disc) {
-        let this = looks_only(&disc, &data);
+        let this = looks_only(name, &disc, &data);
         answer = answer.filter(|_| this.is_err()).or(Some(this));
     }
     // no disc file to compare with is no answer, so it is not remembered
@@ -615,13 +744,14 @@ mod tests {
                 ("head", 0x30), ("points", 0xC), ("ids", 8), ("models", 0x68), ("splines", 4), ("spline", 0x18), ("spline points", 0x18),
                 // model 0: the points
                 ("p0", 0x40), ("p1", 0x40),
-                // model 1: a root and the platform below it. One set moves the platform and animates the picture on the root
-                ("m0", 0x40), ("m1", 0x40), ("links", 8), ("loops", 4),
-                ("anims", 8), ("records", 0x14), ("record 1", 0x14), ("move", 0x10), ("track", 0x14), ("keys", 4),
+                // model 1: a root, below it the platform and a joint of the background. One set moves the platform and
+                // animates the picture on the root
+                ("m0", 0x40), ("m1", 0x40), ("m2", 0x40), ("links", 8), ("loops", 4), ("camera", 0x38), ("fog", 0x14),
+                ("anims", 8), ("records", 0x14), ("record 1", 0x14), ("record 2", 0x14), ("move", 0x10), ("track", 0x14), ("keys", 4),
                 ("mesh anims", 8), ("mesh records", 0x18), ("material anim", 0x10), ("picture anim", 0x18), ("lasts", 0x10), ("glow", 0x14), ("glow keys", 4),
                 ("mesh", 0x10), ("material", 0x18), ("picture", 0x5C), ("polygons", 0x18), ("image", 0x18), ("pixels", 0x20),
-                // more of the same, not in use
-                ("mesh 2", 0x10), ("material anim 2", 0x10), ("lasts 2", 0x10),
+                // not in use
+                ("mesh 2", 0x10), ("material anim 2", 0x10), ("lasts 2", 0x10), ("start", 0x10), ("start track", 0x14), ("class", 12),
                 ("particles", 0x20), ("particle pictures", 0x40),
             ];
             let mut s = Stage {
@@ -632,13 +762,14 @@ mod tests {
                     ("item model", 0, "item joint"), ("states", 0xC, "script"), ("scripts", 4, "script"),
                     ("head", 0, "points"), ("head", 8, "models"), ("head", 0x10, "splines"), ("splines", 0, "spline"), ("spline", 8, "spline points"),
                     ("points", 0, "p0"), ("points", 4, "ids"), ("p0", 8, "p1"),
-                    ("models", 0, "p0"), ("models", 0x34, "m0"), ("m0", 8, "m1"), ("m0", 0x10, "mesh"),
+                    ("models", 0, "p0"), ("models", 0x34, "m0"), ("m0", 8, "m1"), ("m1", 0xC, "m2"), ("m0", 0x10, "mesh"),
                     ("models", 0x38, "anims"), ("models", 0x3C, "mesh anims"), ("models", 0x54, "links"), ("models", 0x5C, "loops"),
-                    ("anims", 0, "records"), ("records", 0, "record 1"), ("record 1", 8, "move"), ("move", 8, "track"), ("track", 0x10, "keys"),
+                    ("models", 0x44, "camera"), ("models", 0x50, "fog"),
+                    ("anims", 0, "records"), ("records", 0, "record 1"), ("record 1", 4, "record 2"), ("record 1", 8, "move"), ("move", 8, "track"), ("track", 0x10, "keys"),
                     ("mesh anims", 0, "mesh records"), ("mesh records", 8, "material anim"), ("material anim", 8, "picture anim"),
                     ("picture anim", 8, "lasts"), ("lasts", 8, "glow"), ("glow", 0x10, "glow keys"),
                     ("mesh", 8, "material"), ("mesh", 0xC, "polygons"), ("material", 8, "picture"), ("picture", 0x4C, "image"), ("image", 0, "pixels"),
-                    ("material anim 2", 4, "lasts 2"),
+                    ("material anim 2", 4, "lasts 2"), ("start", 8, "start track"),
                 ],
                 names: vec![
                     ("map_head", "head"), ("coll_data", "coll"), ("grGroundParam", "params"), ("itemdata", "items"), ("ALDYakuAll", "scripts"),
@@ -651,9 +782,12 @@ mod tests {
                 ("head", 4, 1), ("head", 0xC, 2), ("head", 0x14, 1), ("points", 8, 2), ("ids", 0, 0x0001_0001), ("ids", 4, 0x0000_0002),
                 ("models", 0x58, 1), ("links", 4, 0x0001_0000),
                 // key data of one byte, for the height; the picture's animation is found by its id
-                ("track", 4, 1), ("track", 0xC, 6 << 24), ("picture", 8, 1), ("picture anim", 4, 1),
+                ("track", 4, 1), ("track", 0xC, 6 << 24), ("picture", 8, 1), ("picture anim", 4, 1), ("camera", 4, 1),
+                // a track that starts a particle generator, and a class name: "hsd_jobj"
+                ("start track", 0xC, 40 << 24), ("class", 0, 0x6873_645F), ("class", 4, 0x6A6F_626A),
                 // one group with one picture
-                ("particles", 0, 0x40 << 16), ("particle pictures", 0, 1), ("particle pictures", 4, 8), ("particle pictures", 8, 1), ("particle pictures", 0x20, 0x30),
+                ("particles", 0, 0x40 << 16), ("particle pictures", 0, 1), ("particle pictures", 4, 0x10), ("particle pictures", 0x10, 1),
+                ("particle pictures", 0x28, 0x30),
             ] {
                 s.put(block, at, v);
             }
@@ -666,10 +800,13 @@ mod tests {
             let b = &mut self.blocks.iter_mut().find(|b| b.0 == block).unwrap().1;
             b[at..at + 4].copy_from_slice(&v.to_be_bytes());
         }
-        /// The place leads to another block now.
+        /// The place leads to another block now, or nowhere.
         fn lead(&mut self, block: &'static str, at: usize, to: &'static str) {
-            self.ptrs.retain(|p| (p.0, p.1) != (block, at));
+            self.cut(block, at);
             self.ptrs.push((block, at, to));
+        }
+        fn cut(&mut self, block: &str, at: usize) {
+            self.ptrs.retain(|p| (p.0, p.1) != (block, at));
         }
         fn dat(&self) -> Vec<u8> {
             let mut d = DatBuilder::new();
@@ -689,11 +826,16 @@ mod tests {
         }
     }
 
-    /// The answer for the made-up stage after `edit`.
-    fn after(edit: impl Fn(&mut Stage)) -> Check {
-        let mut s = Stage::new();
+    /// The answer for a stage after `edit`.
+    fn answer(row: Option<&Row>, disc: &Stage, edit: impl Fn(&mut Stage)) -> Check {
+        let mut s = disc.clone();
         edit(&mut s);
-        looks_only(&Stage::new().dat(), &s.dat())
+        compare(row, &disc.dat(), &s.dat())
+    }
+
+    /// The same for the made-up stage without a row.
+    fn after(edit: impl Fn(&mut Stage)) -> Check {
+        answer(None, &Stage::new(), edit)
     }
 
     #[test]
@@ -704,6 +846,7 @@ mod tests {
         assert_eq!(after(|s| s.lead("mesh", 4, "mesh 2")), Ok(()), "one more mesh");
         assert_eq!(after(|s| s.blocks.rotate_left(20)), Ok(()), "the blocks in another order");
         assert_eq!(after(|s| s.put("params", 0xB8, 0xF00D)), Ok(()), "the magnifier's colour");
+        assert_eq!(after(|s| s.put("fog", 0xC, 0xF00D)), Ok(()), "the fog's values");
         assert_eq!(after(|s| s.names.retain(|n| n.0 != "Wall_image_desc")), Ok(()), "the name of a picture nobody asks for");
     }
 
@@ -719,6 +862,7 @@ mod tests {
         assert_eq!(after(|s| s.put("ids", 4, 0x0001_0002)), Err(POINTS), "another joint");
         assert_eq!(after(|s| s.put("p1", 0x30, 0)), Err(POINTS), "the joint is elsewhere");
         assert_eq!(after(|s| s.lead("points", 0, "p1")), Err(POINTS), "a joint that is no model's first");
+        assert_eq!(after(|s| s.put("camera", 0x10, 5)), Err(POINTS));
     }
 
     #[test]
@@ -726,8 +870,76 @@ mod tests {
         for (block, at) in [("keys", 0), ("move", 4), ("loops", 0), ("m1", 0x30), ("m1", 4), ("spline points", 0), ("record 1", 0x10)] {
             assert_eq!(after(|s| s.put(block, at, 0x0100_0010)), Err(PARTS), "{block}");
         }
-        assert_eq!(after(|s| s.lead("m1", 0xC, "p1")), Err(PARTS), "one more joint");
+        assert_eq!(after(|s| s.lead("m2", 0xC, "p1")), Err(PARTS), "one more joint");
         assert_eq!(after(|s| s.lead("record 1", 8, "lasts")), Err(PARTS), "another animation");
+    }
+
+    #[test]
+    fn in_a_row_only_the_joints_the_match_reads_count() {
+        let mut disc = Stage::new();
+        disc.names.push((STAR, "p1"));
+        for (block, at, want) in [
+            ("m2", 0x30, Ok(())), ("lasts", 4, Ok(())), ("camera", 0x10, Ok(())),
+            // the platform, the joint above it, how it moves. A joint with a point on it
+            ("m1", 0x30, Err(PARTS)), ("m0", 0x30, Err(PARTS)), ("keys", 0, Err(PARTS)), ("loops", 0, Err(PARTS)), ("p1", 0x30, Err(POINTS)),
+        ] {
+            assert_eq!(answer(Some(&FREE), &disc, |s| s.put(block, at, 0x0100_0010)), want, "{block}");
+        }
+        assert_eq!(answer(Some(&FREE), &disc, |s| s.cut("m1", 0xC)), Ok(()), "a joint less");
+        assert_eq!(answer(Some(&FREE), &disc, |s| s.names.retain(|n| n.0 != STAR)), Ok(()));
+        assert_eq!(answer(None, &disc, |s| s.names.retain(|n| n.0 != STAR)), Err(UNKNOWN));
+        let named = Row { place: &[(1, 2)], ..FREE };
+        assert_eq!(answer(Some(&named), &disc, |s| s.put("m2", 0x30, 5)), Err(PARTS), "the code names it");
+    }
+
+    #[test]
+    fn a_tiny_turn_of_the_first_joint_moves_no_ground() {
+        let row = Row { place: &[(1, 2)], ..FREE };
+        let mut disc = Stage::new();
+        for k in [0x20, 0x24, 0x28] {
+            disc.put("m0", k, f32::to_bits(1.0));
+        }
+        // only the joint that has no animation has ground
+        disc.put("models", 0x58, 0);
+        let turned = |disc: &Stage, joint, by: f32| answer(Some(&row), disc, |s| s.put(joint, 0x14, by.to_bits()));
+        assert_eq!(turned(&disc, "m0", 1e-8), Ok(()));
+        assert_eq!(turned(&disc, "m0", 0.1), Err(PARTS));
+        assert_eq!(turned(&disc, "m2", 1e-8), Err(PARTS), "another joint");
+        assert_eq!(turned(&disc, "p0", 1e-8), Err(POINTS), "a point has a z too");
+        disc.put("m2", 0x34, f32::to_bits(1000.0));
+        assert_eq!(turned(&disc, "m0", 1e-8), Err(PARTS), "ground that is not at z = 0");
+    }
+
+    #[test]
+    fn joints_that_start_particles_stay() {
+        let mut disc = Stage::new();
+        assert_eq!(answer(Some(&FREE), &disc, |s| s.lead("record 2", 8, "start")), Err(PARTICLES), "one more");
+        disc.lead("record 2", 8, "start");
+        assert_eq!(answer(Some(&FREE), &disc, |_| ()), Ok(()));
+        for (block, at) in [("m2", 0x30), ("start track", 0xC), ("start", 4)] {
+            assert_eq!(answer(Some(&FREE), &disc, |s| s.put(block, at, 5)), Err(PARTICLES), "{block}");
+        }
+    }
+
+    #[test]
+    fn what_the_code_takes_by_number_is_there() {
+        let mut disc = Stage::new();
+        let (needs, started) = (Row { needs: &[(1, 2)], ..FREE }, Row { started: &[(1, 2)], ..FREE });
+        assert_eq!(answer(Some(&needs), &disc, |s| s.cut("m1", 0xC)), Err(PARTS));
+        // the record is elsewhere in memory
+        let apart = |s: &mut Stage| {
+            let i = s.blocks.iter().position(|b| b.0 == "record 2").unwrap();
+            s.blocks[i..].rotate_left(1);
+        };
+        assert_eq!(answer(Some(&needs), &disc, apart), Ok(()));
+        assert_eq!(answer(Some(&started), &disc, apart), Err(PARTS));
+        // two sets on the disc, a table for one in the file
+        disc.lead("anims", 4, "records");
+        let short = |s: &mut Stage| {
+            s.cut("anims", 4);
+            s.blocks.iter_mut().find(|b| b.0 == "anims").unwrap().1.truncate(4);
+        };
+        assert_eq!(answer(Some(&FREE), &disc, short), Err(PARTS));
     }
 
     #[test]
@@ -742,12 +954,29 @@ mod tests {
             s.lead("material anim 2", 0, "material anim");
         };
         assert_eq!(after(in_front), Err(LENGTH), "one more animated mesh in front");
+        let waits = Row { wait: &[(1, 0)], ..FREE };
+        assert_eq!(answer(Some(&waits), &Stage::new(), |s| s.put("lasts", 4, 0)), Err(LENGTH));
+        assert_eq!(answer(Some(&waits), &Stage::new(), in_front), Err(LENGTH));
+        assert_eq!(answer(Some(&waits), &Stage::new(), |s| s.put("m2", 0x30, 5)), Ok(()));
     }
 
     #[test]
     fn changed_particle_commands_fail() {
         assert_eq!(after(|s| s.put("particles", 0x10, 1)), Err(PARTICLES));
+    }
+
+    #[test]
+    fn particle_pictures_keep_their_groups() {
+        // no group, none at its place, two pictures, a palette flag, a picture that is not there
+        for (at, v) in [(0, 0), (4, 0), (0x10, 2), (0x24, 0x100), (0x28, 0)] {
+            assert_eq!(after(|s| s.put("particle pictures", at, v)), Err(PARTICLES), "{at:#x}");
+        }
         assert_eq!(after(|s| s.put("particle pictures", 0x38, 0xF00D)), Ok(()), "a picture");
+        let more = |s: &mut Stage| {
+            s.put("particle pictures", 0, 2);
+            s.put("particle pictures", 8, 0x10);
+        };
+        assert_eq!(after(more), Ok(()), "one more group");
     }
 
     #[test]
@@ -755,6 +984,7 @@ mod tests {
         for (block, at) in [("params", 8), ("yakumono", 4), ("item", 0), ("article", 4), ("states", 8), ("item model", 4), ("item joint", 0x30)] {
             assert_eq!(after(|s| s.put(block, at, 5)), Err(DATA), "{block}");
         }
+        assert_eq!(after(|s| s.cut("models", 0x50)), Err(DATA), "no fog");
     }
 
     #[test]
@@ -764,9 +994,9 @@ mod tests {
         let (mut disc, mut file) = (Stage::new(), Stage::new());
         split(&mut disc);
         split(&mut file);
-        assert_eq!(looks_only(&disc.dat(), &file.dat()), Ok(()));
+        assert_eq!(compare(None, &disc.dat(), &file.dat()), Ok(()));
         file.put("script end", 0, 0x3000_0004);
-        assert_eq!(looks_only(&disc.dat(), &file.dat()), Err(DATA));
+        assert_eq!(compare(None, &disc.dat(), &file.dat()), Err(DATA));
     }
 
     #[test]
@@ -775,10 +1005,12 @@ mod tests {
         assert_eq!(after(|s| s.names.retain(|n| n.0 != "map_texg")), Err(UNKNOWN));
         assert_eq!(after(|s| s.lead("mesh", 4, "mesh")), Err(UNKNOWN), "a list in a circle");
         assert_eq!(after(|s| s.lead("m1", 0xC, "m1")), Err(UNKNOWN), "joints in a circle");
-        assert_eq!(after(|s| s.lead("m1", 0x3C, "keys")), Err(UNKNOWN), "a constraint");
+        for (at, to) in [(0x3C, "keys"), (0, "class")] {
+            assert_eq!(answer(Some(&FREE), &Stage::new(), |s| s.lead("m2", at, to)), Err(UNKNOWN), "a joint with a {to}");
+        }
         let (disc, whole) = (Stage::new().dat(), Stage::new().dat());
         for n in 0..whole.len() {
-            assert_eq!(looks_only(&disc, &whole[..n]), Err(UNKNOWN), "cut off at {n:#x}");
+            assert_eq!(compare(None, &disc, &whole[..n]), Err(UNKNOWN), "cut off at {n:#x}");
         }
         // every pointer in turn leads outside the file, and to its last bytes, where only a picture could be
         let n = u32::from_be_bytes(whole[4..8].try_into().unwrap());
@@ -788,7 +1020,7 @@ mod tests {
             for to in [u32::MAX, n, n - 2] {
                 let mut file = whole.clone();
                 file[at..at + 4].copy_from_slice(&to.to_be_bytes());
-                let answer = looks_only(&disc, &file);
+                let answer = compare(None, &disc, &file);
                 assert!(answer.is_err() || to == n - 2, "pointer {i} to {to:#x}");
             }
         }

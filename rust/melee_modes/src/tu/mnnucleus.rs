@@ -355,8 +355,8 @@ unsafe fn choices() -> Option<Vec<Line>> {
     let start = "Restarts the game with this mod.";
     Some(vec![
         Line { off: closed.is_some(), ..line("Start", "", if CHOSEN.1 { note(start) } else { start.into() }) },
-        // Start is stepped over while it is grey: the reason stands here
-        line("Use this mod", on, closed.map_or_else(|| note("From the next launch."), |why| format!("Start: {why}"))),
+        // Start is stepped over while it is grey: the reason stands here, until a press has something to say
+        line("Use this mod", on, note(&closed.map_or("From the next launch.".into(), |why| format!("Start: {why}")))),
     ])
 }
 

@@ -19,6 +19,7 @@
 //!   - SKIN_SET: `skin_<slot>=name` in settings.cfg, mounted live offline through `cosmetics::mount` (as the settings
 //!     overlay does), else at the next launch.
 use super::RetailPlay;
+use crate::play_net::looks_like_code;
 
 /// The in-process match's mode, waiting for its files (ticks waited).
 /// The in-process match's own arguments (`--slippi-peer ...`): a relaunched match had them as its command line.
@@ -115,16 +116,19 @@ fn code_ok(s: &str) -> bool {
 
 const LAB_SCENE: &str = "mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd";
 
-/// An address with its port, `port` where none is typed. None: what stands for one is none. A name is not looked up,
-/// this is the game's thread.
+/// An address with its port, `port` where none is typed. None: the port is not 1 to 65535, or before it stands neither an
+/// IP address nor a name, which ends in a part with a letter. A name is not looked up, this is the game's thread.
 fn address(c: &str, port: u16) -> Option<String> {
-    if let Ok(ip) = c.trim_matches(['[', ']']).parse() {
+    let ip = |h: &str| h.trim_matches(['[', ']']).parse().ok();
+    let (host, port) = match c.rsplit_once(':') {
+        Some((h, p)) if ip(c).is_none() => (h, p.parse().ok().filter(|p| *p > 0)?),
+        _ => (c, port),
+    };
+    if let Some(ip) = ip(host) {
         return Some(std::net::SocketAddr::new(ip, port).to_string());
     }
-    match c.rsplit_once(':') {
-        None => Some(format!("{c}:{port}")),
-        Some((host, p)) => (!host.is_empty() && p.parse().is_ok_and(|p: u16| p > 0)).then(|| c.into()),
-    }
+    let last = host.rsplit('.').next()?;
+    (!host.contains(':') && last.contains(|c: char| c.is_ascii_alphabetic())).then(|| format!("{host}:{port}"))
 }
 
 /// One start's options and its `MELEE_SCENE`. Err: what the player is told, where the new game could only close again.
@@ -138,11 +142,13 @@ fn start_args(s: &Start, server: Option<&str>) -> Result<(Vec<String>, Option<&'
         Start::Host => "--netplay host --np-css --np-spectate 51501 --np-spectate-bind 0.0.0.0".split(' ').map(Into::into).collect(),
         Start::Join(c) | Start::Spectate(c) if !code_ok(c) => return Err(TYPE),
         Start::Join(c) => {
-            let at = if crate::play_net::looks_like_code(c) { server.ok_or(SERVER).map(|_| c.clone()) } else { address(c, 51500).ok_or(TYPE) };
+            let at = if looks_like_code(c) { server.ok_or(SERVER).map(|_| c.clone()) } else { address(c, 51500).ok_or(TYPE) };
             vec!["--netplay".into(), "join".into(), at?, "--np-css".into()]
         }
         Start::Spectate(c) => {
-            let at = if c.contains(['.', ':']) { address(c, 51501).ok_or(TYPE) } else { server.ok_or(SERVER).map(|s| format!("relay:{s}/{c}")) };
+            // a server's codes for watchers: S and a room code, or what a host made up
+            let code = looks_like_code(c) || c.strip_prefix(['S', 's']).is_some_and(looks_like_code) || server.is_some() && !c.contains(['.', ':']);
+            let at = if code { server.ok_or(SERVER).map(|s| format!("relay:{s}/{c}")) } else { address(c, 51501).ok_or(TYPE) };
             vec!["--spectate".into(), at?]
         }
     };
@@ -1181,6 +1187,7 @@ mod start_tests {
             (Start::Join("room-7".into()), "--netplay join room-7:51500 --np-css"),
             (Start::Join("::1".into()), "--netplay join [::1]:51500 --np-css"),
             (Start::Spectate("1.2.3.4".into()), "--spectate 1.2.3.4:51501"),
+            (Start::Spectate("DESKTOP-7".into()), "--spectate DESKTOP-7:51501"),
             (Start::Spectate("1.2.3.4:2626".into()), "--spectate 1.2.3.4:2626"),
             (Start::Again, ""),
         ] {
@@ -1191,10 +1198,11 @@ mod start_tests {
     #[test]
     fn what_cannot_work_starts_nothing() {
         let told = |c: &str, server| [Start::Join(c.into()), Start::Spectate(c.into())].map(|s| args(s, server).err());
-        for bad in ["", "-x", "a b", &"A".repeat(65), ":51500", "1.2.3.4:", "1.2.3.4:0", "1.2.3.4:99999"] {
+        for bad in ["", "-x", "a b", &"A".repeat(65), ":51500", "1.2.3.4:", "1.2.3.4:0", "1.2.3.4:99999", "1.2.3.400", "1.2.3.4.", "1.2.3.4::51500"] {
             assert_eq!(told(bad, Some("s")), [Some("Type the room code or an address."); 2], "{bad}");
         }
         assert_eq!(told("AB23", None), [Some("A code needs a server."); 2]);
+        assert_eq!(told("SAB23", None)[1], Some("A code needs a server."), "S and a room code: the server's own, to watch");
         assert_eq!(args(Start::Join("AB23".into()), Some("s")), Ok(("--netplay join AB23 --np-css".into(), None)));
         assert_eq!(args(Start::Spectate("SAB23".into()), Some("s")), Ok(("--spectate relay:s/SAB23".into(), None)));
         // what the name keyboard types for an address (mndirect.rs)

@@ -181,8 +181,8 @@ fn rivals(mods: &Path, set: &ModSet, m: usize) -> Vec<usize> {
 }
 
 /// Mods on, with all they need, or off, with all that needs them, in one edit of enabled.txt. The newest wins: the
-/// [`rivals`] of one that goes on go off. Of rivals given together only the first goes on. Returns the names of the
-/// others that went on and off. The caller holds the lock.
+/// [`rivals`] of one that goes on go off. Of rivals given together only the first goes on, unless one before them needs
+/// both. Returns the names of the others that went on and off. The caller holds the lock.
 pub fn turn(mods: &Path, ids: &[String], on: bool) -> io::Result<[Vec<String>; 2]> {
     if on {
         ids.iter().try_for_each(|id| keep(mods, id).map(|_| ()))?; // also one that stays off is not to be removed any more
@@ -190,6 +190,7 @@ pub fn turn(mods: &Path, ids: &[String], on: bool) -> io::Result<[Vec<String>; 2
     let mut set = ModSet::load(mods, false);
     let mut first = Vec::new();
     for at in ids.iter().filter_map(|id| set.find(id.as_bytes())).collect::<Vec<_>>() {
+        if on && first.contains(&at) { continue; }
         let new = with_needs(&set, at);
         let over: Vec<usize> = new.iter().filter(|_| on).flat_map(|&m| rivals(mods, &set, m)).filter(|r| !new.contains(r)).collect();
         if !on || over.iter().any(|r| first.contains(r)) {
@@ -702,9 +703,10 @@ pub(crate) mod tests {
         t.put("d/files/audio/x.hps", "a third");
         t.put("enabled.txt", "a\nb\n");
         assert_eq!(set_on(&t.0, &ids(&["d"]), true).unwrap(), "Turned off 2 mods: not usable with this mod.");
-        // of two given together the first goes on, and the other is not named
+        // of two given together the first goes on, and the other is not named; it stays, too
+        mark_removed(&t.0, &ids(&["a"])).unwrap();
         assert_eq!(set_on(&t.0, &ids(&["b", "a"]), true).unwrap(), "Turned off d: not usable with this mod.");
-        assert_eq!(t.on(), ["b"]);
+        assert_eq!((t.on(), pending_lines(&t.0)), (ids(&["b"]), ids(&[])));
     }
 
     #[test]
@@ -746,6 +748,11 @@ pub(crate) mod tests {
             t.put("enabled.txt", before);
             assert_eq!((set_on(&t.0, &ids(&[id]), true).unwrap().as_str(), t.on().len()), ("", 3));
         }
+        // one post's three parts: the first needs the two others, which have the same file
+        t.put("a/mod.json", r#"{"requires":["b","c"]}"#);
+        t.put("b/files/z.dat", "x");
+        t.put("c/files/z.dat", "x");
+        assert_eq!((set_on(&t.0, &ids(&["a", "b", "c"]), true).unwrap().as_str(), t.on().len()), ("", 6));
     }
 
     #[test]

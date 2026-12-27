@@ -31,8 +31,9 @@
 //! lock real spectators out; a cookie is good for 3-6 s. The spectator takes datagrams only from the host (or the
 //! relay) it dialled, takes stream bytes only after the `A`, and holds at most [`MAX_STREAM`] bytes.
 use crate::play_net::{Recorder, Replay, REC_BYTES};
+use melee_net::app::rdv::NP_SERVER_DEFAULT_PORT;
 use std::collections::HashMap;
-use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 const MAGIC: &[u8; 4] = b"GDSP";
@@ -51,8 +52,9 @@ fn log(m: &str) {
     eprintln!("play: spectate: {m}");
 }
 
-fn resolve(s: &str) -> Result<SocketAddr, String> {
-    s.to_socket_addrs().map_err(|e| format!("{s}: {e}"))?.next().ok_or_else(|| format!("{s}: no address"))
+/// A name's IPv4 address where it has one: the watchers' port has no other.
+fn resolve(s: &str, port: u16) -> Result<SocketAddr, String> {
+    melee_net::addr_resolve(s, port, false).map(|a| a.to_socket())
 }
 
 /// The stream's first bytes: the replay header with the record count set to u32::MAX (open-ended).
@@ -111,7 +113,7 @@ impl SpecServer {
     pub fn open(bind: &str, port: u16, relay: Option<&str>, code: Option<&str>, build: u64, mods: u64) -> Result<SpecServer, String> {
         let sock = UdpSocket::bind((bind, port)).map_err(|e| format!("spectate bind {bind}:{port}: {e}"))?;
         sock.set_nonblocking(true).map_err(|e| e.to_string())?;
-        let relay = relay.map(resolve).transpose()?;
+        let relay = relay.map(|r| resolve(r, NP_SERVER_DEFAULT_PORT)).transpose()?;
         let s = SpecServer {
             sock,
             relay,
@@ -438,9 +440,9 @@ impl SpecClient {
         let (via, code) = match target.strip_prefix("relay:") {
             Some(r) => {
                 let (addr, code) = r.rsplit_once('/').ok_or("--spectate relay:HOST:PORT/CODE")?;
-                (Via::Relay { relay: resolve(addr)? }, Some(code.to_ascii_uppercase()))
+                (Via::Relay { relay: resolve(addr, NP_SERVER_DEFAULT_PORT)? }, Some(code.to_ascii_uppercase()))
             }
-            None => (Via::Direct(resolve(target)?), None),
+            None => (Via::Direct(resolve(target, 51501)?), None),
         };
         let v6 = match &via {
             Via::Direct(a) => a.is_ipv6(),

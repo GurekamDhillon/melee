@@ -19,7 +19,7 @@ static DIRECT: Screen = Screen {
         if pick(line) == 0 {
             return if start(Start::Host) { Then::Stay } else { Then::Refused };
         }
-        type_for(&KEYS, &ADDRESS);
+        type_for(&KEYS, &ADDRESS[ROW]);
         Then::Gone
     },
     back: None,
@@ -28,8 +28,8 @@ static DIRECT: Screen = Screen {
 /// The row picked last, and why the host refused it: the row's line until the next pick.
 static mut ROW: usize = 0;
 static mut REFUSED: Option<&str> = None;
-/// What was typed for Join or Spectate, kept for the next try of either.
-static mut ADDRESS: String = String::new();
+/// What was typed for each row, kept for its next try.
+static mut ADDRESS: [String; 3] = [const { String::new() }; 3];
 
 unsafe fn pick(line: &Line) -> usize {
     (ROW, REFUSED) = (line.key.parse().unwrap_or(0), None);
@@ -46,12 +46,12 @@ pub(super) static KEYS: Typing = Typing {
     },
     done: |text| unsafe {
         if let Some(text) = text {
-            ADDRESS = text.clone();
+            ADDRESS[ROW] = text.clone();
             start(if ROW == 1 { Start::Join(text) } else { Start::Spectate(text) });
         }
         mnrows::open(&DIRECT, ROW, 0x18); // the keyboard takes a little longer to go than a menu
     },
-    who: Typist { field: 21, pitch: 0.19, font: Vec2 { x: 0.015, y: 0.038 }, ..TYPIST },
+    who: Typist { field: 21, pitch: 0.185, font: Vec2 { x: 0.015, y: 0.038 }, ..TYPIST },
 };
 
 /// The menu's row was picked.
@@ -71,7 +71,7 @@ unsafe fn start(s: Start) -> bool {
 
 fn lines() -> Arc<Vec<Line>> {
     let typed = if host().is_some_and(|h| (h.codes)()) { "Type a code or an address." } else { "Type an address. No server is set." };
-    let rows = [("Host a match", "Opens a room. Restarts the game."), ("Join a match", typed), ("Spectate", typed)];
+    let rows = [("Host a match", "Opens a room others can watch. Restarts the game."), ("Join a match", typed), ("Spectate", typed)];
     let line = |(i, (label, help)): (usize, (&str, &'static str))| {
         let help = unsafe { REFUSED.filter(|_| ROW == i) }.unwrap_or(help);
         Line { key: i.to_string(), label: label.into(), help: help.into(), ..Line::default() }

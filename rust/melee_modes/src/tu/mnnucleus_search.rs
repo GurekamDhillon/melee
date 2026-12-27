@@ -3,7 +3,7 @@
 #![allow(static_mut_refs, clippy::missing_safety_doc)]
 
 use super::mnevent::ext::HSD_GObjFree;
-use super::mnmain::{mn_804A04F0, mn_804D6BC8};
+use super::mnmain::{line_sis, mn_804A04F0, mn_804D6BC8};
 use super::mnnucleus::{gobj_free, reopen, text_alive, texts_free};
 use super::name_keyboard::{self, Press, Typist};
 use super::nucleus_page::PageQuery;
@@ -128,6 +128,17 @@ pub unsafe fn open(q: &PageQuery) {
     }
     name_keyboard::show(data);
     eprintln!("nucleus search: open, text {:?}", q.text);
+}
+
+/// The confirm keys, whose retail line is "Register this name.".
+const CONFIRM_KEYS: [i32; 2] = [0x38, 0x39];
+static mut CONFIRM_BUF: [u8; 256] = [0; 256];
+
+/// The keyboard has set its description line for `key`.
+pub unsafe fn describe(text: *mut HSD_Text, key: i32) {
+    if active() && CONFIRM_KEYS.contains(&key) {
+        (*text).sis_buffer = line_sis((*text).sis_buffer, b"Search for this.", &raw mut CONFIRM_BUF as *mut u8);
+    }
 }
 
 /// Joints of the keyboard: the outline round the side keys, and those keys.

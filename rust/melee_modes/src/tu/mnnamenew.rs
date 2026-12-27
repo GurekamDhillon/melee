@@ -1372,6 +1372,7 @@ pub unsafe extern "C" fn mnNameNew_8023B314(mut arg0: *mut NameNewEntry, mut arg
     (*text).font_size.x = 0.0521_f32 as f32;
     (*text).font_size.y = 0.0521_f32 as f32;
     HSD_SisLib_803A6368(text, idx as i32);
+    super::mnnucleus_search::describe(text, selection); // port: the search's confirm key
 }
 static mut mnNameNew_804D4F68: GXColor = _GXColor {
     r: 0 as u8,

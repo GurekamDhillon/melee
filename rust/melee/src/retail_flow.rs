@@ -444,6 +444,14 @@ fn page_keys(pads: &PadSystem, port: &mut melee_types::PADStatus) {
     }
 }
 
+/// F1 is down. While a UI holds the keyboard the key goes there: to the search, or to what is `open`, where it stays
+/// noted, or its repeat would open that again.
+fn f1_down(pads: &mut PadSystem, open: bool, searching: bool) -> bool {
+    use winit::keyboard::KeyCode::F1;
+    (pads.focused && pads.keys_down.contains(&F1))
+        || pads.ui_keys.is_some() && (open && pads.ui_key_pressed == Some(F1) || searching && pads.ui_key_pressed.take_if(|k| *k == F1).is_some())
+}
+
 /// What F1 and the combo open in `scene`. `menu`: it is one made of plates; that value outlives the menus, so the scene
 /// comes first.
 fn opens(scene: u32, menu: impl Fn() -> bool) -> Opens {
@@ -467,7 +475,7 @@ impl RetailPlay {
     }
 
     pub fn new(iso: String, mods_dir: Option<String>, presets: Presets, headless: bool, shot_dir: Option<PathBuf>, shot_ages: Vec<u32>, quit_after: Option<u32>, max_frames: Option<u64>) -> RetailPlay {
-        if !headless && crate::cfg::flag("settings_overlay", true) {
+        if !headless {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
@@ -1663,9 +1671,6 @@ impl RetailPlay {
     fn settings_input_sys(&mut self, pads: &mut PadSystem, live: &[melee_types::PADStatus; 4], four: &mut [melee_types::PADStatus; 4]) -> bool {
         if self.settings.is_none() {
             log(&format!("settings overlay: ready (F1, or hold D-pad Down + Start){}", if melee_engine::arena::active() { " [arena!]" } else { "" }));
-            if !crate::cfg::flag("settings_overlay", true) {
-                return false;
-            }
             let vol = self.audio.as_mut().map_or_else(melee_audio::output::load_volume, |a| a.volume());
             let mut o = crate::settings_overlay::Overlay::new(vol);
             if let Some(pr) = self.practice.as_ref() {
@@ -1705,18 +1710,15 @@ impl RetailPlay {
             o.ticker = None;
         }
         o.ticker_low = self.cur.1 as u32 == melee_types::GS_CSS;
-        // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
-        let f1_key = winit::keyboard::KeyCode::F1;
         let (was_open, searching) = (o.open, unsafe { melee_modes::tu::mnnucleus_search::active() });
-        let f1 = (pads.focused && pads.keys_down.contains(&f1_key)) || melee_platform::yougame::take_menu_request()
-            // the search holds the keyboard, so its F1 is not among the pads' keys
-            || (searching && !was_open && pads.ui_keys.is_some() && pads.ui_key_pressed.take_if(|k| *k == f1_key).is_some());
+        // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
+        let f1 = f1_down(pads, was_open, searching) || melee_platform::yougame::take_menu_request();
         let keys: Vec<u32> = if was_open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
         o.opens = opens(self.cur.1 as u32, melee_modes::tu::mnsettings::takes_f1);
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
         if held {
             // not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it
-            pads.hold_keyboard(true, Some(f1_key));
+            pads.hold_keyboard(true, Some(winit::keyboard::KeyCode::F1));
         } else if searching {
             if was_open {
                 pads.ui_key_pressed = None; // the key that closed the overlay does not repeat into the search
@@ -2868,6 +2870,22 @@ mod tests {
         assert_eq!(opens(melee_types::GS_MENU, || true), Opens::Page);
         assert_eq!(opens(melee_types::GS_MENU, || false), Opens::List, "a page of ours, the name entry");
         assert_eq!(opens(melee_types::GS_CSS, || panic!("asked outside the menus")), Opens::List);
+    }
+
+    /// F1 closes what it opened, though the keyboard is held then. Held on, it does not count again.
+    #[test]
+    fn f1_closes_on_a_keyboard_that_is_held() {
+        use winit::keyboard::KeyCode::F1;
+        let mut pads = PadSystem::build(melee_platform::pad_read::InputMode::Devices, None, melee_platform::pad_read::GamepadSource::Fixed(Default::default()), None);
+        pads.key_event(F1, true);
+        assert!(f1_down(&mut pads, false, false));
+        pads.hold_keyboard(true, Some(F1));
+        pads.key_event_while_ui_holds(F1, false, false, "");
+        assert!(!f1_down(&mut pads, true, false));
+        pads.key_event_while_ui_holds(F1, true, false, "");
+        assert!(f1_down(&mut pads, true, false));
+        pads.hold_keyboard(false, None);
+        assert!(!f1_down(&mut pads, false, false) && pads.ui_key_pressed == Some(F1), "main_loop.rs drops its repeats");
     }
 
     #[test]

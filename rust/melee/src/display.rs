@@ -259,10 +259,13 @@ impl Display {
     }
 
     /// The rows the command line decided: what the same start has without it (`bare`) differs. They count as the player's
-    /// `MELEE_<KEY>` from then on, so the settings rows show what runs, and say why.
-    fn typed(&self, bare: Option<Display>) -> Vec<(&'static str, String)> {
+    /// `MELEE_<KEY>` from then on, so the settings rows show what runs, and say why. Not what a flag only implies: a
+    /// window's default size, and the aspect of `--no-widescreen` (its `widescreen` row carries it).
+    fn typed(&self, args: &[String], bare: Option<Display>) -> Vec<(&'static str, String)> {
+        let has = |flag: &str| args.iter().any(|a| a == flag);
         let bare = bare.map_or(Vec::new(), |b| b.rows());
-        self.rows().into_iter().filter(|row| !bare.contains(row)).collect()
+        let implied = |k: &str| k == "window" && !has("--window") || k == "aspect" && has("--no-widescreen");
+        self.rows().into_iter().filter(|row| !bare.contains(row) && !implied(row.0)).collect()
     }
 
     /// Export to the environment the lower layers read, and to melee_engine's view state.
@@ -535,7 +538,7 @@ pub fn apply_window_size(window: &winit::window::Window, v: &str) -> bool {
 /// Resolve, apply and log the display options for `melee play` (and `--save-display`). Err: a bad value.
 pub fn setup(args: &[String]) -> Result<Display, String> {
     let d = Display::from_args(args)?;
-    for (k, v) in d.typed(Display::from_args(&[]).ok()) {
+    for (k, v) in d.typed(args, Display::from_args(&[]).ok()) {
         std::env::set_var(format!("MELEE_{}", k.to_ascii_uppercase()), v);
     }
     d.apply();
@@ -603,8 +606,9 @@ mod tests {
     #[test]
     fn flags_are_launch_options() {
         let resolve = |v: &[&str]| Display::resolve(&a(v), &mut |k: &str| (k == "fps_cap").then(|| "144".to_string())).unwrap();
-        let typed = resolve(&["--interp", "on", "--vsync", "off", "--fps-cap", "144"]).typed(Some(resolve(&[])));
-        assert_eq!(typed, [("vsync", "off".to_string()), ("interp", "on".to_string())]);
+        let typed = |v: &[&str]| resolve(v).typed(&a(v), Some(resolve(&[])));
+        assert_eq!(typed(&["--interp", "on", "--vsync", "off", "--fps-cap", "144"]), [("vsync", "off".to_string()), ("interp", "on".to_string())]);
+        assert_eq!(typed(&["--no-widescreen"]), [("widescreen", "0".to_string())]);
     }
 
     #[test]

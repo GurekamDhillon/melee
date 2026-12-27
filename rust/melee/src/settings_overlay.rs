@@ -1,6 +1,6 @@
 //! The settings, one model for three screens: the pages of the game's own menu (settings_page_host.rs), the launcher's
-//! window (settings_window.rs) and the overlay in game. F1, or Start while D-pad Down is held on any controller, opens the
-//! pages from a menu made of plates and the overlay everywhere else ([`Opens`]).
+//! window (settings_window.rs) and the small list in game ([`LIST`]). F1, or Start while D-pad Down is held on any
+//! controller, opens the pages from a menu made of plates and the list everywhere else ([`Opens`]).
 //!
 //! Pages: SESSION ("Return to main menu", "Quit game": the exits that work in every scene and mode, whatever owns
 //! START; retail_flow / browser.rs `session_exit` runs them), LADDER, VIDEO (costume skins and pictures at its end),
@@ -11,7 +11,7 @@
 //! 18 letters, a value 16, a help two lines of 35.
 //!
 //! Drawing: the gd-ui-v1 host renderer (melee_modhost `Batch` over the shared `Atlas`, melee_gx ui.rs): with UI mods
-//! loaded the overlay is drawn into their batch (`PresHost::present_with`, after the mods, layer MODAL), else into the
+//! loaded the list is drawn into their batch (`PresHost::present_with`, after the mods, layer MODAL), else into the
 //! batch it shares with the set-flow layer (`setflow::Shared`, built once at boot: opening it never builds the atlas's
 //! faces); either way one instanced draw per present, and nothing at all while closed.
 //!
@@ -145,6 +145,9 @@ pub enum Opens {
     /// The pages of the game's menu: open them, or go back from them.
     Page,
 }
+
+/// The small list in game: the rows whose keys start so, a mute row per player in voice chat among them.
+const LIST: [&str; 11] = ["volume", "music", "sfx", "overlay", "input_display", "lcancel_indicator", "no_screen_shake", "voice_muted", VOICE_MUTE_PLAYER, "menu", "quit"];
 
 /// What a row and a change say when `MELEE_<KEY>` or the command line decides.
 const BY_LAUNCH: &str = "A launch option sets this one.";
@@ -401,13 +404,20 @@ impl Overlay {
     /// Voice chat's per-player mute rows ("Mute P2"), at the end of the AUDIO page while a voice session runs (Hero's
     /// "Players in this match"); `talking` marks who is heard now. Each tick while open.
     pub fn sync_voice_players(&mut self) {
+        let (session, me) = (melee_voice::session_active(), melee_voice::local_player());
+        self.voice_players(&Vec::from_iter((0..melee_voice::PLAYERS).filter(|&p| session && p as i32 != me && melee_voice::player_present(p))));
+        for (key, on) in [(VOICE_TEST, melee_voice::monitor()), ("voice_muted", melee_voice::settings().muted)] {
+            self.set_value(key, on);
+        }
+    }
+
+    /// A mute row for each of `want`. The cursor stays on its row; if that went, it goes to "Mute voice chat".
+    fn voice_players(&mut self, want: &[usize]) {
         let Some(pi) = self.pages.iter().position(|p| p.name == "AUDIO") else { return };
-        let session = melee_voice::session_active();
-        let me = melee_voice::local_player();
-        let want: Vec<usize> = if session { (0..melee_voice::PLAYERS).filter(|&p| p as i32 != me && melee_voice::player_present(p)).collect() } else { Vec::new() };
+        let at = self.rows().get(self.row).map(|r| r.key.clone());
         let rows = &mut self.pages[pi].rows;
         rows.retain(|r| !r.key.starts_with(VOICE_MUTE_PLAYER) || want.iter().any(|p| r.key == format!("{VOICE_MUTE_PLAYER}{p}")));
-        for &p in &want {
+        for &p in want {
             let key = format!("{VOICE_MUTE_PLAYER}{p}");
             let label = format!("Mute P{}{}", p + 1, if melee_voice::talking(p) { "  talking" } else { "" });
             match rows.iter_mut().find(|r| r.key == key) {
@@ -415,14 +425,8 @@ impl Overlay {
                 None => rows.push(Row { key, label, kind: Kind::Toggle, value: melee_voice::player_muted(p) as i32, live: true, help: "Players in this match: stop hearing this one.".into(), note: String::new() }),
             }
         }
-        if self.page == pi && self.row >= rows.len() {
-            self.row = rows.len().saturating_sub(1);
-        }
-        if let Some(r) = rows.iter_mut().find(|r| r.key == VOICE_TEST) {
-            r.value = melee_voice::monitor() as i32;
-        }
-        if let Some(r) = rows.iter_mut().find(|r| r.key == "voice_muted") {
-            r.value = melee_voice::settings().muted as i32;
+        if self.page == pi && !at.is_some_and(|k| self.select_row(&k)) {
+            self.select_row("voice_muted");
         }
     }
 
@@ -662,7 +666,7 @@ fn cached_devices() -> Option<Vec<String>> {
 }
 
 impl Overlay {
-    /// The device row of a list built while the prefetch was running: filled at the first open.
+    /// The device row of a list built while the prefetch was running: filled at the first look.
     fn fill_devices(&mut self) {
         if !self.devices_pending {
             return;
@@ -802,7 +806,7 @@ impl Overlay {
             opens: Opens::default(),
             menu: false,
             pages: vec![Page { name: "SESSION", rows: session }, Page { name: "LADDER", rows: ladder }, Page { name: "VIDEO", rows: video }, Page { name: "AUDIO", rows: audio }, Page { name: "OVERLAYS", rows: overlays }, Page { name: "GAME", rows: game }, Page { name: crate::controls_page::PAGE, rows: controls }, Page { name: "CHAT", rows: chat }],
-            page: 0,
+            page: 3, // AUDIO: its first row is the small list's
             row: 0,
             owner: None,
             prev: [0; 4],
@@ -1174,7 +1178,7 @@ impl Overlay {
     fn toggle_open(&mut self, owner: Option<usize>) {
         self.open = !self.open;
         if self.open {
-            self.fill_devices();
+            self.walk(0);
         }
         self.owner = if self.open { owner } else { None };
         self.held = 0;
@@ -1186,6 +1190,24 @@ impl Overlay {
 
     fn rows(&self) -> &[Row] {
         &self.pages[self.page].rows
+    }
+
+    /// The small list's rows, as page and row.
+    fn list(&self) -> Vec<(usize, usize)> {
+        let all = || self.pages.iter().enumerate().flat_map(|(p, page)| (0..page.rows.len()).map(move |r| (p, r)));
+        LIST.iter().flat_map(|key| all().filter(move |&(p, r)| self.pages[p].rows[r].key.starts_with(key))).collect()
+    }
+
+    /// `d` rows down, round the ends: on a page of the launcher's window, else on the small list, and to its top from a
+    /// row that is not there.
+    fn walk(&mut self, d: i32) {
+        if self.window_mode {
+            self.row = (self.row as i32 + d).rem_euclid(self.rows().len().max(1) as i32) as usize;
+            return self.skip_headers(d);
+        }
+        let list = self.list();
+        let at = list.iter().position(|&at| at == (self.page, self.row)).map_or(0, |at| (at as i32 + d).rem_euclid(list.len() as i32));
+        (self.page, self.row) = list[at as usize];
     }
 
     fn change(&mut self, d: i32) {
@@ -1417,31 +1439,18 @@ impl Overlay {
         let snew = sdir & !(self.stick_prev as u16);
         self.stick_prev = sdir as i8;
         let mut nav = (ed & 0xF) | snew;
-        if dpad != 0 {
-            self.held += 1;
-            if self.held > 15 && (self.held - 15) % 4 == 0 {
-                nav |= dpad;
-            }
-        } else {
-            self.held = 0;
+        // a new direction starts the count again, also when the stick went across without a rest
+        self.held = if dpad == 0 || nav != 0 { 0 } else { self.held + 1 };
+        if self.held > 14 && (self.held - 14) % 4 == 0 {
+            nav |= dpad;
         }
-        let n = self.rows().len().max(1);
-        if nav & PAD_BUTTON_UP != 0 {
-            self.row = (self.row + n - 1) % n;
-            self.skip_headers(-1);
+        let step = |b: u16, back: u16, on: u16| (b & on != 0) as i32 - (b & back != 0) as i32;
+        let (down, page) = (step(nav, PAD_BUTTON_UP, PAD_BUTTON_DOWN), step(ed, PAD_TRIGGER_L, PAD_TRIGGER_R | PAD_TRIGGER_Z));
+        if down != 0 {
+            self.walk(down);
         }
-        if nav & PAD_BUTTON_DOWN != 0 {
-            self.row = (self.row + 1) % n;
-            self.skip_headers(1);
-        }
-        let np = self.pages.len();
-        if ed & PAD_TRIGGER_R != 0 || ed & PAD_TRIGGER_Z != 0 {
-            self.page = (self.page + 1) % np;
-            self.row = 0;
-            self.skip_headers(1);
-        }
-        if ed & PAD_TRIGGER_L != 0 {
-            self.page = (self.page + np - 1) % np;
+        if page != 0 && self.window_mode {
+            self.page = (self.page as i32 + page).rem_euclid(self.pages.len() as i32) as usize;
             self.row = 0;
             self.skip_headers(1);
         }
@@ -1532,10 +1541,15 @@ impl Overlay {
             return;
         }
         let q0 = b.len();
+        if !self.window_mode {
+            self.draw_list(b, a);
+            self.last_quads = b.len() - q0;
+            return;
+        }
         let mut p = Pen::new(0xFFFF);
         p.layer = cmd::LAYER_MODAL;
         let (w, h) = (350.0f32, 408.0f32);
-        let (x, y) = if self.window_mode { ((640.0 - w) * 0.5, (480.0 - h) * 0.5) } else { (276.0f32, 36.0f32) };
+        let (x, y) = ((640.0 - w) * 0.5, (480.0 - h) * 0.5);
         let fill = t[theme::TOK_SLICE_FILL as usize] as usize;
         let border = t[theme::TOK_SLICE_BORDER as usize] as usize;
         let sh = t[theme::TOK_SHADOW as usize];
@@ -1555,7 +1569,7 @@ impl Overlay {
         let (text, muted, accent, ink, div) = (t[theme::TOK_TEXT as usize], t[theme::TOK_MUTED as usize], t[theme::TOK_ACCENT as usize], t[theme::TOK_ACCENT_INK as usize], t[theme::TOK_DIVIDER as usize]);
         b.text(&p, a, x + 14.0, y + 12.0, ROLE_BIG, text, cmd::ALIGN_LEFT, 0.0, "SETTINGS");
         let view = self.controls.view.is_some() && self.page_name() == crate::controls_page::PAGE;
-        let corner = if view { "" } else if self.window_mode { "L/R or Tab page  B close" } else { "L/R page  B close" };
+        let corner = if view { "" } else { "L/R or Tab page  B close" };
         b.text(&p, a, x + w - 14.0, y + 16.0, cmd::ROLE_LABEL, muted, cmd::ALIGN_RIGHT, 0.0, corner);
         // tabs: measured in the face they are drawn in, packed, and scrolled so the open page's tab is whole; a tab
         // that would be cut at the panel's edge is not drawn
@@ -1678,6 +1692,28 @@ impl Overlay {
             b.text(&p, a, x + 14.0, y + h - 20.0, ROLE_VALUE, accent, cmd::ALIGN_LEFT, w - 28.0, n);
         }
         self.last_quads = b.len() - q0;
+    }
+
+    /// The small list: the picture dims, the rows stand in the disc's font, the selected one gold.
+    fn draw_list(&self, b: &mut Batch, a: &Atlas) {
+        const FONT: i32 = ROLE_BODY | cmd::TEXT_SIS | 20 << 16;
+        let (list, said) = (self.list(), self.notice.as_ref().map(|n| &*n.0));
+        let mut p = Pen::new(0xFFFF);
+        p.layer = cmd::LAYER_MODAL;
+        p.window = true; // a wide picture's sides too
+        b.rect(&p, a, 0.0, 0.0, 16384.0, 16384.0, 0x000000B0, 0.0);
+        p.window = false;
+        for (i, &at) in list.iter().enumerate() {
+            let (row, lit) = (&self.pages[at.0].rows[at.1], at == (self.page, self.row));
+            let (line, y) = (self.line(row, said), 225.0 + 30.0 * (i as f32 - 0.5 * list.len() as f32));
+            let ink = if lit { 0xFFC828FF } else { 0xFFFFFFFF };
+            let value = if lit && line.step { format!("◀ {} ▶", line.value) } else { line.value };
+            b.text(&p, a, 160.0, y, FONT, ink, cmd::ALIGN_LEFT, 0.0, &row.label);
+            b.text(&p, a, 480.0, y, FONT, ink, cmd::ALIGN_RIGHT, 0.0, &value);
+            if lit {
+                b.text(&p, a, 320.0, 440.0, ROLE_VALUE | cmd::TEXT_SIS | 15 << 16, 0xFFFFFFFF, cmd::ALIGN_CENTER, 0.0, &line.help);
+            }
+        }
     }
 
     /// Anything to draw this tick (open, or the closed overlay's ticker or voice notice).
@@ -1923,8 +1959,8 @@ mod tests {
         assert!(o.input(&l, &mut four, true, false, &[]));
         assert_eq!(four[1].button, 0);
         assert_eq!(o.masked, [0, melee_platform::pad_read::MASK_FULL, 0, 0], "the opening tick reports port 2 masked (sampler, delay queue)");
-        // R four times (SESSION, LADDER, VIDEO, AUDIO): OVERLAYS; A toggles the HUD
-        for b in [PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_TRIGGER_R, 0, PAD_BUTTON_A, 0] {
+        // down over Music and SFX: A toggles the HUD
+        for b in [0, PAD_BUTTON_DOWN, 0, PAD_BUTTON_DOWN, 0, PAD_BUTTON_DOWN, 0, PAD_BUTTON_A, 0] {
             let mut l = idle;
             l[1] = pad(b);
             let mut four = l;
@@ -1975,6 +2011,69 @@ mod tests {
         assert!(o.open);
         o.input(&idle, &mut idle.clone(), true, false, &[1 << 24 | 2]);
         assert!(!o.open);
+    }
+
+    fn listed(o: &Overlay) -> String {
+        Vec::from_iter(o.list().into_iter().map(|(p, r)| &*o.pages[p].rows[r].key)).join(" ")
+    }
+
+    #[test]
+    fn the_list_holds_these_rows() {
+        assert_eq!(listed(&Overlay::new(40)), "volume music sfx overlay input_display lcancel_indicator no_screen_shake voice_muted menu quit");
+    }
+
+    #[test]
+    fn players_in_voice_join_the_list() {
+        let mut o = Overlay::new(40);
+        o.voice_players(&[1, 3]);
+        assert!(listed(&o).ends_with(" voice_muted voice_mute_p1 voice_mute_p3 menu quit"));
+        o.select_row("voice_mute_p3");
+        for (left, on) in [(&[3][..], "voice_mute_p3"), (&[][..], "voice_muted")] {
+            o.voice_players(left);
+            assert_eq!(o.rows()[o.row].key, on);
+        }
+    }
+
+    /// Up and down go round it. It opens at the top the first time.
+    #[test]
+    fn the_list_never_turns_pages() {
+        let mut o = Overlay::new(40);
+        o.save = false;
+        let mut press = |b: u16, f1: bool| {
+            for (b, f1) in [(b, f1), (0, false)] {
+                let mut live = [PADStatus::zeroed(); 4];
+                live[0] = pad(b);
+                o.input(&live, &mut live.clone(), true, f1, &[]);
+            }
+            o.rows()[o.row].key.clone()
+        };
+        assert_eq!(press(0, true), "volume");
+        for b in [PAD_TRIGGER_L, PAD_TRIGGER_R, PAD_TRIGGER_Z] {
+            assert_eq!(press(b, false), "volume");
+        }
+        assert_eq!([PAD_BUTTON_UP, PAD_BUTTON_DOWN, PAD_BUTTON_DOWN].map(|b| press(b, false)), ["quit", "volume", "music"]);
+        for t in 0..40 {
+            let mut live = [PADStatus::zeroed(); 4];
+            live[0].stickY = if t < 20 { -100 } else { 100 };
+            o.input(&live, &mut live.clone(), true, false, &[]);
+        }
+        assert_eq!(o.rows()[o.row].key, "music", "down, then up with no rest between: as far back");
+    }
+
+    /// The ladder's strip and voice chat's notice, while the list is closed.
+    #[test]
+    fn the_strip_and_the_notice_stay() {
+        let (mut o, mut a) = (Overlay::new(40), Atlas::new());
+        let mut drawn = |o: &mut Overlay| {
+            let mut b = Batch::with_capacity(256);
+            o.draw(&mut b, &mut a);
+            b.len()
+        };
+        assert_eq!(drawn(&mut o), 0);
+        o.ticker = Some("Ranked: searching".into());
+        let strip = drawn(&mut o);
+        o.voice_notice = "Voice chat muted (F5)";
+        assert!(strip > 2 && drawn(&mut o) > strip + 2);
     }
 
     /// Every way the overlay closes keeps the owner's held buttons from the game until released (the closing tick
@@ -2081,6 +2180,7 @@ mod tests {
         assert_eq!(((o.page, o.row), o.owner), (r0, None), "held all along: nothing moved, nobody took it");
         // a pad that reconnects with its stick pushed does not take it during the reconnect settle
         let mut gone = idle;
+        gone[0] = pad(PAD_BUTTON_A); // held on: a new press would take it
         gone[1].err = PAD_ERR_NO_CONTROLLER;
         o.input(&gone, &mut gone.clone(), true, false, &[]);
         o.pushed = [false; 4];
@@ -2286,7 +2386,10 @@ mod tests {
         press(&mut o, PAD_BUTTON_DOWN | PAD_BUTTON_START);
         assert!(o.open);
         press(&mut o, 0);
-        // SESSION is the first page: A on "Return to main menu" asks for it and closes; the A never reaches the game
+        // up from the top, "Quit game", "Return to main menu": A on it asks for it and closes; the A never reaches the game
+        for b in [PAD_BUTTON_UP, 0, PAD_BUTTON_UP, 0] {
+            press(&mut o, b);
+        }
         assert_eq!(press(&mut o, PAD_BUTTON_A), 0);
         assert!(!o.open);
         assert_eq!(o.take_changes(), vec![Change { key: "action:menu".into(), value: "1".into(), live: true }]);
@@ -2369,11 +2472,13 @@ mod tests {
         assert!(keys.contains(&cp::POLL) && keys.contains(&cp::RECAL) && keys.contains(&"pad_port4") && [cp::LIVE, cp::CALIB, cp::REMAP].iter().all(|k| keys.contains(k)) && !keys.contains(&cp::DEADZONE));
         assert_eq!(o.row_state(cp::POLL).map(|r| r.2), Some("No adapter".into()));
         assert!(o.rows().iter().any(|r| r.key == "pad_port2" && r.note == "Now: Xbox Wireless Controller"));
+        o.window_mode = true; // the launcher's window goes through the whole page
         for _ in 0..o.rows().len() {
             tick(&mut o, &mut pads, PAD_BUTTON_DOWN, &[]);
             assert!(!matches!(o.rows()[o.row].kind, Kind::Header), "row {} is a header", o.row);
             tick(&mut o, &mut pads, 0, &[]);
         }
+        o.window_mode = false;
         // Sticks and triggers: a live view in place of the rows; its deadzone moves from what the pad uses (no section
         // yet: Aurora's 8000 / 32767, 24%) into the family's section; B is back to the rows
         o.row = o.rows().iter().position(|r| r.key == cp::LIVE).unwrap();

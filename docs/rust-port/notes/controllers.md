@@ -67,9 +67,10 @@ File profiles win over built-ins for the same device. A trigger feeds the GameCu
 (`LeftTrigger2:R` gives R its travel, clicked at `trigger_threshold`; unmapped: its own); remapped to another
 button it is that button only (no travel).
 
-## The CONTROLS page (settings overlay)
+## The CONTROLS page (Game Settings)
 
-F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platform::controls; MU rows A15-A20):
+Options, Game Settings, or F1 or D-pad Down + Start on a menu; also a tab of the launcher's window (controls_page.rs,
+data side melee_platform::controls; MU rows A15-A20):
 
 - Rumble: `pads.rumble` at once (off stops running motors); saved as `rumble 0|1` in the bindings file.
 - Port 1-4: the controller (by name) a port prefers, for gilrs pads only (the GC adapter keeps its ports);

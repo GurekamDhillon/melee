@@ -34,8 +34,8 @@ nothing else can run.
 ## Kept
 1. **One target dir per worktree (the stale `melee_fighter` rlib bug).** Cargo names workspace crates by a hash of their
    workspace-relative path, so two worktrees pointed at one `CARGO_TARGET_DIR` (`_build/cargo-shared`) get the same file names, and
-   one lane's rlib replaces another's while fingerprints still look fresh. `cargo_fast.sh` and `gate.sh` now ignore a
-   `CARGO_TARGET_DIR` outside the worktree (`ALLOW_SHARED_TARGET=1` to keep it); the default is `build/cargo` from
+   one lane's rlib replaces another's while fingerprints still look fresh. `cargo_fast.sh` ignores and `gate.sh` refuses a
+   `CARGO_TARGET_DIR` outside the worktree (`ALLOW_SHARED_TARGET=1` to allow it); the default is `build/cargo` from
    `.cargo/config.toml`. Cost: disk, about 3 to 9 GB per worktree release target: delete it on hand-back. Sharing between
    lanes then comes from sccache (third-party crates only). `scratch/gbspawn-test.sh` still exports the shared dir: remove that line.
 2. **Mods-only path:** `tools/rust-port/modhost/build_mods.sh [mod ...]` builds only the named wasm mods, 4 at a time, each in its
@@ -124,7 +124,7 @@ Same source, two exes (release and fast), compared with `cmp`:
 - `gate.sh`, `golden/coverage/run_rust.sh`, `golden/check_slp.sh`, `modhost/determinism.sh` and the Envoy/quickswap/sfx/tag/netplay/slippi
   check scripts default to `build/cargo/fast/melee.exe`. `PROFILE=<p>` still picks one; `RELEASE=1` picks release.
 - The gate's snapshot perf guard is release-only, so a fast gate skips it: run `RELEASE=1 bash tools/rust-port/gate.sh` when
-  perf matters.
+  perf matters (`release.py ship` does).
 - Stay on release, on purpose: the exe handed to the owner (candidate builds), `launcher/package.sh`, `yougame/package.sh`,
   `perf/zero_hitch_gate.sh`, `perf/snapguard.sh`, and any frame-time measurement. A fast exe runs a little slower (no LTO).
   Say "release" in the report of any such build.
@@ -152,7 +152,6 @@ The repo is pinned to `nightly-2026-11-13` (rustc 1.102.0-nightly) by `rust-tool
 inherit it): components `rust-src`, `llvm-tools`, target `wasm32-unknown-unknown`, profile minimal. `rustup` installs it on first use.
 The global default toolchain is untouched; `RUSTUP_TOOLCHAIN=stable` overrides the pin for a comparison build. Cargo.lock and the
 game crates are unchanged (no `#![feature]` is used: the gain, where there is one, comes from the compiler).
-`semantics_lint.py` keeps its own `SEMLINT_TOOLCHAIN` (nightly-2026-02-14, needs clippy).
 
 ### Determinism: stable 1.96 vs the pin, same tree (port/buildspeed2), release, byte for byte
 - four golden CSVs (3601 frames, whole NHV1 files): identical; audio wav and mix hash `6106 0xf4956676e79a4037`: identical;

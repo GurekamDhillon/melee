@@ -21,6 +21,8 @@ mmp=$((43470 + RANDOM % 200))
 while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; esac; shift; done
 # the one-window loop: the set's link is handed to the rematch select in memory (the owner's path), never a relaunch
 unset MELEE_SLIPPI_INPROCESS
+# no ladder here: its row is the first of the online menu since 0.1.3, and the scripts pick Unranked
+export MELEE_LADDER_CLIENT_ID='?'
 export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 M="$repo/tools/rust-port/menus"
 rm -rf "$O"/*.csv "$O"/*.log
@@ -37,9 +39,9 @@ side() { # side NAME CODE NPPORT SCRIPT BACKSCRIPT LINGER [env...]
     MELEE_SLIPPI_NP_OUT="$O/$s.csv" MELEE_SLIPPI_NP_MAX_SECONDS=300 MELEE_SLIPPI_NP_PADGEN=7 \
     timeout 420 "$B" play --skip-intro --max-frames 4800 --slippi-menus on >> "$O/$s-menu.log" 2>&1 < /dev/null )
 }
-side A "AAAA#001" $((mmp + 100)) "$M/slippi_online_unranked_css_1start.txt" "$M/slippi_back_a.txt" 5000 MELEE_SLIPPI_TEST_LOCK_HOLD_MS=8000 & pa=$!
+side A "AAAA#001" $((mmp + 1)) "$M/slippi_online_unranked_css_1start.txt" "$M/slippi_back_a.txt" 5000 MELEE_SLIPPI_TEST_LOCK_HOLD_MS=8000 & pa=$!
 sleep 1
-side B "BBBB#002" $((mmp + 101)) "$M/slippi_online_b_unranked_css_chat.txt" "$M/slippi_back_b_chat.txt" 1500 & pb=$!
+side B "BBBB#002" $((mmp + 2)) "$M/slippi_online_b_unranked_css_chat.txt" "$M/slippi_back_b_chat.txt" 1500 & pb=$!
 wait $pa; ra=$?; wait $pb; rb=$?
 kill $mm 2>/dev/null; wait $mm 2>/dev/null
 fail=0; bad() { echo "FAIL: $*"; fail=1; }

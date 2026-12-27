@@ -79,7 +79,7 @@ pub fn port_busy(port: usize) -> bool {
 
 /// [`port_busy`] on explicit values (unit tests).
 pub fn busy_at(mask: u8, marked_ms: u64, now_ms: u64, port: usize) -> bool {
-    port < 8 && mask & (1 << port) != 0 && marked_ms != 0 && now_ms.saturating_sub(marked_ms) <= BUSY_STALE_MS
+    port < 8 && mask & (1 << port) != 0 && marked_ms != 0 && now_ms.saturating_sub(marked_ms) <= BUSY_STALE_MS // semantics: allow(port < 8)
 }
 
 /// The buttons that flip the 1P selects' C-stick SMASH / CAMERA toggle (mncharsel.rs): retail L or R; L alone while
@@ -278,7 +278,7 @@ pub fn marquee(title: &str, colour: &str, max: usize, t: u32) -> String {
     }
     let steps = (c.len() - max) as u32;
     let cycle = MARQUEE_REST + steps * MARQUEE_STEP + MARQUEE_REST;
-    let p = t % cycle;
+    let p = t % cycle; // semantics: allow(menu drawing)
     if p < MARQUEE_REST {
         return label(title, colour, max);
     }

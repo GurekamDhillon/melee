@@ -6,8 +6,7 @@ Measured 2026-11-02 on the worktree `fastbuild` (branch `port/fastbuild`), Windo
 ## Use
 - Build: `bash tools/rust-port/cargo_fast.sh build -p melee --profile fast` (exe: `build/cargo/fast/melee.exe`).
   Any cargo arguments pass through. `NO_SCCACHE=1` = plain cargo; `FAST_NO_INCR=1` = `CARGO_INCREMENTAL=0` (see trade-off).
-- Gate: `PROFILE=fast bash tools/rust-port/gate.sh` (builds through cargo_fast.sh, then runs `build/cargo/fast/melee.exe`).
-  Default stays `release`. Coverage: `PROFILE=fast bash tools/rust-port/golden/coverage/run_rust.sh --all` (or `MELEE_EXE=`);
+- Gate: `bash tools/rust-port/gate.sh` (this profile, plain cargo; notes/gate.md). Coverage: `PROFILE=fast bash tools/rust-port/golden/coverage/run_rust.sh --all` (or `MELEE_EXE=`);
   `golden/check_slp.sh` honours `PROFILE` too.
 - Do not set `CARGO_INCREMENTAL=0` for the fast profile unless you mean `FAST_NO_INCR=1` (the env var overrides the profile).
 

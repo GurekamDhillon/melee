@@ -6,10 +6,11 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # and (GX in the tick) the system heap flat after warm-up. 06fa3580f aborts here (double free) in both GX modes.
 # Interpolation keeps a rollback run's GX decode in the tick (play_net::rollback_gx_mode): every run must log "GX decode in
 # the tick (render interpolation on)" and never "GX decode on its thread" (the thread's FIFO loss with pose capture).
-#   bash tools/rust-port/interp_rollback_check.sh EXE OUTDIR      (needs GW_ISO_VANILLA and a GPU; loopback only)
+#   bash tools/rust-port/interp_rollback_check.sh EXE OUTDIR [async sync pair]   (needs GW_ISO_VANILLA and a GPU; loopback only)
+# The cases to run, default all; PORT is the pair's UDP port (gate.py runs the cases side by side).
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exe=$1; out=$2; mkdir -p "$out"
+exe=$1; out=$2; shift 2; cases=" ${*:-async sync pair} "; mkdir -p "$out"
 export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n MELEE_INTERP=1 MELEE_MEM_EVERY=300
 max_kb=${INTERP_SYS_GROWTH_KB:-16384}
 fail=0
@@ -28,6 +29,7 @@ in_tick() { grep -q "GX decode in the tick (render interpolation on)" "$1" && ! 
 # neutral mismatches, GX in the tick, and in the second a flat system heap. The sync run goes 300 frames further so its
 # last mem line is tick 1500: growth's window is ticks 600..1500 (900 ticks, as long as the old 300..1200 one).
 for mode in async sync; do
+  [[ $cases == *" $mode "* ]] || continue
   frames=1500 tmo=600; [ $mode = sync ] && frames=1800 tmo=900
   env $([ $mode = sync ] && echo MELEE_GX_SYNC=1) MELEE_WINDOW_TITLE="interp check: synctest $mode" MELEE_PLAY_SYNCTEST=5 \
     timeout $tmo "$exe" play --iso "$GW_ISO_VANILLA" --match fox/cpu9,falco/cpu9,2 --max-frames $frames >"$out/synctest-$mode.log" 2>&1
@@ -41,7 +43,8 @@ for mode in async sync; do
   [ $mode = sync ] && { [ "$g" != none ] && [ "${g%% *}" -le "$max_kb" ] || ok=0; }
   [ $ok = 1 ] || { echo "FAIL synctest $mode with interpolation"; grep -m3 "panicked\|double free\|ERROR" "$out/synctest-$mode.log"; fail=1; }
 done
-port=$((51600 + RANDOM % 300))
+[[ $cases == *" pair "* ]] || exit $fail
+port=${PORT:-$((51600 + RANDOM % 300))}
 common=(play --iso "$GW_ISO_VANILLA" --time-secs 20 --np-lag-ms 30 --np-loss-pct 1 --max-frames 2400)
 MELEE_WINDOW_TITLE="interp check: host" MELEE_PAD_SCRIPT="$here/netplay/np_fight.txt" timeout 300 "$exe" "${common[@]}" --netplay host --np-bind 127.0.0.1 --np-port $port --match fox,2 --np-seed 4242 --np-hash-out "$out/host.csv" >"$out/host.log" 2>&1 &
 h=$!

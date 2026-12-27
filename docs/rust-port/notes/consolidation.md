@@ -109,12 +109,8 @@ The engine state is the heap arenas plus the TU statics. `Engine::state()` seria
 
 ## 2. Migration steps (one agent session each; every step ends with the four goldens still matching on `--engine legacy`)
 
-Gate at the end of every step: `tools/rust-port/gate.sh` (section 3.3). It checks four things:
-1. the four legacy goldens are at or above their recorded frame counts;
-2. the new engine's frame counts are at or above the previous step's counts (in `docs/rust-port/engine_progress.tsv`);
-3. the diff baseline of every subsystem marked migrated has not grown;
-4. the lint introduces no new violations.
-
+Gate at the end of every step: `tools/rust-port/gate.sh` as it was then (`git show 4bc093f0d:tools/rust-port/gate.sh`): the
+goldens at or above their recorded counts, no diff baseline grown, no new lint violation. Today's gate: notes/gate.md.
 From step 7 the engine path is the one being moved forward.
 
 | # | title | scope |
@@ -229,20 +225,12 @@ exist yet (`NEW` below). They are created with the first body moved in.
 The full list is in Appendix A: grouped by canonical file, then function, then `[category:path of each extra body]`.
 Paths drop `melee_`, `/src` and `/tu`.
 
-## 4. The stricter correctness gate
+## 4. The field diff and the call-sequence check (the gate: notes/gate.md)
 
-### 4.1 Definition
+### 4.1 The field diff
 
-A step passes when **both** of these hold:
-1. **Goldens.** All four scenarios match their CSV from frame 0 for at least the recorded count. The counts are in
-   `docs/rust-port/engine_progress.tsv`, with columns `scenario`, `legacy`, `engine`, `step` and `date`.
-2. **Field diff.** `melee diff --all` at the sampled frames shows **zero** differing fields in every subsystem that
-   `docs/rust-port/migrated.txt` lists, apart from those listed in `tools/rust-port/diff/baseline/<subsystem>.txt`.
-   - Baseline files may only shrink. The gate fails if a line is added.
-   - A migrated subsystem starts with an empty baseline unless the step's notes justify each line, for example
-     "C reads uninitialised stack; value is garbage". Hashed fields are never allowed in a baseline.
-
-Subsystems and their diff instances:
+`melee diff` compares the port with a C snapshot field by field (notes/diff.md). What may differ is listed per subsystem in
+`tools/rust-port/diff/baseline/<subsystem>.txt`. The lists may only shrink, and a hashed field is never in one.
 
 | subsystem | instances |
 |---|---|
@@ -258,45 +246,7 @@ Subsystems and their diff instances:
 | `rng` | `HSD_Rand` |
 | `globals` | `gmMainLib`, `Player` statics |
 
-### 4.2 Sampled frames
-
-| scenario | sampled frames |
-|---|---|
-| `pad_falcon_fox_fd` | 0, 1, 60, 121, 300, 600, 1200, 1800 |
-| `pad_marth_sheik_bf` | 0, 121, 450, 900, 1800 |
-| `cpu_fox_falco_dl` | 0, 100, 200, 322, and the last engine frame |
-| `cpu_peach_samus_ys_items` | 0, 60, 119 |
-
-Each frame is capped at the engine's current count for that scenario. The list lives in `tools/rust-port/diff/frames.tsv`.
-
-### 4.3 How to run it
-
-```
-set -a; . "<workspace>/.env"; set +a                       # GW_ISO_VANILLA, never printed
-export GW_BUILD_ROOT="<workspace>/_build/agents/<your-name>"  # private C build root with melee-pc.exe/.map
-# 1. C snapshots for the sampled frames (once per C build; ~13 s per frame)
-for s in pad_falcon_fox_fd pad_marth_sheik_bf cpu_fox_falco_dl cpu_peach_samus_ys_items; do
-  bash tools/rust-port/snap/dump.sh $s "$(awk -v s=$s '$1==s{print $2}' tools/rust-port/diff/frames.tsv)"; done
-# 2. the gate (builds release once, runs goldens + diffs, compares counts and baselines)
-bash tools/rust-port/gate.sh [--engine tu|legacy] [--update-progress]
-```
-
-`gate.sh` does the following, and any failure exits non-zero:
-1. `cd rust && CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 cargo build -p melee --release`.
-2. For each scenario: `melee golden --engine E --scenario S [--idle-pads] --out $T/S.csv --max-frames 1801`, then
-   `compare_golden.py docs/rust-port/golden/S.csv $T/S.csv --allow-short --print-count`. It fails if the count is
-   below the `engine_progress.tsv` value for E.
-3. For each sampled frame up to that count: `melee diff --engine E --scenario S --frame N --all --subsystems
-   $(cat docs/rust-port/migrated.txt) --baseline-check tools/rust-port/diff/baseline/ --max 0`. This exits 1 if any field
-   outside the baseline differs, and also if a baseline line is never hit, which means the line can be removed (printed
-   as `STALE`).
-4. `python tools/rust-port/lint_logic.py` (section 5) against `lint_baseline.txt`.
-5. With `--update-progress`: write the new counts to `engine_progress.tsv`, only when they did not go down.
-
-`melee diff` additions this needs: `--engine`, `--subsystems`, `--baseline-check DIR`, and `--max 0` meaning "exit
-status only". Detail goes in notes/diff.md when the step lands.
-
-### 4.4 Call-sequence check (from step 1)
+### 4.2 Call-sequence check (from step 1)
 
 `melee golden --engine tu --calltrace $T/r.ct` and the C `MELEE_CALLTRACE` run of the same scenario produce
 per-frame ordered call lists. `python tools/rust-port/trace/seqdiff.py --c c.ct --rust r.ct --frames 0-<count>` prints

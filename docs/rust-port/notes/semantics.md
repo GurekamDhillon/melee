@@ -29,16 +29,15 @@ file except raw/, c2r/, tests/, the helpers (melee_core ppc.rs, fp.rs) and the h
 
 | rule | what | how found | fix |
 |---|---|---|---|
-| M1 | `f32/f64::mul_add`, host libm (sqrt, sin, cos, tan, sin_cos, asin, acos, atan, atan2, powf, powi, exp, exp2, ln, log*, hypot, cbrt, sinh/cosh/tanh), `round`, `rem_euclid`, float `min/max/clamp` | clippy `disallowed_methods` (rust/clippy.toml), nightly clippy, JSON output filtered by path | `fp::fmadds` (f32), `fp::Fmadd::fmadd` / `fp::fmadd` (f64), the MSL / lbtrigf ports, the C comparison |
-| I1 | integer `/` `%` with a non-literal (or 0 / -1) divisor | MIR (`-Zunpretty=mir`), int_audit.mir_sites | `Ppc::pdiv/prem` |
+| M1 | `f32/f64::mul_add`, host libm (sqrt, sin, cos, tan, sin_cos, asin, acos, atan, atan2, powf, powi, exp, exp2, ln, log*, hypot, cbrt, sinh/cosh/tanh), `round`, `rem_euclid`, float `min/max/clamp` | MIR: a call to a method that rust/clippy.toml lists | `fp::fmadds` (f32), `fp::Fmadd::fmadd` / `fp::fmadd` (f64), the MSL / lbtrigf ports, the C comparison |
+| I1 | integer `/` `%` with a non-literal (or 0 / -1) divisor | MIR, int_audit.mir_sites | `Ppc::pdiv/prem` |
 | I2 | `<<` `>>` with a non-literal amount | MIR | `Ppc::pshl/pshr` |
 | I3 | any float -> int `as` cast, u32/u64/usize included | MIR | `ppc::fctiwz[_f32]`, `fcvt_u32/u64/i64/usize` (same values as `as`; explicit) |
 
 No clippy lint exists for I1-I3 with the literal/non-literal split (`integer_division`, `cast_possible_truncation` flag
 every site), so they come from MIR, which has exact spans and folded literals. Const / static item bodies are skipped
-(compile-time). `--list` prints everything, `--fix` rewrites I1-I3 with int_audit's fixer. A stamp (hash of the scoped
-sources, clippy.toml, the allow-list and the tool) skips an unchanged tree; a full pass takes about 5 minutes. `SEMLINT=0`
-skips it in the gate.
+(compile-time). `--list` prints everything, `--fix` rewrites I1-I3 with int_audit's fixer. The MIR is a by-product of one
+`cargo check` of the shipped feature set, so only changed crates are compiled again.
 
 ### Fixes made (each equal or console-correct)
 

@@ -55,7 +55,7 @@ def main():
     ap.add_argument("--from", dest="start", type=int, default=None, help="compare golden frames >= N only (resumed run)")
     ap.add_argument("--print-count", action="store_true",
                     help="print `COUNT n` (golden frames matching consecutively from the first row) as the last line; exit 0 "
-                         "even on a mismatch, so gate.sh can compare n with docs/rust-port/engine_progress.tsv")
+                         "even on a mismatch")
     a = ap.parse_args()
     gh, g, gorder = load(a.golden)
     ch, c, corder = load(a.candidate)

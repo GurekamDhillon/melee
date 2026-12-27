@@ -7,12 +7,12 @@
 - **Where the code lives:** the Cargo workspace in `rust/` (crate map below), wasm mods in `rust/mods/`, scripts in
   `tools/rust-port/`, notes in `docs/rust-port/notes/`.
 - **How to verify:** bring your own retail NTSC 1.02 disc image and point `GW_ISO_VANILLA` at it (workspace `.env`).
-  The repo holds no disc data: goldens are hash CSVs only. `bash tools/rust-port/gate.sh` builds `melee`, checks the
-  four main goldens from frame 0, the diff baseline and the logic lint, and prints `GATE OK`. Menu flow check:
-  `bash tools/rust-port/play/rematch.sh css`.
+  The repo holds no disc data: goldens are hash CSVs only. `bash tools/rust-port/gate.sh` builds `melee` and its
+  tests, runs every merge check side by side (goldens from frame 0, rollback, netplay, replays, audio, lints, unit tests;
+  notes/gate.md) and prints `GATE OK`. Menu flow check: `bash tools/rust-port/play/rematch.sh css`.
 - **Headline numbers** (source in brackets):
   - main goldens: pad_falcon_fox_fd 1801/1801, pad_marth_sheik_bf 1801/1801, cpu_fox_falco_dl 3601/3601,
-    cpu_peach_samus_ys_items 3601/3601, seed column included (`docs/rust-port/engine_progress.tsv`, step 23).
+    cpu_peach_samus_ys_items 3601/3601, seed column included (the gate compares every frame).
   - coverage goldens: 182 pass, 30 fail, 10 no golden (C run failed or blocked) (notes/coverage.md "port/onepseed",
     2026-11-08: the goldens with CPU fighters were re-recorded after the ftCo_800ADE48 C mirror of ef0c6dad2; the 30 are
     real engine-vs-C divergences listed there; `docs/rust-port/golden/coverage/results.tsv`).
@@ -82,7 +82,7 @@
 Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run from the repo root; `cd rust` for cargo.
 - Build: `cd rust && cargo build -p melee --release` (exe: `build/cargo/release/melee.exe`). Tests: `cargo test -p <crate>`.
   The generated C-vs-Rust tests: `bash tools/rust-port/oracle_tests.sh -p <crate>` (restores them first; notes/attic.md).
-  Fast loop: `bash tools/rust-port/cargo_fast.sh build -p melee --profile fast` and `PROFILE=fast bash tools/rust-port/gate.sh` (notes/fastbuild.md).
+  Fast loop: `bash tools/rust-port/cargo_fast.sh build -p melee --profile fast` (notes/fastbuild.md), then `bash tools/rust-port/gate.sh` (notes/gate.md).
 - Golden run: `melee golden --iso $GW_ISO_VANILLA --out <csv> --scenario cpu_fox_falco_dl [--idle-pads for cpu_*]`
   then `python tools/rust-port/compare_golden.py docs/rust-port/golden/<scn>.csv <csv> --allow-short`.
 - Coverage: `tools/rust-port/golden/coverage/run_rust.sh -j 2 --all` (notes/coverage.md).
@@ -99,7 +99,6 @@ Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run f
 ## Consolidation status (re-checked 2026-11-04)
 - Steps 1-22 done; 23 (TU-to-TU dedupe) in progress; 24 (lint enforcing, empty baseline) not started.
 - Logic lint baseline `tools/rust-port/lint_baseline.txt`: 399 entries (R1 29, R2 287, R3 79, R4 4).
-- Gate: `tools/rust-port/gate.sh` (four goldens from `engine_progress.tsv`, diff baseline, lint).
 
 ## Recent features (`git log 2a7bdd9c0..5138e0ba5`)
 - In-game settings overlay (`rust/melee/src/settings_overlay.rs`): pages VIDEO, AUDIO, OVERLAYS, GAME, CUSTOMIZE;

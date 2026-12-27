@@ -215,7 +215,7 @@ and the statics' 13 MB copy; the statics could take the same background path (th
 which the handler serves too), not done here.
 
 ## Snapshot perf guard
-`tools/rust-port/perf/snapguard.sh` (run by `gate.sh` for the release profile; `SNAPGUARD=0` skips it) runs the cpu_fox_falco_dl
+`tools/rust-port/perf/snapguard.sh` (run by `RELEASE=1 gate.sh`) runs the cpu_fox_falco_dl
 depth-7 synctest 3 times (`--runs N`), takes the minimum of save, load and total ms per tick, and fails when one is more than
 25 % (and more than 0.05 ms) over `tools/rust-port/perf/snap_baseline.tsv`. The minimum of N runs is what keeps it usable
 while other builds run; on a quiet machine the numbers are lower, never higher. `--update` rewrites the baseline (min of

@@ -19,6 +19,7 @@
 //!   - SKIN_SET: `skin_<slot>=name` in settings.cfg, mounted live offline through `cosmetics::mount` (as the settings
 //!     overlay does), else at the next launch.
 use super::RetailPlay;
+use crate::play_net::looks_like_code;
 
 /// The in-process match's mode, waiting for its files (ticks waited).
 /// The in-process match's own arguments (`--slippi-peer ...`): a relaunched match had them as its command line.
@@ -98,10 +99,6 @@ fn replay_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(std::env::var("MELEE_SLP_DIR").unwrap_or_else(|_| "Replays".into()))
 }
 
-fn np_server() -> Option<String> {
-    std::env::var("MELEE_NP_SERVER").ok().filter(|s| !s.is_empty()).or_else(|| crate::cfg::text("np_server"))
-}
-
 fn status(u: &mut PresHost, code: u8, text: &str) {
     log(text);
     u.set_list(mui::LIST_STATUS, vec![rec(&[&code.to_string(), text])]);
@@ -119,18 +116,40 @@ fn code_ok(s: &str) -> bool {
 
 const LAB_SCENE: &str = "mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd";
 
-/// One start's options and its `MELEE_SCENE`. Err: what the player is told.
+/// An address with its port, `port` where none is typed. None: the port is not 1 to 65535, or before it stands neither an
+/// IP address nor a name, which ends in a part with a letter. A name is not looked up, this is the game's thread.
+fn address(c: &str, port: u16) -> Option<String> {
+    let ip = |h: &str| h.trim_matches(['[', ']']).parse().ok();
+    let (host, port) = match c.rsplit_once(':') {
+        Some((h, p)) if ip(c).is_none() => (h, p.parse().ok().filter(|p| *p > 0)?),
+        _ => (c, port),
+    };
+    if let Some(ip) = ip(host) {
+        return Some(std::net::SocketAddr::new(ip, port).to_string());
+    }
+    let last = host.rsplit('.').next()?;
+    (!host.contains(':') && last.contains(|c: char| c.is_ascii_alphabetic())).then(|| format!("{host}:{port}"))
+}
+
+/// One start's options and its `MELEE_SCENE`. Err: what the player is told, where the new game could only close again.
 fn start_args(s: &Start, server: Option<&str>) -> Result<(Vec<String>, Option<&'static str>), &'static str> {
-    let code = |c: &String| if code_ok(c) { Ok(c.clone()) } else { Err("Type the room code or an address.") };
+    const TYPE: &str = "Type the room code or an address.";
+    const SERVER: &str = "A code needs a server.";
     let args = match s {
         Start::Lab | Start::Again => Vec::new(),
         Start::Replay(p) => vec!["--replay".into(), p.to_string_lossy().into_owned()],
-        Start::Host => vec!["--netplay".into(), "host".into(), "--np-css".into()],
-        Start::Join(c) => vec!["--netplay".into(), "join".into(), code(c)?, "--np-css".into()],
+        // the watchers' port is as open as the match's own, 51500
+        Start::Host => "--netplay host --np-css --np-spectate 51501 --np-spectate-bind 0.0.0.0".split(' ').map(Into::into).collect(),
+        Start::Join(c) | Start::Spectate(c) if !code_ok(c) => return Err(TYPE),
+        Start::Join(c) => {
+            let at = if looks_like_code(c) { server.ok_or(SERVER).map(|_| c.clone()) } else { address(c, 51500).ok_or(TYPE) };
+            vec!["--netplay".into(), "join".into(), at?, "--np-css".into()]
+        }
         Start::Spectate(c) => {
-            let c = code(c)?;
-            let at = if c.contains(':') { c } else { format!("relay:{}/{c}", server.ok_or("A spectate code needs a server.")?) };
-            vec!["--spectate".into(), at]
+            // a server's codes for watchers: S and a room code, or what a host made up
+            let code = looks_like_code(c) || c.strip_prefix(['S', 's']).is_some_and(looks_like_code) || server.is_some() && !c.contains(['.', ':']);
+            let at = if code { server.ok_or(SERVER).map(|s| format!("relay:{s}/{c}")) } else { address(c, 51501).ok_or(TYPE) };
+            vec!["--spectate".into(), at?]
         }
     };
     Ok((args, matches!(s, Start::Lab).then_some(LAB_SCENE)))
@@ -150,7 +169,7 @@ struct Menus {
     server: Option<String>,
     start: Option<Start>,
 }
-static MENUS: melee_engine::arena::SysStatic<Menus> = melee_engine::arena::SysStatic::new(|| Menus { server: np_server(), ..Default::default() });
+static MENUS: melee_engine::arena::SysStatic<Menus> = melee_engine::arena::SysStatic::new(|| Menus { server: crate::cfg::text("np_server"), ..Default::default() });
 
 impl Menus {
     fn ask(&mut self, s: &Start) -> Result<(), &'static str> {
@@ -188,6 +207,8 @@ impl RetailPlay {
             closed: || MENUS.with(|m| m.closed),
             codes: || MENUS.with(|m| m.server.is_some()),
             lab: || MENUS.with(|m| m.lab),
+            read_replays: crate::replays::read,
+            replays: crate::replays::rows,
         });
         let closed = closed(melee_platform::yougame::sandboxed(), !self.browser_offline());
         // as the LAB's match asks before it takes the engine (`RetailPlay::step`)
@@ -203,8 +224,12 @@ impl RetailPlay {
 
     /// A start, asked for by a menu's row or the panel.
     fn browser_start(&mut self, s: Start) {
+        match &s {
+            Start::Replay(p) if !p.is_file() => return crate::replays::gone(p), // the new game would only close
+            _ => {}
+        }
         let what = match &s { Start::Lab => "mode lab", Start::Replay(_) => "replay", Start::Host => "online host", Start::Join(_) => "online join", Start::Spectate(_) => "spectate", Start::Again => "mod mode" };
-        match start_args(&s, np_server().as_deref()) {
+        match start_args(&s, crate::cfg::text("np_server").as_deref()) {
             Ok((args, scene)) => self.browser_relaunch(&args, scene, what),
             Err(e) => self.ui_status(1, e),
         }
@@ -264,6 +289,10 @@ impl RetailPlay {
         e.set_online(!offline);
         for l in e.pump() {
             log(&format!("nucleus: {l}"));
+        }
+        // a late one is dropped: the player has left the page
+        if e.take_start() && melee_modes::tu::mnnucleus::up() {
+            let _ = MENUS.with(|m| m.ask(&Start::Again)); // as a menu's row asks: not where nothing may restart
         }
         // skins a worker installed join the skin registry here, between matches on the game thread (skins_host refuses in a
         // match or a rollback game and keeps them queued)
@@ -325,7 +354,7 @@ impl RetailPlay {
         self.browser_fill_modes();
         self.browser_fill_replays();
         self.browser_fill_skins();
-        let srv = np_server();
+        let srv = crate::cfg::text("np_server");
         let u = self.ui.as_mut().unwrap();
         u.set_list(mui::LIST_ONLINE, vec![rec(&[if srv.is_some() { "1" } else { "0" }, if srv.is_some() { "Room codes via the configured server." } else { "No server set: join and spectate take HOST:PORT." }])]);
         status(u, 0, "ready");
@@ -988,6 +1017,7 @@ impl RetailPlay {
             args.extend(["--max-frames".into(), n]);
         }
         let Ok(exe) = std::env::current_exe() else { return false };
+        crate::cfg::flush();
         let mut cmd = std::process::Command::new(exe);
         // the search this window came from, for a search again on the relaunched select (slippi_css_host::LAST_ENV)
         if let Some(last) = crate::slippi_css_host::last_search_env() {
@@ -1058,7 +1088,7 @@ impl RetailPlay {
                 "--netplay" => {
                     if cur.get(i + 1).is_some_and(|m| m == "join") { 3 } else { 2 }
                 }
-                "--replay" | "--spectate" | "--max-frames" | "--quit-after-matches" | "--record" | crate::ladder_relay::FLAG => 2,
+                "--replay" | "--spectate" | "--max-frames" | "--quit-after-matches" | "--record" | "--np-spectate" | "--np-spectate-bind" | crate::ladder_relay::FLAG => 2,
                 "--np-css" | "--np-lab" | "--quit-at-results" => 1,
                 _ => 0,
             };
@@ -1073,8 +1103,8 @@ impl RetailPlay {
             args.insert(0, "play".into());
         }
         args.extend_from_slice(extra);
-        // the log never shows the disc path (or any path after --iso)
-        let shown: Vec<&str> = args.iter().enumerate().map(|(k, a)| if k > 0 && args[k - 1] == "--iso" { "<iso>" } else if extra.iter().any(|e| e == a) && a.contains(['/', '\\']) { "<file>" } else { a.as_str() }).collect();
+        // the log never shows the disc path (or any path after --iso), and of a replay only the name
+        let shown: Vec<&str> = args.iter().enumerate().map(|(k, a)| if k > 0 && args[k - 1] == "--iso" { "<iso>" } else if extra.iter().any(|e| e == a) && a.contains(['/', '\\']) { a.rsplit(['/', '\\']).next().unwrap() } else { a.as_str() }).collect();
         let env = scene.map(|s| format!(" MELEE_SCENE={s}")).unwrap_or_default();
         if std::env::var("MELEE_BROWSER_DRY_RUN").is_ok_and(|v| v == "1") {
             self.ui_status(0, &format!("relaunch (dry run) for {what}:{env} melee {}", shown.join(" ")));
@@ -1087,6 +1117,7 @@ impl RetailPlay {
             self.ui_status(1, "cannot find the game executable");
             return None;
         };
+        crate::cfg::flush();
         let mut cmd = std::process::Command::new(exe);
         cmd.args(&args).env_remove("MELEE_PAD_SCRIPT");
         // the Slippi match process carries the select's search on to the select it relaunches (slippi_css_host::LAST_ENV);
@@ -1152,8 +1183,11 @@ mod start_tests {
         assert_eq!(args(Start::Lab, None), Ok(("".into(), Some("mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd"))));
         for (s, want) in [
             (Start::Replay("Replays/Game_1.slp".into()), "--replay Replays/Game_1.slp"),
-            (Start::Host, "--netplay host --np-css"),
-            (Start::Join("room-7".into()), "--netplay join room-7 --np-css"),
+            (Start::Host, "--netplay host --np-css --np-spectate 51501 --np-spectate-bind 0.0.0.0"),
+            (Start::Join("room-7".into()), "--netplay join room-7:51500 --np-css"),
+            (Start::Join("::1".into()), "--netplay join [::1]:51500 --np-css"),
+            (Start::Spectate("1.2.3.4".into()), "--spectate 1.2.3.4:51501"),
+            (Start::Spectate("DESKTOP-7".into()), "--spectate DESKTOP-7:51501"),
             (Start::Spectate("1.2.3.4:2626".into()), "--spectate 1.2.3.4:2626"),
             (Start::Again, ""),
         ] {
@@ -1162,12 +1196,17 @@ mod start_tests {
     }
 
     #[test]
-    fn a_bad_code_starts_nothing() {
-        for bad in ["", "-x", "a b", &"A".repeat(65)] {
-            assert!(args(Start::Join(bad.into()), Some("s")).is_err() && args(Start::Spectate(bad.into()), Some("s")).is_err(), "{bad}");
+    fn what_cannot_work_starts_nothing() {
+        let told = |c: &str, server| [Start::Join(c.into()), Start::Spectate(c.into())].map(|s| args(s, server).err());
+        for bad in ["", "-x", "a b", &"A".repeat(65), ":51500", "1.2.3.4:", "1.2.3.4:0", "1.2.3.4:99999", "1.2.3.400", "1.2.3.4.", "1.2.3.4::51500"] {
+            assert_eq!(told(bad, Some("s")), [Some("Type the room code or an address."); 2], "{bad}");
         }
-        assert!(args(Start::Spectate("AB12".into()), None).is_err());
-        assert_eq!(args(Start::Spectate("AB12".into()), Some("s")), Ok(("--spectate relay:s/AB12".into(), None)));
+        assert_eq!(told("AB23", None), [Some("A code needs a server."); 2]);
+        assert_eq!(told("SAB23", None)[1], Some("A code needs a server."), "S and a room code: the server's own, to watch");
+        assert_eq!(args(Start::Join("AB23".into()), Some("s")), Ok(("--netplay join AB23 --np-css".into(), None)));
+        assert_eq!(args(Start::Spectate("SAB23".into()), Some("s")), Ok(("--spectate relay:s/SAB23".into(), None)));
+        // what the name keyboard types for an address (mndirect.rs)
+        assert!(code_ok("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:"));
     }
 
     #[test]

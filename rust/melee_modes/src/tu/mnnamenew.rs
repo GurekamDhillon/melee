@@ -1354,6 +1354,7 @@ pub unsafe extern "C" fn mnNameNew_8023B314(mut arg0: *mut NameNewEntry, mut arg
         if (*text).sis_buffer
             == *(HSD_SisLib_804D1124[0 as i32 as usize] as *mut *mut u8)
                 .offset(idx as isize)
+            && super::mnnucleus_search::line(arg1).is_none() // port
         {
             return;
         }
@@ -1372,7 +1373,7 @@ pub unsafe extern "C" fn mnNameNew_8023B314(mut arg0: *mut NameNewEntry, mut arg
     (*text).font_size.x = 0.0521_f32 as f32;
     (*text).font_size.y = 0.0521_f32 as f32;
     HSD_SisLib_803A6368(text, idx as i32);
-    super::mnnucleus_search::describe(text, selection); // port: the search's confirm key
+    super::mnnucleus_search::describe(text, arg1); // port: our words for this key
 }
 static mut mnNameNew_804D4F68: GXColor = _GXColor {
     r: 0 as u8,
@@ -3193,7 +3194,7 @@ pub unsafe extern "C" fn fn_8023DBE8(mut arg0: *mut HSD_GObj) {
         HSD_JObjReqAnimAll(jobj, mnNameNew_804D4C10 + cursor as f32);
         HSD_JObjAnimAll(jobj);
     }
-    super::mnnucleus_search::caret(gobj); // port: the search's cursor follows its text
+    super::mnnucleus_search::caret(gobj); // port: our cursor follows its text
 }
 pub unsafe extern "C" fn mnNameNew_8023E0D8(mut arg0: *mut NameNewEntry) {
     melee_core::ct!("mnNameNew_8023E0D8");

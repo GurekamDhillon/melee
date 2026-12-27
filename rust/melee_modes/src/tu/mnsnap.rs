@@ -190,6 +190,12 @@ melee_core::gc_layout!(fn_802545C4_cursor, "fn_802545C4_cursor", size 4, align 4
     index @ 0x0: 4 "s32",
 ]);
 
+/// port: the album waits for the card in loops, without a frame: what the console's interrupts bring comes in here.
+fn card_answers() -> enum_t {
+    melee_runtime::tu::lbcardnew::ext::wait_idle();
+    crate::tu::adapt::lbCardNew_CompleteNextTask__ebb0f7()
+}
+
 pub mod ext {
     use super::*;
     use crate::ext_fns;
@@ -213,7 +219,7 @@ pub mod ext {
         fn HSD_SisLib_803A6754(arg0: i32, arg1: i32) -> *mut HSD_Text = crate::tu::adapt::HSD_SisLib_803A6754__02fb41;
         fn HSD_SisLib_803A5CC4(a0: *mut HSD_Text) = crate::tu::adapt::HSD_SisLib_803A5CC4__6c7e38;
         fn memzero(mem: *mut c_void, size: isize);
-        fn lbCardNew_CompleteNextTask() -> enum_t = crate::tu::adapt::lbCardNew_CompleteNextTask__ebb0f7;
+        fn lbCardNew_CompleteNextTask() -> enum_t = super::card_answers;
         fn lb_8001CDB4() = crate::tu::adapt::lb_8001CDB4__c8eb69;
         fn lbLang_IsSavedLanguageJP() -> i32 = crate::tu::adapt::lbLang_IsSavedLanguageJP__e2b095;
         fn lbSnap_8001D338(a0: i32) -> i32 = crate::tu::adapt::lbSnap_8001D338__5d6cf2;
@@ -2754,7 +2760,6 @@ pub unsafe extern "C" fn fn_802545C4() {
 pub unsafe extern "C" fn fn_80257D7C() {
     melee_core::ct!("fn_80257D7C");
     let mut snap: *mut mnSnap_State = &raw mut mnSnap_804A0A10;
-    let mut i: i32 = 0;
     let mut buttons: u64 = 0;
     if mn_804D6BC8.cooldown as i32 != 0 {
         Menu_DecrementAnimTimer();
@@ -2780,33 +2785,11 @@ pub unsafe extern "C" fn fn_80257D7C() {
             if !mnSnap_804A0A10.warn_gobj.is_null() {
                 HSD_GObjFree(mnSnap_804A0A10.warn_gobj);
             }
-            let mut text_p: *mut *mut HSD_Text = core::ptr::null_mut::<
-                *mut HSD_Text,
-            >();
-            text_p = snap as *mut *mut HSD_Text;
-            i = 0 as i32;
-            while i < 4 {
-                if !(*text_p.offset(0x3e as i32 as isize)).is_null() {
-                    HSD_SisLib_803A5CC4(
-                        *text_p.offset(0x3e as i32 as isize),
-                    );
+            // port: by name; the C's word offsets into the state (0x3e, 0x42) are other fields here
+            for text in (*snap).thumb_labels.into_iter().chain((*snap).count_texts) {
+                if !text.is_null() {
+                    HSD_SisLib_803A5CC4(text);
                 }
-                i += 1;
-                text_p = text_p.offset(1);
-            }
-            let mut text_p_0: *mut *mut HSD_Text = core::ptr::null_mut::<
-                *mut HSD_Text,
-            >();
-            i = 0 as i32;
-            text_p_0 = snap as *mut *mut HSD_Text;
-            while i < 2 {
-                if !(*text_p_0.offset(0x42 as i32 as isize)).is_null() {
-                    HSD_SisLib_803A5CC4(
-                        *text_p_0.offset(0x42 as i32 as isize),
-                    );
-                }
-                i += 1;
-                text_p_0 = text_p_0.offset(1);
             }
             if !mnSnap_804A0A10.page_text.is_null() {
                 HSD_SisLib_803A5CC4(mnSnap_804A0A10.page_text);

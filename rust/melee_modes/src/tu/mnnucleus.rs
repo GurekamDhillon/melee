@@ -1,42 +1,36 @@
 //! port: the Nucleus mod list page on the main menu (`MELEE_NUCLEUS_PAGE=1`): the menu glue around `nucleus_page.rs`.
 //!
-//! The life cycle is Event Match's (mnevent.rs), with our own copies of its settings: a think object that waits out the
-//! entry delay and then builds the page, a model that enters, idles and leaves when `cur_menu` changes. The menu's own
+//! A think object waits out the entry delay, as Event Match's does (mnevent.rs), then builds the page. The menu's own
 //! panel (title tab, outline, description bar) stays in the scene; while the page is up it plays Event Match's windows
 //! with our title and without Event Match's table (see [`panel_before`] and [`panel_after`]).
 //! On screen: the table (menu_list.rs), the card, which hangs in the table's tree, and SIS texts in the disc's font.
-//! Y opens the Sort and filter page (mnnucleus_options.rs), Z the search keyboard (mnnucleus_search.rs). The list's
-//! objects go, its [`Page`] stays in `AWAY` and the host stays open until [`reopen`].
+//! Y opens the Sort and filter page (mnnucleus_options.rs), Z the search keyboard (mnnucleus_search.rs), A on a mod that
+//! adds a mode the choice what to do with it (`CHOICE`). The list's objects go, its [`Page`] stays in `AWAY` and the host
+//! stays open until [`reopen`].
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
 use super::menu_list::{List, ListRow};
-use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
+use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
 use super::menu_rows::NUCLEUS_SEL;
-use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, HSD_GObjFree, HSD_JObjLoadJoint};
+use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, HSD_GObjFree, HSD_JObjLoadJoint};
 use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainPanel_Top};
 use super::mnnamenew::ext::HSD_JObjAddChild;
-use super::mnrows::{self, MENU_KIND_ROWS};
+use super::mnrows::{self, Head, Line, Screen, Then, MENU_KIND_ROWS};
 use super::nucleus_card::{card_image, card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
-use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, PIC_H, PIC_W, TABS};
+use super::nucleus_page::{drawable, fit, host, rgba_to_gx, Act, Feed, Host, Net, Page, PageQuery, State, Tab, PIC_H, PIC_W, TABS};
 use core::ptr::{addr_of, addr_of_mut, null_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_types::*;
+use std::sync::Arc;
 use std::vec::Vec;
 
 /// The page's `cur_menu`: a kind the retail menu never enters (row 10 of `mn_803EB6B0` is empty).
 pub const MENU_KIND_NUCLEUS: u8 = 10;
-/// The replay list's, empty as well.
-const MENU_KIND_REPLAYS: u8 = 14;
 /// The name-entry keyboard's own, while the search has it.
 const MENU_KIND_NAMES: u8 = 0x12;
-
-// Event Match's animation settings (mnEvent_803EF740, 74C, 758): our copies
-static mut ENTER: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
-static mut LEAVE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
-static mut IDLE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 199.0, loop_frame: 0.0 };
 
 // ---- layout, in menu units (y up; SIS texts take -y). All of it is on Event Match's z 17 plane.
 /// The table: Event Match's height, narrower.
@@ -77,9 +71,8 @@ const PAD_TRIGGER_Z: u64 = 0x10;
 /// has really destroyed the object (a GObj freed from its own proc goes a little later).
 static mut GOBJS: [*mut HSD_GObj; 3] = [null_mut(); 3];
 const THINK: usize = 0;
-/// The table's two (see `List::build`).
-const MODEL: usize = 1;
-const PLATES: usize = 2;
+/// The table, and after it its arrows (see `List::build`).
+const PLATES: usize = 1;
 
 #[derive(Default)]
 struct Texts {
@@ -126,8 +119,8 @@ static mut VIEW: Option<View> = None;
 /// From the page's opening until the main menu takes input again, whichever of its screens is up.
 static UP: AtomicBool = AtomicBool::new(false);
 /// The filters last used, kept until the game closes.
-static mut LAST: Option<PageQuery> = None;
-/// The list, while one of its two pages has the screen; the host is still open.
+pub(super) static mut LAST: Option<PageQuery> = None;
+/// The list, while one of its own pages has the screen; the host is still open.
 static mut AWAY: Option<Page> = None;
 
 // ---- open, leave
@@ -145,8 +138,8 @@ pub unsafe fn open() -> bool {
     true
 }
 
-/// Back from the Sort and filter page or the keyboard, which frees its own objects. The list is as it was left; another
-/// question is asked, once. `delay`: the frames the page in front needs to go.
+/// Back from one of the list's own pages, which frees its own objects. The list is as it was left; another question is
+/// asked, once. `delay`: the frames the page in front needs to go.
 pub unsafe fn reopen(q: PageQuery, delay: u8) {
     let mut page = AWAY.take().unwrap_or_else(|| Page::new(q.clone()));
     let asks = q != page.query;
@@ -195,10 +188,6 @@ unsafe fn leave(away: bool) {
     let Some(v) = VIEW.as_mut().filter(|v| v.left.is_none()) else { return };
     LAST = Some(v.page.query.clone());
     if away {
-        // the next page's objects are on screen before the engine has destroyed these
-        for g in [GOBJS[MODEL], GOBJS[PLATES]].into_iter().filter(|g| !g.is_null()) {
-            show((*g).hsd_obj.cast(), false);
-        }
         AWAY = Some(core::mem::replace(&mut v.page, Page::new(PageQuery::default())));
     } else if let Some(h) = v.host {
         (h.close)();
@@ -244,9 +233,7 @@ unsafe fn close_now() {
         return;
     }
     leave(false);
-    for slot in [THINK, PLATES, MODEL] {
-        gobj_free(GOBJS[slot]);
-    }
+    gobj_free(GOBJS[THINK]);
     tick_list(true);
     GOBJS = [null_mut(); 3];
 }
@@ -288,15 +275,20 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         v.dirty = true;
     }
     let (sort, search) = (on(MenuInput_YButton), gm_GetButtonsTriggered(4) & PAD_TRIGGER_Z != 0);
-    if sort || search {
+    let mode = v.page.choice().filter(|_| on(MenuInput_Confirm));
+    if sort || search || mode.is_some() {
         lbAudioAx_80024030(1);
-        v.page.unask();
+        // A has read the notice, too
+        if mode.is_some() { _ = v.page.press() } else { v.page.unask() }
         let q = v.page.query.clone();
         leave(true);
         if sort {
             super::mnnucleus_options::open(&q);
-        } else {
+        } else if search {
             super::mnnucleus_search::open(&q);
+        } else {
+            CHOSEN = (mode.unwrap_or_default(), false);
+            mnrows::open(&CHOICE, 1, 0); // on the second row: a second A in the list restarts nothing
         }
         HSD_GObjFree(gobj);
         return;
@@ -329,6 +321,43 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     }
     v.pull_pic();
     v.draw();
+}
+
+// ---- the choice
+
+/// The mod it is about, and whether Start was the last row pressed.
+static mut CHOSEN: (i64, bool) = (0, false);
+
+static CHOICE: Screen = Screen {
+    name: "nucleus mode",
+    light: NUCLEUS_SEL,
+    shown: 4,
+    head: || Head::Words(unsafe { AWAY.as_ref() }.and_then(Page::selected).map_or(String::new(), |r| fit(&r.title, 30)), String::new()),
+    lines: || Arc::new(unsafe { choices() }.unwrap_or_default()),
+    press: |_, line| {
+        let id = unsafe { CHOSEN = (CHOSEN.0, !line.step); CHOSEN.0 };
+        host().map_or(Then::Refused, |h| { (h.act)(if line.step { Act::Press(id) } else { Act::Start(id) }); Then::Stay })
+    },
+    back: Some(|| unsafe { reopen(LAST.clone().unwrap_or_default(), 12) }),
+};
+
+/// None: the mod is gone.
+unsafe fn choices() -> Option<Vec<Line>> {
+    let page = AWAY.as_mut()?;
+    if let Some(f) = (host()?.feed)() {
+        page.take(f); // what came of a press
+    }
+    let s = page.status_of(page.selected().filter(|r| r.id == CHOSEN.0)?)?;
+    let line = |label: &str, value: &str, help: String| Line { key: label.into(), label: label.into(), value: value.into(), step: !value.is_empty(), help, ..Line::default() };
+    let note = |else_: &str| if s.note.is_empty() { else_.into() } else { drawable(&s.note) };
+    let closed = super::menu_rows::host().and_then(|h| (h.closed)());
+    let on = if matches!(s.state, State::Off | State::OffNext) { "Off" } else { "On" };
+    let start = "Restarts the game with this mod.";
+    Some(vec![
+        Line { off: closed.is_some(), ..line("Start", "", if CHOSEN.1 { note(start) } else { start.into() }) },
+        // Start is stepped over while it is grey: the reason stands here, until a press has something to say
+        line("Use this mod", on, note(&closed.map_or("From the next launch.".into(), |why| format!("Start: {why}")))),
+    ])
 }
 
 impl View {
@@ -375,8 +404,7 @@ impl View {
     }
 
     unsafe fn build(&mut self) {
-        self.list = Some(List::build(addr_of_mut!(GOBJS[MODEL]), TABLE));
-        proc_new(GOBJS[MODEL], model_enter);
+        self.list = Some(List::build(addr_of_mut!(GOBJS[PLATES]), TABLE));
         HSD_JObjAddChild((*GOBJS[PLATES]).hsd_obj.cast(), HSD_JObjLoadJoint(card()));
         self.neutral = card_image(part(PICTURE));
         let t = &mut self.texts;
@@ -441,46 +469,13 @@ fn waiting_line(page: &Page, waited: u32) -> String {
     if page.loading() && waited < WAIT_FRAMES { String::new() } else { page.status() }
 }
 
-/// Joint `n` of a GObj's model, depth first (the numbers Event Match uses).
-unsafe fn child(g: *mut HSD_GObj, n: i32) -> *mut HSD_JObj {
-    joint_no((*g).hsd_obj.cast(), n)
-}
-// ---- the models
+// ---- the card
 
-/// Whether the menu has moved on; the model then starts its exit.
-unsafe fn model_leaves(g: *mut HSD_GObj) -> bool {
-    let gone = mn_804A04F0.cur_menu as u8 != MENU_KIND_NUCLEUS;
-    if gone {
-        swap_proc(g, model_leave);
-        leave(false);
-    }
-    gone
-}
-
-unsafe extern "C" fn model_enter(g: *mut HSD_GObj) {
-    if !model_leaves(g) && mn_8022EC18((*g).hsd_obj.cast(), addr_of_mut!(ENTER), MOBJ_MASK) == ENTER.end_frame {
-        swap_proc(g, model_idle);
-    }
-}
-
-unsafe extern "C" fn model_idle(g: *mut HSD_GObj) {
-    if !model_leaves(g) {
-        mn_8022ED6C(child(g, 1), addr_of_mut!(IDLE));
-    }
-}
-
-unsafe extern "C" fn model_leave(g: *mut HSD_GObj) {
-    if mn_8022EC18((*g).hsd_obj.cast(), addr_of_mut!(LEAVE), MOBJ_MASK) >= LEAVE.end_frame {
-        gobj_free(GOBJS[PLATES]);
-        HSD_GObjFree(g);
-    }
-}
-
-/// The card's joints, by their number in the table's tree.
+/// Its joints, by their number in the table's tree.
 const CARD: i32 = 3;
 const PICTURE: i32 = 4;
 unsafe fn part(n: i32) -> *mut HSD_JObj {
-    child(GOBJS[PLATES], n)
+    joint_no((*GOBJS[PLATES]).hsd_obj.cast(), n)
 }
 
 /// The card with the picture on it, made once and kept.
@@ -510,14 +505,13 @@ unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
         _ if !super::menu_rows::nucleus_enabled() => None,
         MENU_KIND_NUCLEUS => Some((NUCLEUS_SEL, MENU_KIND_EVENT)),
         MENU_KIND_ROWS => mnrows::SCREEN.map(|s| (s.light, if s.shown == 7 { MENU_KIND_RULES } else { MENU_KIND_EVENT })),
-        MENU_KIND_REPLAYS => Some((SEL_MAIN_DATA as i32, MENU_KIND_EVENT)),
         _ => None,
     }
 }
 
-/// The search has the name-entry keyboard, its panel and its light.
-unsafe fn searching(kind: u8) -> bool {
-    kind == MENU_KIND_NAMES && super::mnnucleus_search::active()
+/// A page of ours has the name-entry keyboard, its panel and its light.
+unsafe fn typing(kind: u8) -> Option<i32> {
+    super::mnnucleus_search::light().filter(|_| kind == MENU_KIND_NAMES)
 }
 
 /// The panel window a menu kind plays.
@@ -537,7 +531,7 @@ pub enum Cut {
 pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
     match (ours(from).is_some(), ours(to).is_some()) {
         (true, true) => Cut::Same,
-        (true, false) if searching(to) => Cut::Idle,
+        (true, false) if typing(to).is_some() => Cut::Idle,
         // retail never goes from the names to a page of ours
         (false, true) if from == MENU_KIND_NAMES => Cut::Idle,
         _ => Cut::No,
@@ -546,7 +540,7 @@ pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
 
 /// The main menu row whose light a page of ours has.
 pub unsafe fn light(kind: u8) -> Option<i32> {
-    ours(kind).map(|p| p.0).or(searching(kind).then_some(NUCLEUS_SEL))
+    ours(kind).map(|p| p.0).or(typing(kind))
 }
 
 /// What we changed on the panel this frame, put back before its next animation step, so the menu's own animation always
@@ -576,7 +570,7 @@ pub unsafe fn panel_forget() {
 }
 
 /// `kind`: whose window the panel is in. On our pages: no "subject" strip, no Event Match table or side plate; the tab
-/// reads Main Menu, then the row's title. The search's keyboard gets the tab only.
+/// reads Main Menu, then the row's title. The keyboard gets the tab only.
 pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
     let list = ours(kind).is_some();
     let Some(row) = light(kind) else { return };
@@ -705,11 +699,11 @@ mod tests {
     /// Every sentence is whole: two lines, hardly squeezed.
     #[test]
     fn sentences_fit_the_bar() {
-        use super::super::nucleus_page::{Row, State, Status};
+        use super::super::nucleus_page::{Row, Status};
         let mut p = Page::new(PageQuery::default());
         let mut show = |why: &'static str, st: Option<(State, &str)>| {
             let row = Row { id: 1, title: "T".into(), author: "Somebody".into(), kind: "Captain Falcon".into(), downloads: 12345, why, ..Row::default() };
-            let states = st.map(|(state, note)| (1, Status { state, note: note.into() })).into_iter().collect::<std::collections::HashMap<_, _>>();
+            let states = st.map(|(state, note)| (1, Status { state, note: note.into(), mode: false })).into_iter().collect::<std::collections::HashMap<_, _>>();
             p.take(Feed { query: Some(p.query.clone()), rows: vec![row].into(), net: Net::Ready, states: states.into() });
             let s = wrap(&p.status());
             assert!((1..=2).contains(&s.lines().count()) && s.lines().all(|l| width(l) <= LINE_W * 1.3), "{s:?} {:?}", s.lines().map(|l| width(l) / LINE_W).collect::<Vec<_>>());
@@ -718,7 +712,8 @@ mod tests {
         for s in [Waiting, Running(100), Failed, On, Offline, OnNext, Off, OffNext, Removing, Refused] {
             show("", Some((s, "")));
         }
-        show("", Some((OnNext, "Turned off Sunset Battlefield 3: it replaces the same file.")));
+        show("", Some((OnNext, "Turned off Sunset Battlefield 3: not usable with this mod.")));
+        show("", Some((OnNext, "Turned on Custom Stage Library and off Sunset Battlefield 3.")));
         show("", Some((Failed, "The game takes 256 mods. Remove one first.")));
         show("", Some((Failed, "Mods can't be changed while you are online.")));
         show("", None);

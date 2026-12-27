@@ -8,6 +8,7 @@ use super::mnmain::{mn_803EB6B0, mn_804A04F0, mn_804D6BC8};
 use super::mnrows::{self, Head, Key, Line, Screen, Then};
 use super::slippi_online::{GATE, GATE_OFF};
 use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering::Relaxed};
+use melee_types::MENU_KIND_8;
 use std::string::String;
 use std::sync::{Arc, OnceLock};
 use std::vec::Vec;
@@ -93,8 +94,10 @@ static REQUEST: AtomicU8 = AtomicU8::new(0);
 /// A menu made of plates is on screen, or this page; not the ladder's sign-in over the Online menu. `cur_menu` outlives
 /// the menus: ask for their scene first.
 pub fn takes_f1() -> bool {
-    let plates = || unsafe { mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some() } && GATE.with(|g| g.phase == GATE_OFF);
-    nucleus_enabled() && (up() || plates())
+    let menu = unsafe { mn_804A04F0.cur_menu };
+    let plates = || unsafe { mn_803EB6B0[menu as usize].think.is_some() };
+    let signs_in = || menu as i32 == MENU_KIND_8 as i32 && GATE.with(|g| g.phase != GATE_OFF);
+    nucleus_enabled() && (up() || plates() && !signs_in())
 }
 
 /// F1, or the pad combo: open from there, or go back.

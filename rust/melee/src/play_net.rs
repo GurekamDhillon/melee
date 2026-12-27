@@ -1981,7 +1981,7 @@ fn arg(args: &[String], k: &str) -> Option<String> {
 }
 
 /// A match code: 4 characters of the server's alphabet (dashes and case ignored).
-fn looks_like_code(s: &str) -> bool {
+pub(crate) fn looks_like_code(s: &str) -> bool {
     let c: String = s.chars().filter(|c| *c != '-').collect::<String>().to_ascii_uppercase();
     c.len() == 4 && c.chars().all(|ch| melee_net::app::rdv::NP_ALPHABET.contains(ch))
 }
@@ -2007,7 +2007,7 @@ impl NetDriver {
         let netem = Netem::from_args(args);
         let early_on = crate::np_early::enabled(args);
         let timeout = num("--np-timeout", 60) as u64;
-        let server = arg(args, "--np-server").or_else(|| std::env::var("MELEE_NP_SERVER").ok().filter(|s| !s.is_empty()));
+        let server = arg(args, "--np-server").or_else(|| crate::cfg::text("np_server"));
         // the own fighter: the first of --match (default Falcon / Fox); the host's stage: the --match stage (default FD)
         let spec = arg(args, "--match").unwrap_or_else(|| if host { "falcon,fox,32".into() } else { "fox".into() });
         let parts: Vec<&str> = spec.split(',').map(str::trim).collect();
@@ -2055,7 +2055,7 @@ impl NetDriver {
         let port = udp.local_port();
         let v6 = udp.has_v6();
         let deg: Box<dyn Transport> = Box::new(Degraded::new(Box::new(udp), &netem, 0x1234_5678 ^ local_port as u32));
-        let (rdv, base): (Option<melee_net::app::rdv::RdvRef>, Box<dyn Transport>) = match &server {
+        let (rdv, base): (Option<melee_net::app::rdv::RdvRef>, Box<dyn Transport>) = match server.as_ref().filter(|_| code.is_some()) {
             Some(sv) => {
                 let r = Rdv::new(sv, deg)?;
                 if arg(args, "--np-bind").map_or(false, |b| b.contains(':')) {

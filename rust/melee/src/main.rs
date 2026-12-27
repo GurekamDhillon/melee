@@ -663,6 +663,7 @@ fn main() -> ExitCode {
     pin_malloc_threshold();
     melee_core::effprof::init(); // `--features effprof` + MELEE_EFFPROF=<report>: before any game scope (notes/efficiency.md)
     let code = main_inner();
+    crate::cfg::flush();
     melee_core::heap24::finish(); // MELEE_HEAP24's per-heap summary (a no-op when it is off)
     if std::env::args().len() == 1 {
         dblclick::after(&code);

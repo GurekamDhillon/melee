@@ -268,12 +268,13 @@ log says `the host's rules win: ...`), so only the host sets them.
 - guest: `melee play --iso DISC --netplay join HOST[:PORT] [--np-css]`, where HOST is an IPv4 address (`203.0.113.7`),
   an IPv6 address (`[2001:db8::7]:51500`, or bare without a port) or a host name. Port default 51500.
 - The host binds UDP `--np-port` on all interfaces, IPv4 and IPv6 (`--np-bind IP` binds one address). Across the
-  internet over IPv4 the host's router must forward UDP 51500 to the host PC; on a LAN use the host's LAN address.
+  internet over IPv4 the host's router must forward UDP 51500 to the host PC, and UDP 51501 for who watches a match from
+  the menus' Host a match; on a LAN use the host's LAN address.
 
 **Match code** (neither can receive: hole punching through a rendezvous server, relay as the fallback):
 - someone runs the server, `melee_relay [--port 51600] [--bind 0.0.0.0] [--bind6 ::|off]` (rust/melee_relay, std only,
   no state on disk) on a machine both can reach (a VPS, or a PC with UDP 51600 forwarded). Nothing is baked in: the
-  address is `--np-server HOST[:PORT]` or `MELEE_NP_SERVER`.
+  address is `--np-server HOST[:PORT]`, `MELEE_NP_SERVER` or `np_server` in settings.cfg.
 - host: `melee play ... --netplay host --np-server SERVER` prints `netplay host: MATCH CODE K7QX`;
 - guest: `melee play ... --netplay join K7QX --np-server SERVER`.
 - The server tells each side the other's public and LAN address (`PEER`); both send punch packets and the room's

@@ -345,6 +345,7 @@ fn fx_disarmed_is_the_plain_frame() {
     for i in 0..6 {
         ui.quads.push(melee_gx::ui::UiQuad { rect: [40.0 + i as f32 * 90.0, 60.0 + i as f32 * 50.0, 80.0, 40.0], uv: wq, clip: melee_gx::ui::NO_CLIP, rgba: 0xFF40_80FF, ..Default::default() });
     }
+    r.prepare_ui(wgpu::TextureFormat::Rgba8Unorm);
     r.set_ui(Some(&ui), &mut atlas);
     let flat = r.read_composed_size(w, h, &[]);
     r.ui_tilt = [0.3, -0.2];

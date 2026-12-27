@@ -18,10 +18,12 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 - `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
 - `melee_modes/src/tu/menu_list.rs`: the list's table: rows with a title and a tag, the highlight, the scroll arrows.
-- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time. A `Screen` says what
-  its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
-- `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
-- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB), and what a row asks the
+- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time, or nine in that table.
+  A `Screen` says what its rows read and do: `mnnucleus_options.rs` for Sort and filter (Y), `mnreplays.rs` for the saved
+  matches, which a worker in `melee/src/replays.rs` reads.
+- `mnnucleus_search.rs` and `name_keyboard.rs`: the retail name-entry keyboard for a page of ours (`Typing`): Search (Z),
+  and the addresses of Direct Connection (`mndirect.rs`).
+- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB, Replays, Direct Connection), and what a row asks the
   host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
   into the plate's own label picture, in the letters of the disc's text font (`labels`).
 - A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
@@ -38,7 +40,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
   a panic hook parks that thread instead.
 - `melee/src/nucleus/installed.rs`: what is in the mods folder, and each mod's state. `Engine::act` takes the page's A and X.
 - The page never calls `HSD_Rand`, so replays keep their hashes.
-- Every close logs `nucleus <page|options|search>: closed, gobjs 0, texts 0`. Any other number is a leak.
+- Every close logs `<nucleus page|nucleus options|nucleus mode|keyboard|replays|direct|settings page>: closed, gobjs 0, texts 0`. Any other number is a leak.
 - Look joints up with `lb_80011E24` directly, not through the slice helper: that one allocates on every call.
 - The main menu's preview hides its own parts from its animation. Hiding it for the NUCLEUS row must remember which
   joints it hid (`preview_hide`, `preview_show`); clearing the flag everywhere draws every picture at once.
@@ -47,6 +49,12 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 A installs; on a mod that waits or loads it cancels; on an installed one it turns it off or on. X twice removes.
 
+- A mod goes on with all it needs, and off with all that needs it. What replaces the same files as one that goes on goes
+  off, unless it needs that one; of several turned on together that replace the same files, only the first goes on
+  (`installed::turn`, one edit of `enabled.txt`). The mod's row names the others.
+- A mod of the kind `mode`, `gamemode` or `game_mode` adds a mode (`Mod::mode`; to the mount it is a misc mod). A on it
+  opens a page of two rows (`CHOICE`), on the second: Start turns it on and restarts the game with the same options, "Use
+  this mod" turns it on or off for the next launch.
 - The page says "Installed" only for what the running game has: a folder it mounted when it started, a skin the registry
   took (`skins_host::verdicts`), or a mod that needs no launch (below). Everything else is "Next launch", "Turning off" or "Not loaded".
 - Files are written into `.staging-*` and renamed into place under `mods/.write-lock`, an OS file lock that covers every

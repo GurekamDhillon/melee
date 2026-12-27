@@ -15,6 +15,36 @@ pub struct Converted {
     pub notes: Vec<String>,
 }
 
+/// What [`convert`] refuses, a malformed or synthetic Game Start too: it must not reach the sim. Pure, so the Replays page
+/// asks it as well.
+pub fn playable(s: &Slp) -> Result<&GameInfo, String> {
+    let info = s.info.as_ref().ok_or("the replay has no Game Start block")?;
+    // an m-ex replay (its disc's codes.gct in the Gecko list) may name the disc's added stages (ACE v2.0.1: up to 365) and
+    // fighters (Akaneia's external ids stop at 32, ACE's reach 65); one the mounted disc lacks fails to resolve as it mounts
+    let mex = slp::akaneia_codeset(&s.gecko);
+    if !(2..=32).contains(&info.stage()) && !(mex && info.stage() >= 2) {
+        return Err(format!("stage id {} is not a VS stage (2..=32)", info.stage()));
+    }
+    let mut fighters = 0;
+    for (i, p) in (1..5).map(|i| (i, info.player(i - 1))).filter(|(_, p)| p.ptype < 2) {
+        fighters += 1;
+        // (a real file's spawn point may be 255, unset)
+        if info.is_teams() && p.team > 2 {
+            return Err(format!("p{i}: team {} is outside 0..=2", p.team));
+        }
+        if p.ckind > 25 && !mex {
+            return Err(format!("p{i}: character id {} is outside the 26-character roster", p.ckind));
+        }
+    }
+    if fighters < 2 {
+        return Err("fewer than two fighters".into());
+    }
+    match info.game_mode() {
+        0 | 1 => Ok(info),
+        m => Err(format!("game mode {m} (coin/bonus) is not a VS match")),
+    }
+}
+
 /// Game Start -> `Scenario`: stage, ports and player types, characters, costumes, stocks, timer, teams, items setting.
 /// Ports keep the file's player index (the engine's hash/fighter slot is the port). A CPU slot stays a CPU slot fed
 /// its recorded pre-frame inputs (`CPU_MODE`): the inputs are the AI's output, and the CPU think still draws the RNG.
@@ -23,35 +53,17 @@ pub struct Converted {
 static mut SLP_RATIO: [[f32; 2]; 6] = [[-1.0; 2]; 6];
 
 pub fn convert(s: &Slp) -> Result<Converted, String> {
+    let info = playable(s)?;
     unsafe {
         SLP_RATIO = [[-1.0; 2]; 6];
         melee_modes::tu::gmscenelaunch::ext::hook::SceneLaunch_PlayerRatio =
             Some(|i, w| if (0..6).contains(&i) && (0..2).contains(&w) { unsafe { SLP_RATIO[i as usize][w as usize] } } else { -1.0 });
     }
     let cpu_mode = CPU_MODE.load(std::sync::atomic::Ordering::Relaxed);
-    let info: &GameInfo = s.info.as_ref().ok_or("the replay has no Game Start block")?;
     let mut notes = Vec::new();
     let mut scn = Scenario::parse("")?;
     scn.stage = info.stage() as i32;
-    // Up-front domain checks (a malformed or synthetic Game Start must be refused, not reach the sim): the VS stage
-    // range (external ids 2..=32), and per present player the team (0..=2 in a teams match; a real file's spawn point may be 255, unset)
-    // an m-ex replay (its disc's codes.gct in the Gecko list) may name the disc's added stages (ACE v2.0.1: up to 365);
-    // an id the mounted disc does not carry resolves to no stage as it mounts
-    let mex_stages = slp::akaneia_codeset(&s.gecko) && info.stage() >= 2;
-    if !(2..=32).contains(&info.stage()) && !mex_stages {
-        return Err(format!("stage id {} is not a VS stage (2..=32)", info.stage()));
-    }
-    for i in 0..4 {
-        let p = info.player(i);
-        if p.ptype > 1 {
-            continue;
-        }
-        if info.is_teams() && p.team > 2 {
-            return Err(format!("p{}: team {} is outside 0..=2", i + 1, p.team));
-        }
-    }
     let mut max_stocks = 0;
-    let akaneia = slp::akaneia_codeset(&s.gecko);
     for i in 0..4 {
         let p = info.player(i);
         match p.ptype {
@@ -72,18 +84,8 @@ pub fn convert(s: &Slp) -> Result<Converted, String> {
                 }
             }
         }
-        // on an Akaneia replay (its codes.gct in the Gecko list) the ids past 25 are the disc's m-ex fighters: resolved
-        // through MxDt.dat once the disc mounts (needs the Akaneia disc); anywhere else they are refused
-        let ckind = if p.ckind > 25 {
-            // no fixed upper bound: Akaneia's external ids stop at 32, ACE v2.0.1's reach 65 (Sub-Zero); an id the
-            // mounted disc does not carry fails to resolve as the disc mounts
-            if !akaneia {
-                return Err(format!("p{}: character id {} is outside the 26-character roster", i + 1, p.ckind));
-            }
-            melee_engine::scenario::pending_fighter_token(&format!("mexext:{}", p.ckind))
-        } else {
-            p.ckind as i32
-        };
+        // the ids past 25 are an m-ex disc's fighters: resolved through its MxDt.dat once it mounts
+        let ckind = if p.ckind > 25 { melee_engine::scenario::pending_fighter_token(&format!("mexext:{}", p.ckind)) } else { p.ckind as i32 };
         // the console's attack / defense ratios (PlayerInitData +0x18/+0x1C) go in through SceneLaunch_PlayerRatio
         unsafe { SLP_RATIO[i] = [p.offense, p.defense] };
         if p.scale != 1.0 {
@@ -115,15 +117,8 @@ pub fn convert(s: &Slp) -> Result<Converted, String> {
             spawn_pos: p.spawn_pos as i32,
         });
     }
-    if scn.players.iter().flatten().count() < 2 {
-        return Err("fewer than two fighters".into());
-    }
     // Game Bitfield 1: mode (0 time, 1 stock), timer behaviour; the timer is in seconds
-    scn.rule_match = match info.game_mode() {
-        0 => 0,
-        1 => 1,
-        m => return Err(format!("game mode {m} (coin/bonus) is not a VS match")),
-    };
+    scn.rule_match = info.game_mode() as i32;
     match info.timer_behavior() {
         2 => {
             scn.time_limit = info.timer_secs() as i32;

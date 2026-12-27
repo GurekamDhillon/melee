@@ -4,11 +4,12 @@
 //! in `<mods>/.looks/stages.json`. Looks are named by their mod's folder; the disc's is "".
 use crate::cosmetics_import::Json;
 use crate::live_mods::{self, Disc, Kind};
+use crate::part_choice::{self, Parts, Who};
 use crate::nucleus::{catalog::{q, STAGE_NAMES}, install, installed, queue::write_atomic};
 use crate::stage_check;
 use melee_data::modreg::{skin_file_retail, Mod, ModSet, RETAIL};
 use melee_engine::{arena::{SysScope, SysStatic}, asset, gcm::Gcm, swaps, swaps::ModFile};
-use melee_modes::tu::looks::{StageLook, StageRow};
+use melee_modes::tu::looks::{Of, Own, Part, Wearer};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -154,9 +155,10 @@ struct State {
     /// The table has these menu files, or none because they are not allowed.
     menus_put: Option<bool>,
     /// The stages for the lists of the select screens, from the first time one is open; and that they are to be made.
-    list: Option<Arc<Vec<StageRow>>>,
+    list: Option<Arc<Vec<Wearer>>>,
     list_due: bool,
-    /// What the lists turned on or off and is still to be written: the stage's row, the look, on.
+    parts: Parts,
+    /// What the lists turned on or off and is still to be written: the stage's row for the disc's look, the look, on.
     ticks: VecDeque<(usize, String, bool)>,
     rescan: bool,
     quit: bool,
@@ -171,10 +173,16 @@ impl State {
     }
 
     /// A tick of the lists. They show it at once, and the worker writes it.
-    fn tick(&mut self, row: usize, id: String, on: bool) {
-        let list = self.list.iter_mut().flat_map(|l| Arc::make_mut(l)).filter(|s| s.kind as i32 == RETAIL[row].0);
-        list.flat_map(|s| &mut s.looks).filter(|l| l.id == id).for_each(|l| l.on = on);
-        self.ticks.push_back((row, id, on));
+    fn tick(&mut self, port: usize, of: Of, id: String, on: bool) {
+        match of {
+            Of::Stage(kind) => {
+                let Some(row) = RETAIL.iter().position(|r| r.0 == kind as i32) else { return };
+                let list = self.list.iter_mut().flat_map(|l| Arc::make_mut(l)).filter(|w| w.of == of);
+                list.flat_map(|w| &mut w.looks).filter(|l| l.id == id).for_each(|l| l.on = on);
+                self.ticks.push_back((row, id, on));
+            }
+            Of::Part(fighter, part) => self.ticks.extend(self.parts.choose(port, fighter as usize, part, &id, on).into_iter().map(|(id, on)| (0, id, on))),
+        }
     }
 }
 
@@ -197,7 +205,7 @@ static STRICT: AtomicBool = AtomicBool::new(true);
 /// The title's demo matches use no turn.
 static DEMO: AtomicBool = AtomicBool::new(false);
 /// The lists' ticks on their way to [`tick`]: the game thread's alone.
-static TICKS: SysStatic<Vec<(usize, String, bool)>> = SysStatic::new(Vec::new);
+static TICKS: SysStatic<Vec<(usize, Of, String, bool)>> = SysStatic::new(Vec::new);
 /// How often the mods folder was read: the mod page reads it again then.
 static SCANS: AtomicU64 = AtomicU64::new(0);
 
@@ -278,6 +286,7 @@ impl Game {
         let set = self.set();
         let rows = set.order.iter().map(|&i| &set.mods[i]).filter(|m| owned(m)).fold(0, |r, m| r | m.skin_mask);
         let songs = live_mods::on(&set, Kind::Song).flat_map(live_mods::files).collect();
+        let (parts, picks) = (part_choice::have(&self.mods, &set), part_choice::load(&self.mods));
         let (banks, menus) = (live_mods::read_all(&set, Kind::Bank, disc), live_mods::read_all(&set, Kind::Menu, disc));
         if rows != 0 || !banks.is_empty() {
             swaps::in_use();
@@ -285,15 +294,37 @@ impl Game {
         let mut s = self.lock();
         (s.rows, s.songs, s.banks, s.menus, s.menus_put) = (rows, songs, banks, menus, None);
         s.list_due |= s.list.is_some();
+        let State { parts: known, ticks, .. } = &mut *s;
+        known.found(parts, picks, ticks.iter().map(|t| (t.1.as_str(), t.2)));
         SCANS.fetch_add(1, Relaxed);
     }
 
+    /// Write what was chosen for the fighters' parts, and read the looks it names.
+    fn read_parts(&self, disc: Disc) {
+        let (picks, new) = self.lock().parts.work();
+        if let Some(text) = picks {
+            let _lock = install::lock(&self.mods);
+            if let Err(e) = part_choice::write(&self.mods, &text) {
+                eprintln!("effects: the choices were not saved: {e}");
+            }
+        }
+        let read = |l: (usize, Part, String)| match part_choice::read(&self.mods, &l, disc) {
+            Ok(look) => Some((l.2, look)),
+            Err(e) => {
+                eprintln!("effects: {} is left out: {e}", l.2);
+                None
+            }
+        };
+        let looks = new.into_iter().filter_map(read).collect();
+        self.lock().parts.done(looks);
+    }
+
     /// Every stage with its looks, for the lists.
-    fn stages(&self, disc: Disc) -> Vec<StageRow> {
+    fn stages(&self, disc: Disc) -> Vec<Wearer> {
         let (set, bags, gone) = (self.set(), load(&self.mods), installed::pending(&self.mods));
         let mut all = bare_stages();
         for s in &mut all {
-            let row = (0..RETAIL.len()).find(|&r| RETAIL[r].0 == s.kind as i32).unwrap();
+            let row = (0..RETAIL.len()).find(|&r| s.of == Of::Stage(RETAIL[r].0 as u8)).unwrap();
             s.looks[0].on = bags.get(stem(row)).is_some_and(|b| b.disc);
             let there = |m: &&Mod| owned(m) && m.skin_mask >> row & 1 != 0 && (m.enabled_boot || !install::has(&gone, &m.id_str()));
             for m in set.mods.iter().filter(there) {
@@ -302,7 +333,7 @@ impl Game {
                 // the installer puts the stage behind a title that does not say it
                 let name = name.strip_suffix(&format!(" ({})", s.name)).unwrap_or(&name).to_string();
                 let why = why_not(&self.mods, m, disc);
-                s.looks.push(StageLook { post: live_mods::post(&id), id, name, author, on: m.enabled_boot, why, pic: 0 });
+                s.looks.push(Own { post: live_mods::post(&id), id, name, author, on: m.enabled_boot, why, pic: 0 });
             }
             s.looks[1..].sort_by_key(|l| (l.name.to_lowercase(), l.id.clone()));
         }
@@ -349,6 +380,9 @@ impl Game {
             } else if let Some((row, id, on)) = s.ticks.pop_front() {
                 drop(s);
                 self.turn(row, id, on);
+            } else if s.parts.due {
+                drop(s);
+                self.read_parts(disc);
             } else if let Some(&ask) = s.asks.front() {
                 drop(s);
                 let (id, files) = self.pick(ask, &mut turns, disc);
@@ -473,6 +507,7 @@ pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mou
     let new = Arc::new(Game::new(mods, enabled, iso, mounted, sounds));
     let g = new.clone();
     g.scan(&mut disc_of(g.iso.as_deref()));
+    g.read_parts(&mut disc_of(g.iso.as_deref())); // the run may begin with a match
     let _ = std::thread::Builder::new().name("live-mods".into()).spawn(move || g.work(&mut disc_of(g.iso.as_deref())));
     if let Some(old) = GAME.with(|g| g.replace(new)) {
         old.lock().quit = true;
@@ -494,15 +529,15 @@ pub fn run_mods() -> Option<(PathBuf, Option<String>)> {
 }
 
 /// The stages with the disc's looks alone, the ones played most first.
-fn bare_stages() -> Vec<StageRow> {
-    let normal = || vec![StageLook { name: "Normal".into(), ..StageLook::default() }];
+fn bare_stages() -> Vec<Wearer> {
+    let normal = || vec![Own { name: "Normal".into(), ..Own::default() }];
     let kind = |stem: &str| RETAIL.iter().find(|r| r.1.trim_end_matches(".dat") == stem).map(|r| r.0 as u8);
-    STAGE_NAMES.iter().filter_map(|(stem, name)| Some(StageRow { kind: kind(stem)?, name: name.to_string(), looks: normal() })).collect()
+    STAGE_NAMES.iter().filter_map(|(stem, name)| Some(Wearer { of: Of::Stage(kind(stem)?), name: name.to_string(), looks: normal() })).collect()
 }
 
 /// For the lists: every stage with its looks, the same Arc until one changed. None: ask again.
-pub fn list() -> Option<Arc<Vec<StageRow>>> {
-    static BARE: SysStatic<Option<Arc<Vec<StageRow>>>> = SysStatic::new(|| None);
+pub fn list() -> Option<Arc<Vec<Wearer>>> {
+    static BARE: SysStatic<Option<Arc<Vec<Wearer>>>> = SysStatic::new(|| None);
     let _h = SysScope::enter();
     if let Some(g) = game() {
         let mut s = g.s.try_lock().ok()?;
@@ -516,12 +551,20 @@ pub fn list() -> Option<Arc<Vec<StageRow>>> {
     BARE.with(|b| Some(b.get_or_insert_with(|| Arc::new(bare_stages())).clone()))
 }
 
-/// A look of the stage with that external id on or off, "" the disc's.
-pub fn tick_look(kind: u8, id: &str, on: bool) {
+/// For the lists: the parts of a fighter in a port with their looks, as [`list`].
+pub fn parts(fighter: u8, port: usize) -> Option<Arc<Vec<Wearer>>> {
+    static BARE: SysStatic<Parts> = SysStatic::new(Parts::default);
     let _h = SysScope::enter();
-    if let Some(row) = RETAIL.iter().position(|r| r.0 == kind as i32) {
-        TICKS.with(|t| t.push((row, id.to_string(), on)));
+    match game() {
+        Some(g) => Some(g.s.try_lock().ok()?.parts.rows(fighter as usize, port)),
+        None => BARE.with(|p| Some(p.rows(fighter as usize, port))),
     }
+}
+
+/// A look of a stage, or of a part in a port, on or off; "" is the disc's.
+pub fn turn_look(port: usize, of: Of, id: &str, on: bool) {
+    let _h = SysScope::enter();
+    TICKS.with(|t| t.push((port, of, id.to_string(), on)));
 }
 
 /// Changes when the mods folder was read again.
@@ -543,12 +586,14 @@ pub fn changed(mods: &Path) {
 
 /// Every tick, before the game's: what kind of match a load would be for, and whether mods may bring menu files. Those
 /// go in the table here, before a screen can ask for them.
-pub fn set_run(strict: bool, demo: bool, menus: bool) {
+/// `who`: whose looks the fighters' parts wear.
+pub fn set_run(strict: bool, demo: bool, menus: bool, who: Who) {
     STRICT.store(strict, Relaxed);
     DEMO.store(demo, Relaxed);
     let _h = SysScope::enter();
     let Some(g) = game() else { return };
     let Ok(mut s) = g.s.try_lock() else { return };
+    s.parts.put(who);
     if s.menus_put != Some(menus) {
         // Slippi's own menu files go before a mod's
         let files = s.menus.iter().filter(|f| menus && !crate::slippi_menus::owns(&f.0)).cloned().collect();
@@ -589,8 +634,8 @@ pub fn tick() {
     let _h = SysScope::enter();
     let new: Vec<_> = match g.s.try_lock() {
         Ok(mut s) => {
-            for (row, id, on) in TICKS.with(std::mem::take) {
-                s.tick(row, id, on);
+            for (port, of, id, on) in TICKS.with(std::mem::take) {
+                s.tick(port, of, id, on);
                 g.cv.notify_all();
             }
             s.ready.iter_mut().filter_map(|r| (!std::mem::replace(&mut r.hinted, true)).then(|| (r.ask, r.files.clone()))).collect()
@@ -932,7 +977,7 @@ mod tests {
         let live = || [swaps::entry("/EfFxData.dat").is_some(), swaps::entry("/MnSlMap.usd").is_some()];
         assert_eq!(live(), [false, false]);
         // a menu file answers at once, a bank from the next load
-        set_run(false, false, true);
+        set_run(false, false, true, Who::All);
         assert_eq!(live(), [false, true]);
         match_set_up();
         let first = load();
@@ -943,20 +988,20 @@ mod tests {
         assert_ne!(second, first);
         // the title's demo shows the look that waits and leaves it waiting
         match_set_up();
-        set_run(false, true, true);
+        set_run(false, true, true, Who::All);
         let demo = load();
-        set_run(false, false, true);
+        set_run(false, false, true, Who::All);
         match_set_up();
         assert_eq!((demo, load()), (first, first));
         // a mode that chooses no stage goes on to another one, and back
         (apply(c"/GrSt.dat".as_ptr(), 1), apply(c"/GrSt.dat".as_ptr(), 2));
         assert_eq!((swaps::entry("GrNBa.dat"), load()), (None, second));
         // online: nothing here was checked, and no banks; menu files too are the disc's where both run the same select
-        set_run(true, false, true);
+        set_run(true, false, true, Who::All);
         match_set_up();
         apply(c"/GrNBa.dat".as_ptr(), 1);
         assert_eq!((swaps::entry("GrNBa.dat"), live()), (None, [false, true]));
-        set_run(true, false, false);
+        set_run(true, false, false, Who::All);
         assert_eq!(live(), [false, false]);
         GAME.with(|s| *s = None);
         g.lock().quit = true;
@@ -992,7 +1037,7 @@ mod tests {
         let looks = || {
             let all = g.stages(&mut |_| Some(vec![0; 64]));
             assert!(all.len() == RETAIL.len() && all[1..].iter().all(|s| s.looks.len() == 1));
-            assert_eq!((all[0].kind, all[0].name.as_str()), (31, "Battlefield"));
+            assert_eq!((all[0].of, all[0].name.as_str()), (Of::Stage(31), "Battlefield"));
             all[0].looks.iter().map(|l| (l.id.clone(), l.post, l.on)).collect::<Vec<_>>()
         };
         let want = |ticks: [bool; 3]| vec![(String::new(), 0, ticks[0]), (a.clone(), 1, ticks[1]), (b.clone(), 2, ticks[2])];
@@ -1008,7 +1053,7 @@ mod tests {
         let mut s = g.lock();
         s.list = Some(Arc::new(g.stages(&mut |_| Some(vec![0; 64]))));
         let shown = s.list.clone().unwrap();
-        s.tick(ROW, a.clone(), true);
+        s.tick(0, Of::Stage(31), a.clone(), true);
         assert!(s.list.as_ref().unwrap()[0].looks.iter().any(|l| l.id == a && l.on) && !shown[0].looks.iter().any(|l| l.id == a && l.on));
         assert_eq!(s.ticks.pop_front(), Some((ROW, a.clone(), true)));
         drop(s);

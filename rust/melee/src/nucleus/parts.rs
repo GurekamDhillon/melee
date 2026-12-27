@@ -9,6 +9,7 @@ use melee_core::gc::GcLayout;
 use melee_engine::dat_custom::Bounds;
 use melee_engine::part_looks::{self, Part};
 use melee_gx::texture::texture_source_size;
+use melee_modes::tu::looks;
 use melee_runtime::dat::DatBuilder;
 use melee_runtime::tobj::track;
 use melee_types::{ftData, ftLk_DatAttrs, MarsAttributes};
@@ -82,6 +83,25 @@ pub fn file_name(fighter: usize, part: Part, file: i64) -> String {
         Part::Item(slot) => format!("looks/{pl}-{slot}-{file}.dat"),
         Part::Trail => format!("looks/{pl}-trail-{file}.dat"),
     }
+}
+
+/// The fighter, the part and the site's file number in [`file_name`], without its folder.
+pub fn of_file_name(name: &str) -> Option<(usize, looks::Part, i64)> {
+    let mut w = name.strip_suffix(".dat")?.split('-');
+    let fighter = super::catalog::fighter_by_pl(w.next()?)?;
+    let part = match w.next()? {
+        "trail" => looks::Part::Trail,
+        slot => looks::Part::Item(slot.parse().ok()?),
+    };
+    let file = w.next()?.parse().ok()?;
+    parts_of(fighter).contains(&part).then_some((fighter, part, file))
+}
+
+/// The parts of a fighter that can have a look, in the lists' order.
+pub fn parts_of(fighter: usize) -> Vec<looks::Part> {
+    let names = PARTS.iter().find(|p| p.0 == FIGHTERS[fighter].pl).map_or(&[][..], |p| p.1);
+    let slots = (0..names.len()).filter(|&i| !names[i].is_empty()).map(|i| looks::Part::Item(i as u8));
+    slots.chain(trail_offset(fighter).map(|_| looks::Part::Trail)).collect()
 }
 
 /// What a pointer leads to. The copy follows only what is listed here, so nothing else of the file can come along.
@@ -516,6 +536,19 @@ pub fn take(fighter: usize, disc: &[u8], file: &[u8]) -> Result<Report, String> 
     }
 }
 
+/// An installed look still has the disc's bones: its file can have been changed since.
+pub fn fits(fighter: usize, part: looks::Part, disc: &[u8], look: &[u8]) -> Result<(), String> {
+    let looks::Part::Item(slot) = part else { return Ok(()) };
+    let (d, l) = (parse(disc)?, Archive::parse(look)?);
+    let data = d.roots.iter().find(|r| r.0.starts_with("ftData")).ok_or("no fighter data")?.1;
+    let model = l.roots.iter().find(|r| r.0 == "look_joint").ok_or("no model")?.1;
+    let to = |at: u32| d.ptr(at)?.ok_or(format!("{} has no such part", FIGHTERS[fighter].label));
+    let article = to(to(data + ITEMS)? + 4 * slot as u32)?;
+    walk(&d, &l, &[(to(to(article + 0x10)?)?, model)], None)?;
+    crate::skin_guard::check(look, "look_joint", None)?;
+    Ok(())
+}
+
 /// Words the relocation table does not list are no pointers, as in the engine: the disc's own files have some.
 fn parse(dat: &[u8]) -> Result<Archive, String> {
     Archive::parse(dat).map(|a| Archive { lax: true, ..a })
@@ -784,6 +817,8 @@ pub(crate) mod tests {
         let look = part_looks::load(&r.taken[0].dat).unwrap();
         assert!(!look.joint.is_null() && !look.matanims[0].is_null() && look.matanims[1].is_null() && look.trail.is_none());
         assert!(r.taken[0].dat.contains(&7));
+        let still = |slot, disc: Vec<u8>| fits(18, looks::Part::Item(slot), &disc, &r.taken[0].dat).is_ok();
+        assert!(still(1, fighter(|_, _| {})) && !still(1, fighter(|b, at| b.put_f32(at.child[1] + 0x2C, 5.0))) && !still(9, fighter(|_, _| {})));
         // the copy has all of it
         let file = fighter(|b, at| b.put_u8(at.picture[1], 7));
         let (file, dat) = (Archive::parse(&file).unwrap(), Archive::parse(&r.taken[0].dat).unwrap());
@@ -995,7 +1030,7 @@ pub(crate) mod tests {
     /// Needs the disc (`GW_ISO_VANILLA`) and `MELEE_FX_SAMPLE`, a folder of fighter files from the site named
     /// `<Pl>_<post>_<file>.bin`: `cargo test -p melee parts::tests::sample -- --ignored --nocapture`. Every model on the
     /// disc survives the copy whole, and every file of the sample is taken or refused with a reason. `MELEE_FX_OUT`: a
-    /// folder to write the looks to, one folder per file, for `MELEE_PART_TEST`.
+    /// folder to write the looks to, one folder per file.
     #[test]
     #[ignore]
     fn sample() {

@@ -1,6 +1,6 @@
 //! port: the looks list of the stage select (`MELEE_LOOKS=1`): Y opens the looks of the stage under the cursor, the same page
 //! as the character select's (`mnlooks.rs` draws it, `looks.rs` decides).
-use super::super::looks::{self, Act, Page, Preview, Room, StageRow};
+use super::super::looks::{self, Act, Of, Page, Preview, Room, Wearer};
 use super::super::menu_parts::{gobj_free, gobj_new, show, text_on, Picture, WHITE};
 use super::super::mncharsel::{lists::{plate_of, VS_PLATE}, nd_swallow};
 use super::super::mnlooks::{Head, Place, Reader};
@@ -12,9 +12,9 @@ use std::vec::Vec;
 
 struct Open {
     port: usize,
-    kind: u8,
+    of: Of,
     reader: Reader,
-    stages: Arc<Vec<StageRow>>,
+    stages: Arc<Vec<Wearer>>,
     feed: Feed,
     /// The site's picture of the row under the cursor, in a frame of the stage icons'; and the key of the one it is for.
     card: *mut HSD_GObj,
@@ -107,22 +107,22 @@ unsafe fn open(port: usize) {
     }
     let Some(host) = nucleus_page::host() else { return };
     let Some(stages) = (host.stages)() else { return };
-    let Some(kind) = stages.iter().map(|s| s.kind).find(|k| *k as i32 == mnStageSel_HoverStKind()) else { return };
+    let Some(of) = u8::try_from(mnStageSel_HoverStKind()).ok().map(Of::Stage).filter(|of| stages.iter().any(|s| s.of == *of)) else { return };
     if ARCHIVE.is_null() {
         ARCHIVE = lbArchive_LoadArchive(if lbLang_IsSavedLanguageUS() != 0 { c"MnSlChr.usd".as_ptr() } else { c"MnSlChr.dat".as_ptr() });
     }
     let Some(plate) = plate_of(ARCHIVE) else { return };
     (host.open)(&PageQuery { can_install: true, ..PageQuery::default() });
     let at = Place { canvas: CANVAS, gx_link: GX_LINK, gx_prio: GX_PRIO as u32, plate, plate_box: VS_PLATE, left: -4.2, bottom: -6.0, width: 14.4 };
-    OPEN = Some(Open { port, kind, reader: Reader::new(at), stages, feed: Feed::default(), card: null_mut(), tex: (null_mut(), null_mut()), pic: None, key: 0 });
+    OPEN = Some(Open { port, of, reader: Reader::new(at), stages, feed: Feed::default(), card: null_mut(), tex: (null_mut(), null_mut()), pic: None, key: 0 });
     let l = OPEN.as_mut().unwrap();
     l.reader.build();
     l.card();
-    let page = Page::stages(&l.stages, Some(kind), &l.feed);
+    let page = Page::of(&l.stages, Some(of), &l.feed);
     let start = page.start();
     l.reader.open(page, start);
     sfxForward();
-    eprintln!("looks: open stage {kind} port {}, {} rows", port + 1, l.reader.page.len());
+    eprintln!("looks: open {of:?} port {}, {} rows", port + 1, l.reader.page.len());
 }
 
 unsafe fn close(why: &str) {
@@ -159,7 +159,7 @@ unsafe fn step(button: u32, trigger: u32) -> Option<&'static str> {
         let away = feed.as_ref().is_some_and(|f| f.net == Net::Unreachable) && l.feed.net != Net::Unreachable;
         l.stages = stages.unwrap_or(l.stages.clone());
         l.feed = feed.unwrap_or(l.feed.clone());
-        l.reader.renew(Page::stages(&l.stages, Some(l.kind), &l.feed));
+        l.reader.renew(Page::of(&l.stages, Some(l.of), &l.feed));
         if away {
             l.reader.said = looks::empty(Net::Unreachable).into();
         }
@@ -168,12 +168,12 @@ unsafe fn step(button: u32, trigger: u32) -> Option<&'static str> {
         match l.reader.input(button, trigger, &room(), &|_| true) {
             Some(Act::Install(post)) => (host.act)(nucleus_page::Act::Get(post)),
             Some(Act::Stop(post)) => (host.act)(nucleus_page::Act::Press(post)),
-            Some(Act::Tick(kind, id, on)) => (host.tick_stage)(kind, &id, on),
+            Some(Act::Turn(of, id, on)) => (host.turn)(l.port, of, &id, on),
             Some(_) => l.reader.list.leave(),
             None => {}
         }
     }
-    let Page::Stage(s, _) = &l.reader.page else { return Some("no stage") };
+    let Page::One(s, _) = &l.reader.page else { return Some("no stage") };
     let head = Head::Name(s.name.clone());
     l.reader.draw(head, &room(), l.feed.net);
     l.picture(host);

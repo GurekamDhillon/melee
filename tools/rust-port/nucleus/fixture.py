@@ -16,7 +16,7 @@ Downloads, by the number after the title:
                              --costumes DIR, DIR's file of that name (from your own disc) with the mod's number in it:
                              a skin of its own, which works. 17 takes about four seconds.
   Sunset Battlefield         with --costumes DIR and a GrNBa.dat in it: that file, with the mod's number in it.
-  --extra DIR                every file in DIR ("Pink Laser PlFx.dat") is a post of its own, 1001 and up, before the others.
+  --extra DIR                every file in DIR ("Pink Laser PlFx.dat") is a post of its own, 100001 and up, before the others.
                              Its last word is a stage's, a fighter's or an effects file.
   everything else            404, so it fails. Patches can't be installed at all.
 
@@ -37,6 +37,7 @@ import zlib
 
 LONG = "A Title Of Exactly Eighty Characters, Which Is As Long As The Catalogue Lets One"
 JAPANESE = "\u30cd\u30aa\u30f3\u306e\u30ad\u30c4\u30cd"
+EXTRA = 100001  # the first of --extra: past every --mods
 AUTHORS = ["Example Author", "Pat Placeholder", "Somebody With A Rather Long Name", "Q"]
 # type, title, file type, file name, character
 KINDS = [
@@ -144,30 +145,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         base = f"http://127.0.0.1:{a.port}"
         part = url.path.strip("/").split("/")
         more_mods = extra(a)
-        one = lambda n: extra_mod(n, more_mods[n - 1001], base) if n > 1000 else mod(n, base)
+        one = lambda n: extra_mod(n, more_mods[n - EXTRA], base) if n >= EXTRA else mod(n, base)
         if part == ["mods"]:
             at, limit = int(q.get("cursor", 0)), int(q.get("limit", 100))
-            ids = [] if "updated_since" in q else [1001 + i for i in range(len(more_mods))] + list(range(1, a.mods + 1))
+            ids = [] if "updated_since" in q else [EXTRA + i for i in range(len(more_mods))] + list(range(1, a.mods + 1))
             more = at + limit < len(ids)
             return self.json({"data": [one(n) for n in ids[at:at + limit]], "next_cursor": str(at + limit) if more else None, "total": len(ids)})
         if part == ["mods", "removed"]:
             return self.json({"data": [], "next_cursor": None})
         if len(part) == 3 and part[0] == "mods" and part[2] == "download" and part[1].isdigit():
             n = int(part[1])
-            if 0 <= n - 1001 < len(more_mods):
-                with open(f"{a.extra}/{more_mods[n - 1001]}", "rb") as f:
+            if 0 <= n - EXTRA < len(more_mods):
+                with open(f"{a.extra}/{more_mods[n - EXTRA]}", "rb") as f:
                     return self.stream(n, f.read())
             data = download(n, a.costumes)
             if data:
                 return self.stream(int(part[1]), data)
         n = part[-1].removesuffix(".png")
-        if len(part) == 2 and n.isdigit() and (0 < int(n) <= a.mods or 0 <= int(n) - 1001 < len(more_mods)):
+        if len(part) == 2 and n.isdigit() and (0 < int(n) <= a.mods or 0 <= int(n) - EXTRA < len(more_mods)):
             n = int(n)
             if part[0] == "mods":
                 return self.json({"data": one(n)})
             if part[0] == "pic" and n != 3:
                 # portraits are tall, screenshots wide; 4 is cut short
-                data = png(n, 136, 188) if n <= 1000 and KINDS[(n - 1) % len(KINDS)][0] == "costume" else png(n, 320, 180)
+                data = png(n, 136, 188) if n < EXTRA and KINDS[(n - 1) % len(KINDS)][0] == "costume" else png(n, 320, 180)
                 return self.send(200, "image/png", data[:90] if n == 4 else data)
         self.send(404, "application/json", b"{}")
 

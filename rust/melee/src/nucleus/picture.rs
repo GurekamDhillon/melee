@@ -1,6 +1,5 @@
 //! The site's pictures, in every format it takes: decoded and fitted to the card. They are outside input, so the size is
 //! refused from the header, and a decoder that panics costs that picture only.
-use super::{PIC_H, PIC_W};
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader, Limits};
 use melee_gx::tex_override::Picture;
 use std::cell::RefCell;
@@ -20,7 +19,7 @@ thread_local! {
 ///
 /// image-webp 0.2.5 indexes out of bounds on some broken animations, and the game is built with `panic = "abort"`, where
 /// `catch_unwind` catches nothing. So each picture has a thread, and the panic hook answers for it and never returns.
-/// (A hook that never returns blocks any later `set_hook` or `take_hook`; the game has none after its start.)
+/// That thread stays, with its memory, and blocks any later `set_hook` or `take_hook`; the game has none after its start.
 pub fn card(bytes: &[u8]) -> Card {
     static HOOK: Once = Once::new();
     HOOK.call_once(|| {
@@ -40,27 +39,13 @@ pub fn card(bytes: &[u8]) -> Card {
     let decoding = std::thread::Builder::new().name("nucleus-decode".into()).spawn(move || {
         melee_engine::arena::mark_foreign_thread();
         ANSWER.set(Some(to));
-        let card = decode(&bytes, &FORMATS, MAX_SIDE).map(fitted);
+        let card = decode(&bytes, &FORMATS, MAX_SIDE).map(|p| super::fit(&p.rgba, p.w, p.h));
         if let Some(to) = ANSWER.take() {
             let _ = to.send(card);
         }
     });
     decoding.map_err(|e| e.to_string())?;
     answer.recv().map_err(|e| e.to_string())?
-}
-
-/// Inside PIC_W x PIC_H: aspect kept, centred, clear around.
-fn fitted(p: Picture) -> Vec<u8> {
-    let s = (PIC_W as f32 / p.w as f32).min(PIC_H as f32 / p.h as f32);
-    let (w, h) = (((p.w as f32 * s) as u32).clamp(1, PIC_W), ((p.h as f32 * s) as u32).clamp(1, PIC_H));
-    let small = crate::skin_art::fit(p.w, p.h, &p.rgba, w, h);
-    let mut out = vec![0; (PIC_W * PIC_H * 4) as usize];
-    let left = ((PIC_W - w) / 2 * 4) as usize;
-    let rows = out.chunks_exact_mut(PIC_W as usize * 4).skip(((PIC_H - h) / 2) as usize);
-    for (row, px) in rows.zip(small.chunks_exact(w as usize * 4)) {
-        row[left..left + px.len()].copy_from_slice(px);
-    }
-    out
 }
 
 /// A picture in one of `formats`, told by its bytes, as RGBA8: an animation's first frame. At most `side` a side.
@@ -78,7 +63,10 @@ pub fn decode(bytes: &[u8], formats: &[ImageFormat], side: u32) -> Result<Pictur
     };
     let d = r.into_decoder().map_err(failed)?;
     let (w, h) = d.dimensions();
-    if w == 0 || h == 0 || w * h > MAX_PIXELS {
+    // a lossy WebP frame inside a container has a size of its own, which image-webp compares only once it is decoded
+    let side_at = |f: &[u8], at: usize| u16::from_le_bytes([f[at], f[at + 1]]) as u32 & 0x3fff;
+    let big_frame = |f: &[u8]| f.starts_with(b"VP8 ") && f[11..14] == [0x9d, 0x01, 0x2a] && side_at(f, 14) * side_at(f, 16) > MAX_PIXELS;
+    if w == 0 || h == 0 || w * h > MAX_PIXELS || format == ImageFormat::WebP && bytes.windows(18).any(big_frame) {
         return Err(format!("picture {w}x{h} (at most {MAX_PIXELS} pixels)"));
     }
     let rgba = DynamicImage::from_decoder(d).map_err(failed)?.into_rgba8().into_raw();
@@ -87,6 +75,7 @@ pub fn decode(bytes: &[u8], formats: &[ImageFormat], side: u32) -> Result<Pictur
 
 #[cfg(test)]
 mod tests {
+    use super::super::{PIC_H, PIC_W};
     use super::*;
     use image::codecs::{gif::GifEncoder, jpeg::JpegEncoder, webp::WebPEncoder};
     use image::{ExtendedColorType, Frame, Rgb, RgbImage, Rgba, RgbaImage};
@@ -141,7 +130,7 @@ mod tests {
         }
         for (_, bytes) in pictures() {
             for n in 0..bytes.len() {
-                let _ = card(&bytes[..n]);
+                assert!(card(&bytes[..n]).map_or(true, |c| c.len() == (PIC_W * PIC_H * 4) as usize));
             }
         }
     }
@@ -167,6 +156,7 @@ mod tests {
             ("PNG over 9 million pixels", png(3001, 3000)),
             ("JPEG", resized(&made["JPEG"], &[0xff, 0xc0], 3, [hi, lo, hi, lo])),
             ("WebP", resized(LOSSY, &[0x9d, 0x01, 0x2a], 0, [lo, hi, lo, hi])),
+            ("WebP with a huge frame", resized(ANIMATED, &[0x9d, 0x01, 0x2a], 0, [lo, hi, lo, hi])),
             ("GIF", resized(&made["GIF"], b"GIF89a", 0, [lo, hi, lo, hi])),
             ("GIF with no width", resized(&made["GIF"], b"GIF89a", 0, [0, 0, lo, 0])),
         ] {
@@ -190,7 +180,7 @@ mod tests {
                 let at = random(b.len());
                 b[at] = random(256) as u8;
             }
-            let _ = card(&b);
+            assert!(card(&b).map_or(true, |c| c.len() == (PIC_W * PIC_H * 4) as usize));
         }
     }
 

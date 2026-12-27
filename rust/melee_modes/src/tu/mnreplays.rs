@@ -26,7 +26,7 @@ pub(super) const LIST: Screen = Screen {
 
 /// The Data menu's row was picked.
 pub(super) unsafe fn open() -> bool {
-    open_as(&LIST, "A: watch. Restarts the game.");
+    open_as(&LIST, "A: watch. Start: back to the menu.");
     true
 }
 

@@ -131,10 +131,17 @@ impl Cache {
     }
 }
 
+/// Held from reading the verdicts to writing them: an installer's thread and the netplay check judge at the same time.
+static VERDICTS: melee_engine::arena::SysStatic<()> = melee_engine::arena::SysStatic::new(|| ());
+
 /// The judge skins_host runs at build: one verdict per sourced row (main file, and the partner file when there is
 /// one: both must pass). Cached verdicts are reused; new ones are written back when `cache` is given. Logs one line
 /// per local-only row.
 pub fn judge(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<bool> {
+    VERDICTS.with(|_| judge_locked(rows, cache, vanilla))
+}
+
+fn judge_locked(rows: &[ShareRow], cache: Option<&Path>, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Vec<bool> {
     let mut c = cache.map(Cache::load).unwrap_or_default();
     let mut dirty = false;
     let out = rows
@@ -238,7 +245,7 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
         return false;
     }
     let cache_path = mods_dir.join(".skins").join("verdicts.json");
-    let cache = Cache::load(&cache_path);
+    let cache = VERDICTS.with(|_| Cache::load(&cache_path));
     let payload = mod_dir.join("files");
     let mut missing = Vec::new();
     for (idx, c) in costumes.iter().enumerate() {
@@ -412,6 +419,29 @@ mod tests {
         other.like = 1;
         judge(&[other], Some(&cache), &mut van);
         assert_eq!(calls.get(), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn two_judges_lose_no_verdict() {
+        let d = tmp("two");
+        let cache = d.join(".skins/verdicts.json");
+        std::thread::scope(|t| {
+            for tex in [1, 2] {
+                let (d, cache) = (&d, &cache);
+                t.spawn(move || {
+                    let (v, s, f) = (dat(1.0, 0), dat(1.0, tex), d.join(format!("{tex}.dat")));
+                    std::fs::write(&f, &s).unwrap();
+                    // slow, so that the other one starts before this one saves
+                    let mut van = |_: &str| {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        Some(v.clone())
+                    };
+                    assert_eq!(judge(&[row(f, &s)], Some(cache), &mut van), [true]);
+                });
+            }
+        });
+        assert_eq!(Cache::load(&cache).entries.len(), 2);
         let _ = std::fs::remove_dir_all(&d);
     }
 

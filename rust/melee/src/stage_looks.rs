@@ -363,7 +363,9 @@ impl Game {
             } else if std::mem::take(&mut s.list_due) {
                 drop(s);
                 let all = Arc::new(self.stages(disc));
-                self.lock().list = Some(all);
+                let mut s = self.lock();
+                // a tick that came meanwhile is not in it
+                if s.ticks.is_empty() { s.list = Some(all) } else { s.list_due = true }
             } else {
                 // the launcher and other games write enabled.txt too
                 let idle = self.cv.wait_timeout(s, Duration::from_secs(1)).is_ok_and(|(_, t)| t.timed_out());

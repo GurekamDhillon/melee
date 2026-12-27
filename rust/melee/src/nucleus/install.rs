@@ -181,11 +181,13 @@ fn swap_dir(from: &Path, to: &Path) -> bool {
 /// The files of a mod's folder, by their path in it.
 pub type Files<'a> = Vec<(String, std::borrow::Cow<'a, [u8]>)>;
 
-/// Write a mod's folder whole: into `.staging-new-<id>`, then over the old one in one rename. A folder that has these files
-/// already is left alone. The caller holds [`lock`].
+/// Write a mod's folder whole: into `.staging-new-<id>`, then over the old one in one rename. A folder that has just these
+/// files already is left alone. The caller holds [`lock`].
 pub fn put_dir(mods: &Path, id: &str, files: &Files, gate: Gate) -> Result<(), String> {
     let (dir, stage) = (mods.join(id), mods.join(format!(".staging-new-{id}")));
-    if files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == **b)) {
+    let mut have = Vec::new();
+    list_files(&dir, "", 0, &mut have);
+    if have.len() <= files.len() && files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == **b)) {
         return Ok(());
     }
     gate(id)?;
@@ -927,6 +929,20 @@ mod tests {
             };
             assert_eq!(put_dir(&t.0, id, &vec![("a".into(), b"a"[..].into())], &scan), want);
         }
+    }
+    /// A new version that only drops a file; and the same version again, which is left alone.
+    #[test]
+    fn a_dropped_file_goes() {
+        let t = super::super::installed::tests::Tmp::new("dropped");
+        let put = |files: &[(&str, &[u8])], gate: Gate| {
+            let zip = crate::cosmetics_import::Zip::parse(crate::cosmetics_import::tests::zip(files)).unwrap();
+            install_bundle(&t.0, &post(3), zip, &mut Env { reference: &mut |_| None, gate }, &mut |_| {})
+        };
+        let v1: [(&str, &[u8]); 3] = [("mods/p/mod.json", b"{}"), ("mods/p/files/a.dat", b"a"), ("mods/p/files/b.dat", b"b")];
+        put(&v1, &|_| Ok(())).unwrap();
+        put(&v1[..2], &|_| Ok(())).unwrap();
+        assert!(t.0.join("p/files/a.dat").is_file() && !t.0.join("p/files/b.dat").exists());
+        assert!(put(&v1[..2], &|_| Err("closed".into())).is_ok());
     }
     /// The player's own file: a byte order mark, comments and spaces, as the mount reads it.
     #[test]

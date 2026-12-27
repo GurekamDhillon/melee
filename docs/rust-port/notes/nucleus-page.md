@@ -37,8 +37,11 @@ A installs; on a mod that waits or loads it cancels; on an installed one it turn
 - Files are written into `.staging-*` and renamed into place under `mods/.write-lock`, an OS file lock that covers every
   thread and every running game. A second installer of the same files finds them there and writes nothing.
 - X only lists the mod in `mods/.removed/pending.txt`. The next start moves the folder into `mods/.removed/` before
-  anything is mounted, and only if no other game has the folder open (`mods/.in-use`, held shared while a game runs).
+  anything is mounted, and only if no other game has the folder open (`mods/.in-use`, held shared by `play`, `clip` and
+  `spectate-follow` while they run). It waits up to two seconds for one that is still closing, else until the start after.
   Nothing is deleted.
+- An install never replaces a folder the running game mounted: `Env::gate`, asked before writing and before the rename.
+- `enabled.txt` is the player's: its comments stay, and one that cannot be read is an error, not "every mod is on".
 - Nothing starts or changes while online; a running install goes back in line.
 - A post that failed, or went in only in part, is downloaded again on the next try.
 

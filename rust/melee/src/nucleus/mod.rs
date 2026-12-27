@@ -1760,7 +1760,7 @@ mod tests {
         t.put("mods/m/mod.json", r#"{"requires":["gone"]}"#);
         rescan(&e.sh);
         let id = -(fnv32("m") as i64);
-        assert_eq!(state(&mut e, id).unwrap(), (State::Refused, "It needs gone (not installed).".into()));
+        assert_eq!(state(&mut e, id).unwrap(), (State::Refused, "It needs gone, not installed.".into()));
         for want in [State::Off, State::Refused, State::Off] {
             e.act(Act::Press(id));
             assert_eq!(state(&mut e, id).unwrap().0, want);

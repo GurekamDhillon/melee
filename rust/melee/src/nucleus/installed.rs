@@ -64,7 +64,7 @@ pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
         // a skin counts only with a row in the game's registry, mounted or not
         let taken = verdict.is_some_and(|v| v != Verdict::Refused);
         let refused = match () {
-            _ if m.enabled_boot && !set.order.contains(&i) => Some(format!("It {}.", m.status_str())),
+            _ if m.enabled_boot && !set.order.contains(&i) => Some(format!("It {}.", m.status_str().replace(" (", ", ").replace(')', ""))), // the menu font has no brackets
             _ if kind == "skin" && !taken && (boot || verdict.is_some()) => Some(String::new()),
             _ => None,
         };
@@ -360,8 +360,8 @@ pub(super) mod tests {
         let get = |p: i64| v.iter().find(|m| m.post == p).unwrap();
         assert_eq!((v.len(), get(7).name.as_str(), get(7).author.as_str(), get(7).now, get(7).on), (5, "Slow Waltz", "Bo", true, true));
         assert_eq!((get(8).ids.len(), get(8).now, get(8).refused.is_none(), get(8).offline), (2, true, true, true));
-        assert_eq!((get(9).on, get(9).refused.as_deref()), (true, Some("It needs missing (not installed).")));
-        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing (not installed).".into() });
+        assert_eq!((get(9).on, get(9).refused.as_deref()), (true, Some("It needs missing, not installed.")));
+        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into() });
         let hand: Vec<_> = v.iter().filter(|m| m.post < 0).collect();
         assert!(hand.len() == 2 && hand[0].post != hand[1].post && hand[0].name == "by-hand" && !hand[0].now);
         assert!(scan(&t.0, &l) == v);

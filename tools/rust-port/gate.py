@@ -9,7 +9,7 @@ prints each result with its time. Logs and outputs stay in build/gate/<step>/. T
 check goes into the table below only if it finds something the others cannot, and says so in one line.
 
 The exe under test is the `fast` profile's (incremental; its output is byte-identical to release, notes/buildspeed.md).
---exe runs the game checks and the rollback speed guard on a finished exe: `release.py ship` does, on the one players get."""
+--exe runs the game checks and the rollback speed guard on a finished exe: `release.py ship` does, in the unpacked package."""
 import argparse, fnmatch, json, os, random, re, shutil, signal, subprocess, sys, time
 from pathlib import Path
 
@@ -42,7 +42,7 @@ GAME = [
     ("interp-async", 1100, 'bash "$T/interp_rollback_check.sh" "$EXE" "$OUT" async'),
     # scripted netplay plays the same game whatever the timing and the GX decode path (rv25); six headless pairs: each
     # delay, native and Slippi wire (rv32, rv36)
-    ("np-play", 3000, 'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" play'),
+    ("np-play", 4200, 'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" play'),
     *((f"np-{c}", 1200, f'bash "$T/netplay/np_det_check.sh" "$EXE" "$OUT" hl-{c}')
       for c in ("netplay-d2", "netplay-d0", "slippi-d2", "slippi-d0", "slippi-d0v2", "slippi-d2v4")),
     # the same over the Slippi wire in the real play loop: two runs equal, the script fed once per frame in order (rv30)
@@ -50,21 +50,21 @@ GAME = [
     ("slippi-asym", 3000, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" asym'),
     ("slippi-d0", 1500, 'bash "$T/slippi/slippi_script_check.sh" "$EXE" "$OUT" d0'),
     # our online and offline recordings play back exactly
-    *((f"own-slp-{c}", 1200, f"{SLP} {c}") for c in ("bf", "fd", "fod", "ys", "dl", "ps")),
-    *((f"own-offline-{c}", 700, f'bash "$T/slippi/own_offline_slp_check.sh" "$OUT" {c}') for c in ("mario-fox", "ics-zelda")),
+    *((f"own-slp-{c}", 1500, f"{SLP} {c}") for c in ("bf", "fd", "fod", "ys", "dl", "ps")),
+    *((f"own-offline-{c}", 800, f'bash "$T/slippi/own_offline_slp_check.sh" "$OUT" {c}') for c in ("mario-fox", "ics-zelda")),
     # the C build's recorded per-frame hashes
-    ("golden-falcon-fox", 700, SAME.format("pad_falcon_fox_fd", 1801)),
-    ("golden-marth-sheik", 700, SAME.format("pad_marth_sheik_bf", 1801)),
-    ("golden-fox-falco", 700, SAME.format("cpu_fox_falco_dl", 3601)),
-    ("golden-peach-samus", 700, SAME.format("cpu_peach_samus_ys_items", 3601)),
+    ("golden-falcon-fox", 300, SAME.format("pad_falcon_fox_fd", 1801)),
+    ("golden-marth-sheik", 300, SAME.format("pad_marth_sheik_bf", 1801)),
+    ("golden-fox-falco", 300, SAME.format("cpu_fox_falco_dl", 3601)),
+    ("golden-peach-samus", 300, SAME.format("cpu_peach_samus_ys_items", 3601)),
     ("synctest", 700, '"$EXE" synctest --engine tu --depth 4 --frames 240 --golden docs/rust-port/golden/pad_falcon_fox_fd.csv'),
     # peers' and files' settings refused or clamped; mutated retail archives through the parser (src/hardening.rs)
     ("hardening", 700, '"$EXE" hardening-check --iso "$GW_ISO_VANILLA" --fuzz-iters 400'),
     ("gx-tickets", 500, '"$EXE" gx-ticket-check'),
-    ("interp-switch", 500, '"$EXE" interp-switch-check'),
+    ("interp-switch", 100, '"$EXE" interp-switch-check'),
     ("gx-mode", 500, 'bash "$T/gx_mode_check.sh" "$EXE" "$OUT"'),
     # the game's own sound calls mix to exactly the C build's capture; no sound without a voice or its bank
-    ("audio", 700, GOLDEN.format("pad_falcon_fox_fd", 1800) + ' --audio --audio-preroll 29 --audio-wav "$OUT/a.wav" '
+    ("audio", 300, GOLDEN.format("pad_falcon_fox_fd", 1800) + ' --audio --audio-preroll 29 --audio-wav "$OUT/a.wav" '
                    '&& [ "$("$PY" "$T/wavhash.py" "$OUT/a.wav" | tee /dev/stderr)" = "6106 0xf4956676e79a4037" ]'),
     ("sfx", 700, 'OUT="$OUT/sfx" bash "$T/sfx/sfx_check.sh"'),
 ]
@@ -139,7 +139,7 @@ def unit_steps(built):
         if m.get("executable") and m["profile"]["test"]:
             pkg = Path(m["manifest_path"]).parent
             big = pkg.name in ("melee", "melee_engine", "melee_modes")
-            out.append(Step(f"unit-{pkg.name}/{m['target']['name']}", 1500 if big else 300, [m["executable"]], quiet=True, cwd=pkg,
+            out.append(Step(f"unit-{pkg.name}/{m['target']['name']}", 600 if big else 200, [m["executable"]], quiet=True, cwd=pkg,
                             env={"CARGO_MANIFEST_DIR": str(pkg), "RUST_TEST_THREADS": "4" if big else "8"}))
     return out
 
@@ -156,13 +156,13 @@ def main():
     if WIN and "CARGO_TARGET_DIR" in os.environ and REPO not in TARGET.parents and not os.environ.get("ALLOW_SHARED_TARGET"):
         sys.exit(f"gate: CARGO_TARGET_DIR={TARGET} is outside this worktree (notes/buildspeed.md; ALLOW_SHARED_TARGET=1 allows it)")
 
-    steps = [Step("build", 6000, f"{CARGO} build -p melee --profile fast", limit=3600),
+    steps = [Step("build", 5000, f"{CARGO} build -p melee --profile fast", limit=3600),
              # what ships has the real-net feature: its code compiles only here. The same call writes the MIR the
              # console-arithmetic lint reads
-             Step("build-check", 3000, '"$PY" "$T/semantics_lint.py"', limit=3600),
+             Step("build-check", 4000, '"$PY" "$T/semantics_lint.py"', limit=3600),
              *(Step(*l) for l in LINTS),
-             Step("build-tests", 5000, f"{TESTS} --lib --bins " + " ".join("-p " + c for c in TESTED), after=("build",), limit=3600, quiet=True),
-             Step("build-tests2", 3000, f"{TESTS} --test '*' " + " ".join("-p " + c for c in TESTED if c not in ("melee_core", "melee_ladder", "melee_modes")),
+             Step("build-tests", 7000, f"{TESTS} --lib --bins " + " ".join("-p " + c for c in TESTED), after=("build",), limit=3600, quiet=True),
+             Step("build-tests2", 1500, f"{TESTS} --test '*' " + " ".join("-p " + c for c in TESTED if c not in ("melee_core", "melee_ladder", "melee_modes")),
                   after=("build-tests",), limit=3600, quiet=True),
              *(Step(*g, after=("build",), env={"MELEE_LADDER_CLIENT_ID": "?"}) for g in GAME)]  # a shipped exe knows the real ladder
     if a.exe:
@@ -214,8 +214,9 @@ def main():
                     continue
                 if "*" in s.after and waiting != {s.name} or waiting & set(s.after):
                     continue
-                # a step takes its memory in its first seconds
-                coming = sum(x.mb for x in live if time.monotonic() - x.t0 < 8)
+                # a game takes its memory in its first seconds; a compiler's peak comes late, so a build's stays reserved.
+                # Two builds at once, or games beside one, only when there is room for all of it
+                coming = sum(x.mb for x in live if x.name.startswith("build") or time.monotonic() - x.t0 < 8)
                 if live and free_mb() - coming - KEEP_MB < s.mb:
                     continue
                 s.start(ports)

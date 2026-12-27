@@ -287,10 +287,7 @@ pub fn turn_on(mods: &Path, id: &str, over: Vec<String>) -> std::io::Result<Vec<
 
 /// The mods that cannot be on with an installed one.
 pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
-    let (mut targets, own) = json_targets(mods, id);
-    if targets.is_empty() {
-        list_files(&mods.join(id).join("files"), "", 0, &mut targets);
-    }
+    let (targets, own) = replaces(mods, id);
     let theirs = find_conflicts(mods, id, &targets);
     subdirs(mods).into_iter().filter(|n| has(&own, n) || has(&theirs, n)).collect()
 }
@@ -311,8 +308,11 @@ pub fn meta(mods: &Path, id: &str) -> Option<crate::cosmetics_import::Json> {
     crate::cosmetics_import::Json::parse(&melee_core::inlimits::read_json_file(&mods.join(id).join("mod.json")).ok()?).ok()
 }
 
-fn json_targets(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
-    let Some(j) = meta(mods, id) else { return (vec![], vec![]) };
+/// The files a mod replaces, those in its folder and those its mod.json names, and the mods it says it conflicts with.
+fn replaces(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
+    let mut files = Vec::new();
+    list_files(&mods.join(id).join("files"), "", 0, &mut files);
+    let Some(j) = meta(mods, id) else { return (files, vec![]) };
     let arr = |v: Option<&crate::cosmetics_import::Json>| -> Vec<String> {
         match v {
             Some(crate::cosmetics_import::Json::Arr(a)) => a.iter().filter_map(|s| s.str().map(|s| s.to_string())).collect(),
@@ -320,18 +320,18 @@ fn json_targets(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
         }
     };
     let nu = j.get("nucleus").or_else(|| j.get("local"));
-    (arr(nu.and_then(|n| n.get("targets"))), arr(j.get("conflicts")))
+    files.extend(arr(nu.and_then(|n| n.get("targets"))));
+    (files, arr(j.get("conflicts")))
 }
 
-/// Other mod folders that replace any of `targets` (their mod.json targets, or a files/<target> of their own) or
-/// that list `id` as a conflict.
+/// Other mod folders that replace any of `targets`, whatever the capitals, or that list `id` as a conflict.
 fn find_conflicts(mods: &Path, id: &str, targets: &[String]) -> Vec<String> {
     subdirs(mods)
         .into_iter()
         .filter(|n| !n.eq_ignore_ascii_case(id))
         .filter(|n| {
-            let (theirs, conf) = json_targets(mods, n);
-            targets.iter().any(|t| theirs.iter().any(|x| x.eq_ignore_ascii_case(t)) || mods.join(n).join("files").join(t).is_file()) || conf.iter().any(|c| c.eq_ignore_ascii_case(id))
+            let (theirs, conf) = replaces(mods, n);
+            targets.iter().any(|t| has(&theirs, t)) || has(&conf, id)
         })
         .collect()
 }

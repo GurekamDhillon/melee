@@ -9,7 +9,7 @@
 //!
 //! Nothing read here is written anywhere: the mods are the user's disc-derived files.
 
-use melee_data::modreg::{ModSet, Overlay};
+use melee_data::modreg::{ModSet, Overlay, OverlayFile};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -27,7 +27,7 @@ pub struct Mods {
     /// The resolved set (every installed mod, its status, the fingerprint).
     pub set: ModSet,
     overlay: Overlay,
-    /// Lowercased bare file name -> file on disk (Disc::read looks files up by bare name).
+    /// Lowercased bare file name -> file on disk (Disc::read looks files up by bare name), without the costumes' files.
     by_name: HashMap<String, PathBuf>,
     /// The mods folder.
     pub dir: PathBuf,
@@ -39,6 +39,11 @@ pub struct Mods {
 pub fn enabled_arg(args: &[String]) -> Option<Vec<String>> {
     let at = args.iter().position(|a| a == "--enable")?;
     Some(args.get(at + 1)?.split(',').map(str::to_string).collect())
+}
+
+/// A costume's file. The game asks for it by its whole path, and it never replaces one of the disc's.
+fn in_skins(f: &OverlayFile) -> bool {
+    f.disc.trim_start_matches(['/', '\\']).to_ascii_lowercase().starts_with("skins/")
 }
 
 impl Mods {
@@ -88,7 +93,7 @@ impl Mods {
         let overlay = Overlay::mount(&mut set);
         let active = set.order.iter().map(|&i| ModInfo { id: set.mods[i].id_str(), kind: set.mods[i].kind_str() }).collect();
         let mut by_name = HashMap::new();
-        for f in &overlay.files {
+        for f in overlay.files.iter().filter(|f| !in_skins(f)) {
             let name = f.disc.rsplit('/').next().unwrap_or(&f.disc).to_ascii_lowercase();
             by_name.insert(name, f.host.clone());
         }
@@ -154,11 +159,18 @@ impl Mods {
 
     /// True if every overlay file contributed by mod `mod_index` lives under `skins/` (never replacing a disc file).
     pub fn files_in_skins_only(&self, mod_index: usize) -> bool {
-        self.overlay
-            .files
-            .iter()
-            .filter(|f| f.mod_index == mod_index)
-            .all(|f| f.disc.trim_start_matches(['/', '\\']).to_ascii_lowercase().starts_with("skins/"))
+        self.overlay.files.iter().filter(|f| f.mod_index == mod_index).all(in_skins)
+    }
+
+    /// The file that an entry of `list` names in mod `id`. The players' identities leave out names that start with a dot
+    /// (`netid::walk`): the other player's game would not notice such a file.
+    fn own_file(&self, id: &str, list: &str, file: &str) -> Result<PathBuf, String> {
+        if file.starts_with(['/', '\\']) || file.contains(':') || file.split(['/', '\\']).any(|c| c.starts_with('.')) {
+            return Err(format!(
+                "mod {id}: {list}: \"{file}\" must be a path inside the mod folder, without a name that starts with a dot"
+            ));
+        }
+        Ok(self.dir.join(id).join(file))
     }
 
     /// TARGET_PC (notes/anim-overrides.md): every mounted mod's `anim_overrides`, in mount order (a later mod wins), each
@@ -181,11 +193,8 @@ impl Mods {
                     AnimClip::Row(r) if *r >= 0 => ao::Clip::Row(*r),
                     AnimClip::Row(r) => return Err(format!("mod {id}: anim_overrides: bad row {r}")),
                 };
-                let rel = std::path::Path::new(&d.file);
-                if rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-                    return Err(format!("mod {id}: anim_overrides: \"{}\" must be a path inside the mod folder", d.file));
-                }
-                out.push(ao::load(kind, clip, self.dir.join(&id).join(rel), format!("{id}/{}", d.file))?);
+                let file = self.own_file(&id, "anim_overrides", &d.file)?;
+                out.push(ao::load(kind, clip, file, format!("{id}/{}", d.file))?);
             }
         }
         Ok(out)
@@ -210,11 +219,8 @@ impl Mods {
                     AnimClip::Row(r) if *r >= 0 => ao::Clip::Row(*r),
                     AnimClip::Row(r) => return Err(format!("mod {id}: script_overrides: bad row {r} ({})", d.file)),
                 };
-                let rel = std::path::Path::new(&d.file);
-                if rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-                    return Err(format!("mod {id}: script_overrides: \"{}\" must be a path inside the mod folder", d.file));
-                }
-                out.push(so::load(kind, clip, self.dir.join(&id).join(rel), format!("{id}/{}", d.file))?);
+                let file = self.own_file(&id, "script_overrides", &d.file)?;
+                out.push(so::load(kind, clip, file, format!("{id}/{}", d.file))?);
             }
         }
         Ok(out)
@@ -224,6 +230,33 @@ impl Mods {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::nucleus::installed::tests::Tmp;
+
+    /// The players' identities leave a skin mod out: none of its files may stand in for one of the disc's.
+    #[test]
+    fn a_costumes_file_answers_by_its_whole_path_only() {
+        let t = Tmp::new("skin-names");
+        t.put("s/mod.json", r#"{"kind":"skin"}"#);
+        t.put("s/files/Skins/x/PlFx.dat", "x");
+        let m = Mods::open(&t.0, None).unwrap();
+        assert!(m.files_in_skins_only(0) && m.lookup("skins/x/PlFx.dat").is_some());
+        assert_eq!(m.lookup("PlFx.dat"), None);
+    }
+
+    #[test]
+    fn an_override_names_a_file_that_the_identity_covers() {
+        let t = Tmp::new("override-names");
+        for file in ["a/.x/b.dat", "../b.dat", "/b.dat", "C:b.dat"] {
+            let list = format!(r#"[{{"fighter":"marth","clip":{{"row":1}},"file":"{file}"}}]"#);
+            t.put("m/mod.json", &format!(r#"{{"anim_overrides":{list},"script_overrides":{list}}}"#));
+            let m = Mods::open(&t.0, None).unwrap();
+            let errs = [("anim_overrides", m.anim_overrides().err()), ("script_overrides", m.script_overrides().err())];
+            for (key, e) in errs {
+                let want = format!("mod m: {key}: \"{file}\" must be a path inside the mod folder");
+                assert!(e.as_ref().is_some_and(|e| e.starts_with(&want)), "{want}: {e:?}");
+            }
+        }
+    }
 
     #[test]
     fn resolve_and_overlay() {

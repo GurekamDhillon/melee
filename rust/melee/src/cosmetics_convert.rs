@@ -311,8 +311,8 @@ pub fn picks(ck: i32) -> Vec<(u8, u8)> {
     MEM.try_with(|m| {
         for i in m.1.items.iter().filter(|i| i.pick && is_for(i, ck)) {
             let (Some((_, colour)), Some(row)) = (slot_of(&i.file), rows.iter().find(|r| is_mod(i, &r.0))) else { continue };
-            // both halves of a pair may be chosen
-            out.entry(colour as u8).or_insert(row.1);
+            // the newest: a half chosen later made another pair
+            out.insert(colour as u8, row.1);
         }
     });
     out.into_iter().collect()
@@ -321,7 +321,12 @@ pub fn picks(ck: i32) -> Vec<(u8, u8)> {
 /// The player took `costume` off: its colour is the game's own again.
 pub fn drop_pick(ck: i32, costume: u8) {
     let Some((key, _)) = rows(ck).into_iter().find(|r| r.1 == costume) else { return };
-    let drop = move |r: &mut Record| r.items.iter_mut().filter(|i| is_mod(i, &key)).for_each(|i| i.pick = false);
+    let drop = move |r: &mut Record| {
+        let at = |i: &Item| slot_of(&i.file).map(|s| (main_of(s.0), s.1));
+        // with any older pick of that colour
+        let off: Vec<_> = r.items.iter().filter(|i| i.pick && is_mod(i, &key)).map(at).collect();
+        r.items.iter_mut().filter(|i| off.contains(&at(i))).for_each(|i| i.pick = false);
+    };
     MEM.try_with(|m| drop(&mut m.1));
     let _ = std::thread::Builder::new().name("old skins".into()).spawn(move || {
         let _s = melee_engine::arena::SysScope::enter();
@@ -621,25 +626,50 @@ mod tests {
         assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (2, 0));
     }
 
+    const ZELDA: i32 = 18;
+    /// The game's skins: costumes from 5 up.
+    fn registry(skins: &[(i32, SkinSource)]) {
+        let mut reg = skins_host::Reg::default();
+        for &(fk, source) in skins {
+            reg.add(&skins_host::Costume { fk, order: reg.c.len() as i32, source: Some(source), ..Default::default() });
+        }
+        reg.finalize(&|_| 5, &|_| None);
+        skins_host::install_for_test(Some(reg));
+    }
+    #[track_caller]
+    fn is(ck: i32, want: &[(u8, u8)]) {
+        soon(|| picks(ck) == want);
+    }
+
+    /// Zelda was chosen and converted alone; later the player chose a Sheik for the same colour.
+    #[test]
+    fn the_newer_pick_wins() {
+        let _one = crate::skin_exchange::tests::REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        let t = Setup::new("newer", &[("plzdre", "A", 1)]);
+        t.convert(&[("plzdre", "A")]);
+        t.put("skins/plskre/B.dat", &dat("plskre", 2));
+        let r = t.convert(&[("plzdre", "A"), ("plskre", "B")]);
+        MEM.with(|m| *m = (t.mods(), r));
+        registry(&[200, 2].map(|sheik| (19, SkinSource::local(sha("plzdre", 1), Some(sha("plskre", sheik))))));
+        is(ZELDA, &[(1, 6)]);
+        // taken off, the older one does not come back
+        drop_pick(ZELDA, 6);
+        soon(|| Record::load(&t.mods()).unwrap().items.iter().all(|i| !i.pick));
+        skins_host::install_for_test(None);
+    }
+
     #[test]
     fn picks_follow_the_hash() {
         const ROY: i32 = 23;
-        const ZELDA: i32 = 18;
         let _one = crate::skin_exchange::tests::REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
         let t = Setup::new("picks", &[("plfebu", "Blue", 1), ("plfere", "Red", 2), ("plfere", "Spare", 3), ("plsknr", "Night", 4)]);
         t.put("skins/plfegr/Bad.dat", b"not a costume");
         let r = t.convert(&[("plfebu", "Blue"), ("plfere", "Red"), ("plsknr", "Night")]);
         MEM.with(|m| *m = (t.mods(), r));
-        // the registry, another skin first
-        let mut reg = skins_host::Reg::default();
+        // another skin first
         let old = |slot, tex| SkinSource::local(sha(slot, tex), None);
         let zelda = SkinSource::local(sha("plzdnr", 200), Some(sha("plsknr", 4)));
-        for (fk, source) in [(26, SkinSource::local([9; 32], None)), (26, old("plfere", 2)), (26, old("plfere", 3)), (26, old("plfebu", 1)), (19, zelda)] {
-            reg.add(&skins_host::Costume { fk, order: reg.c.len() as i32, source: Some(source), ..Default::default() });
-        }
-        reg.finalize(&|_| 5, &|_| None);
-        skins_host::install_for_test(Some(reg));
-        let is = |ck, want: &[(u8, u8)]| soon(|| picks(ck) == want);
+        registry(&[(26, SkinSource::local([9; 32], None)), (26, old("plfere", 2)), (26, old("plfere", 3)), (26, old("plfebu", 1)), (19, zelda)]);
         is(ROY, &[(1, 6), (2, 8)]);
         is(ZELDA, &[(0, 5)]);
         drop_pick(ROY, 6);

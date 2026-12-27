@@ -305,6 +305,8 @@ unsafe fn build_model() -> [Row; OPTION_ROWS] {
     rows
 }
 const BODY: i32 = 2;
+/// In a row, counted from its holder: the plate's right end.
+const PLATE_END: i32 = 6;
 
 unsafe fn load(desc: *mut StaticModelDesc) -> *mut HSD_JObj {
     let tree = HSD_JObjLoadJoint((*desc).joint);
@@ -330,6 +332,11 @@ unsafe extern "C" fn model_run(g: *mut HSD_GObj) {
         let on = v.lit == Some(i);
         let run = |j, mut a: AnimLoopSettings| mn_8022ED6C(j, &raw mut a);
         run(r.plate, PLATE[(i == CLEAR) as usize][on as usize]);
+        if i == CLEAR {
+            // the rules page's plate grows when lit, here past the panel's inner frame: its end stays where the others' are
+            let end = |r: &Row| joint_no(r.holder, PLATE_END);
+            super::hsd::HSD_JObjSetTranslateX(end(r), (*end(&v.rows[SORT])).translate.x);
+        }
         if on {
             run(r.glow, GLOW);
             run(r.arrows, ARROWS);

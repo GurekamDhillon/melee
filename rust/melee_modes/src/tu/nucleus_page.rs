@@ -70,7 +70,7 @@ impl PageQuery {
     pub fn filters(&self, max: usize) -> Vec<String> {
         let mut parts = Vec::new();
         if !self.text.is_empty() {
-            parts.push(format!("\"{}\"", self.text.to_ascii_uppercase()));
+            parts.push(format!("Search: {}", self.text.to_ascii_uppercase()));
         }
         parts.extend(self.used_fighter().and_then(|f| FIGHTERS.get(f as usize)).map(|f| f.to_string()));
         if self.can_install {
@@ -485,14 +485,15 @@ mod tests {
         q.sort = Sort::Title;
         assert!(q.filters(20).is_empty());
         q.text = "cool".into();
-        assert_eq!(q.filters(20), ["\"COOL\""]);
+        assert_eq!(q.filters(20), ["Search: COOL"]);
         q.fighter = Some(24);
         q.can_install = true;
-        assert_eq!(q.filters(20), ["\"COOL\"", "Mr. Game and Watch", CAN_INSTALL]);
+        assert_eq!(q.filters(20), ["Search: COOL", "Mr. Game and Watch", CAN_INSTALL]);
         q.text = "x".repeat(24);
         assert!(q.filters(20).iter().all(|f| f.len() <= 20 && in_font(f)));
+        assert_eq!(q.filters(20)[0], "Search: XXXXXXXXX...");
         q.tab = Tab::Stages;
-        assert_eq!(q.filters(40), [format!("\"{}\"", "X".repeat(24)), CAN_INSTALL.to_string()]);
+        assert_eq!(q.filters(40), [format!("Search: {}", "X".repeat(24)), CAN_INSTALL.to_string()]);
     }
 
     #[test]

@@ -1379,6 +1379,8 @@ impl RetailPlay {
         if let Some(u) = self.ui.as_mut() {
             // the native layers into the mods' batch: the set flow (MENU), then the settings overlay (MODAL)
             let (sf, ov) = (&mut self.setflow, self.settings.as_mut());
+            // Z is the Nucleus menu page's while that is up: the browser mod must not open over its keyboard
+            u.withhold_z(melee_modes::tu::mnnucleus::up());
             u.present_with(&pres_frame, |b, a| {
                 // the layer's art cache grows on first use: the system heap, never the arena (a rollback run)
                 let _h = SysHeap::enter();

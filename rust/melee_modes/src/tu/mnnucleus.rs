@@ -24,6 +24,7 @@ use super::nucleus_card::{card_joint, card_joint_shape, set_card_image, Shape};
 use super::nucleus_page::{fit, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Row, Tab, LINES, PIC_H, PIC_W};
 use crate::oracle::Va;
 use core::ptr::{addr_of_mut, null, null_mut};
+use core::sync::atomic::{AtomicBool, Ordering};
 use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc, HSD_GObj_JObjKind};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0};
 use melee_runtime::tu::hsd_3A76::HSD_SisLib_8040CB00;
@@ -80,6 +81,8 @@ const FILTERS_MAX: usize = 20;
 const HINT_X: f32 = 5.3;
 const HINT_Y: f32 = -4.1;
 const HINT_STEP: f32 = 0.95;
+/// Small enough to end clear of the panel's inner frame, which slants in here.
+const HINT_FONT: f32 = 0.0205;
 const HINTS: [&str; 2] = ["Y: Sort and filter", "Z: Search"];
 const STATUS_BUF: usize = 256;
 
@@ -275,6 +278,8 @@ struct View {
 }
 
 static mut VIEW: Option<View> = None;
+/// From the page's opening until the main menu takes input again, whichever of its screens is up.
+static UP: AtomicBool = AtomicBool::new(false);
 /// The filters last used, kept until the game closes.
 static mut LAST: Option<PageQuery> = None;
 /// The list, while one of its two pages has the screen; the host is still open.
@@ -297,6 +302,7 @@ static mut CON_EV: StaticModelDesc = StaticModelDesc { joint: null_mut(), animjo
 /// The main menu's NUCLEUS row was picked. The caller frees its own think object, as for any page.
 pub unsafe fn open() {
     finish_now();
+    UP.store(true, Ordering::Relaxed);
     let page = Page::new(LAST.clone().unwrap_or_default());
     if let Some(h) = host() {
         (h.open)(&page.query);
@@ -382,8 +388,16 @@ unsafe fn leave(away: bool) {
     v.left = Some((texts_free(&[t.rows, t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]), 0));
 }
 
+/// The page or one of its own pages has the menu, and Z.
+pub fn up() -> bool {
+    UP.load(Ordering::Relaxed)
+}
+
 /// Once a frame from the menu scene: when the engine has destroyed the page's objects, drop the rest and report.
 pub unsafe fn tick() {
+    if mn_804A04F0.cur_menu as i32 == MENU_KIND_MAIN as i32 && mn_804D6BC8.cooldown == 0 {
+        UP.store(false, Ordering::Relaxed);
+    }
     super::mnnucleus_options::tick();
     super::mnnucleus_search::tick();
     tick_list();
@@ -406,6 +420,7 @@ unsafe fn tick_list() {
 
 /// The scene is ending, or the page is opened again before the last visit was cleared away: free everything now.
 pub unsafe fn finish_now() {
+    UP.store(false, Ordering::Relaxed);
     super::mnnucleus_options::finish_now();
     super::mnnucleus_search::finish_now();
     if let Some(h) = AWAY.take().and(host()) {
@@ -570,9 +585,9 @@ impl View {
         for i in 0..self.shown.filters.len() {
             HSD_SisLib_803A6B98(t.filters, 0.0, i as f32 * HINT_STEP / TABS_FONT, Some(""));
         }
-        t.hints = text(HINT_X, -HINT_Y - 16.0 * TABS_FONT, TABS_FONT, DIM);
+        t.hints = text(HINT_X, -HINT_Y - 16.0 * HINT_FONT, HINT_FONT, DIM);
         for (i, h) in HINTS.into_iter().enumerate() {
-            HSD_SisLib_803A6B98(t.hints, 0.0, i as f32 * HINT_STEP / TABS_FONT, Some(h));
+            HSD_SisLib_803A6B98(t.hints, 0.0, i as f32 * HINT_STEP / HINT_FONT, Some(h));
         }
         self.bar.build();
     }

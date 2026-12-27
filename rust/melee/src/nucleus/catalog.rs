@@ -828,6 +828,8 @@ pub struct SyncState {
     pub since: i64,
     pub last_poll: i64,
     pub next_ok: i64,
+    /// The wait until `next_ok` follows a sync that was stopped (the player went online), not one that failed.
+    pub stopped: bool,
     pub full: bool,
     pub cursor: String,
     pub pages: u32,
@@ -839,8 +841,8 @@ pub struct SyncState {
 impl SyncState {
     pub fn to_json(&self) -> String {
         format!(
-            "{{\"schema\":{CACHE_SCHEMA},\"t0\":{},\"since\":{},\"last_poll\":{},\"next_ok\":{},\"full\":{},\"cursor\":{}}}\n",
-            self.t0, self.since, self.last_poll, self.next_ok, self.full as i32, q(&self.cursor)
+            "{{\"schema\":{CACHE_SCHEMA},\"t0\":{},\"since\":{},\"last_poll\":{},\"next_ok\":{},\"stopped\":{},\"full\":{},\"cursor\":{}}}\n",
+            self.t0, self.since, self.last_poll, self.next_ok, self.stopped as i32, self.full as i32, q(&self.cursor)
         )
     }
     pub fn from_json(t: &str) -> SyncState {
@@ -853,6 +855,7 @@ impl SyncState {
             since: gnum(&j, "since", 0),
             last_poll: gnum(&j, "last_poll", 0),
             next_ok: gnum(&j, "next_ok", 0),
+            stopped: gnum(&j, "stopped", 0) != 0,
             full: gnum(&j, "full", 0) != 0,
             cursor: gstr(&j, "cursor").to_string(),
             ..Default::default()
@@ -874,16 +877,22 @@ pub trait SyncIo {
     fn with_cat<R>(&self, f: impl FnOnce(&mut Catalog) -> R) -> R;
 }
 
+/// [`get_backoff`]'s status when it was stopped before the site had failed to answer.
+const STOPPED: u32 = u32::MAX;
+
 /// GET with the API's back-off: 429 / 5xx / no answer wait (Retry-After when given, else 5, 15, 45, 135 s capped at
 /// 120) and retry up to 5 times; another 4xx stops. Ok(body) on a 200.
 fn get_backoff(io: &impl SyncIo, url: &str, list: bool) -> Result<Vec<u8>, (String, u32)> {
     let mut wait = 5u64;
-    let mut last = 0;
+    let mut last = STOPPED;
     for attempt in 0..5 {
         if io.stop() {
-            return Err(("Stopped.".into(), 0));
+            return Err(("Stopped.".into(), last));
         }
         let r = io.fetch(url);
+        if r.status == 0 && io.stop() {
+            return Err(("Stopped.".into(), last)); // cut short: not the site's silence
+        }
         last = r.status;
         if list && (r.status == 0 || r.status == 200 || r.status >= 500) {
             io.reached(r.status == 200);
@@ -979,8 +988,9 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
     }
     let start = now;
     macro_rules! fail {
-        ($m:expr) => {{
+        ($m:expr, $status:expr) => {{
             s.msg = $m;
+            s.stopped = $status == STOPPED;
             s.next_ok = io.now() + POLL_SECONDS;
             io.checkpoint(s);
             return Err(());
@@ -996,9 +1006,9 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
             let url = if s.cursor.is_empty() { format!("{base}/mods?limit={PAGE_LIMIT}") } else { format!("{base}/mods?limit={PAGE_LIMIT}&cursor={}", urlenc(&s.cursor)) };
             let body = match get_backoff(io, &url, true) {
                 Ok(b) => b,
-                Err((m, _)) => fail!(m),
+                Err((m, why)) => fail!(m, why),
             };
-            let Some((_, next, total)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into()) };
+            let Some((_, next, total)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
             s.pages += 1;
             s.total = total.unwrap_or(s.total);
             s.cursor = next.clone();
@@ -1024,9 +1034,9 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
         let cur = if next.is_empty() { String::new() } else { format!("&cursor={}", urlenc(&next)) };
         let body = match get_backoff(io, &format!("{base}/mods?limit={PAGE_LIMIT}&updated_since={enc}{cur}"), true) {
             Ok(b) => b,
-            Err((m, _)) => fail!(m),
+            Err((m, why)) => fail!(m, why),
         };
-        let Some((_, nx, _)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into()) };
+        let Some((_, nx, _)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
         let n = io.with_cat(|c| c.m.len());
         io.progress("Checking for changes", n, 0);
         next = nx;
@@ -1040,9 +1050,9 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
         io.sleep_ms(700);
         let body = match get_backoff(io, &format!("{base}/mods/removed?limit=1000&since={enc}{cur}"), true) {
             Ok(b) => b,
-            Err((m, _)) => fail!(m),
+            Err((m, why)) => fail!(m, why),
         };
-        let Some((_, nx, _)) = apply_page(io, &body, true) else { fail!("SSBM Nucleus sent something unreadable.".into()) };
+        let Some((_, nx, _)) = apply_page(io, &body, true) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
         next = nx;
         if next.is_empty() {
             break;

@@ -125,10 +125,10 @@ impl Inner {
     fn list_key(&self) -> (u64, u64) {
         (self.query_ver, self.cat.version)
     }
-    /// The last session's sync state: its failure still counts while the wait after it is not over.
+    /// The last session's sync state: its failure still counts while the wait after it is not over. A stop is none.
     fn saved_state(&mut self, s: &SyncState) {
         self.sync = s.clone();
-        self.sync_failed = catalog::now() < s.next_ok;
+        self.sync_failed = catalog::now() < s.next_ok && !s.stopped;
     }
     /// True when this changed it.
     fn set_failed(&mut self, on: bool) -> bool {
@@ -308,7 +308,8 @@ impl Engine {
         let installed = g.installed;
         // a list not built yet from what was loaded is not an empty catalog
         let loaded = g.loaded && !(g.all.is_empty() && g.list_built != g.list_key());
-        let (syncing, sync_failed) = (g.syncing || g.sync_want != 0, g.sync_failed);
+        // a saved failure is told with the saved list, not before it
+        let (syncing, sync_failed) = (g.syncing || g.sync_want != 0, g.sync_failed && loaded);
         Some(View { results: g.view.clone(), queue, state, installed, query: g.view_query.clone(), all: g.all.clone(), loaded, syncing, sync_failed })
     }
 
@@ -594,7 +595,7 @@ fn sync_once(sh: &Shared, force: bool) {
         g.sync_msg = if rc == Ok(true) { String::new() } else { s.msg.clone() };
         match rc {
             Ok(true) => (g.sync_ok, g.sync_failed) = (true, false),
-            Err(()) if !sh.stopped() => g.sync_failed = true,
+            Err(()) if !s.stopped => g.sync_failed = true,
             _ => {} // skipped or stopped: the last outcome stands
         }
         if rc.is_ok() && s.full {
@@ -1316,6 +1317,58 @@ mod tests {
         assert!(g.sync_failed);
         g.saved_state(&SyncState::default());
         assert!(!g.sync_failed);
+    }
+
+    /// A saved failure waits for the saved list: a frame before it is built is still loading.
+    #[test]
+    fn a_saved_failure_waits_for_the_saved_list() {
+        let mut e = Engine::for_test(&[]);
+        let failed = SyncState { next_ok: catalog::now() + 300, ..Default::default() };
+        e.sh.lock().saved_state(&failed);
+        e.sh.lock().cat.apply(&crate::cosmetics_import::Json::parse(&test_mod(1, "costume", "Red Fox", FOX)).unwrap());
+        let v = e.view().unwrap();
+        assert!(!v.loaded && !v.sync_failed);
+        e.built();
+        let v = e.view().unwrap();
+        assert!(v.loaded && v.sync_failed && v.all.len() == 1);
+        // nothing was ever saved: that is told
+        let mut e = Engine::for_test(&[]);
+        e.sh.lock().saved_state(&failed);
+        let v = e.view().unwrap();
+        assert!(v.loaded && v.sync_failed && v.all.is_empty());
+    }
+
+    /// Going online stops a sync. That is no failure after a restart, but the ten minutes still count.
+    #[test]
+    fn a_stopped_sync_is_not_a_saved_failure() {
+        let after_restart = |e: &Engine| {
+            let mut g = Inner::default();
+            g.saved_state(&SyncState::from_json(&e.sh.lock().sync.to_json()));
+            (g.sync_failed, g.sync.next_ok > catalog::now() + 500)
+        };
+        // before a request
+        let mut e = Engine::for_test(&[]);
+        let seen = site(&mut e, |_| 200);
+        e.set_online(true);
+        assert!(!sync_later(&mut e) && seen.lock().unwrap().is_empty());
+        assert_eq!(after_restart(&e), (false, true));
+        e.set_online(false);
+        sync_once(&e.sh, false);
+        assert!(seen.lock().unwrap().is_empty(), "still too soon");
+        // the request itself was cut short
+        let mut e = Engine::for_test(&[]);
+        Arc::get_mut(&mut e.sh).unwrap().get = Box::new(|sh, _| {
+            sh.online.store(true, Relaxed);
+            http::Resp::default()
+        });
+        assert!(!sync_later(&mut e));
+        assert_eq!(after_restart(&e), (false, true));
+        // the site had already failed when the player went online: that stands
+        let mut e = Engine::for_test(&[]);
+        site(&mut e, |_| 503);
+        Arc::get_mut(&mut e.sh).unwrap().sleep = |sh, _| sh.online.store(true, Relaxed);
+        assert!(sync_later(&mut e));
+        assert_eq!(after_restart(&e), (true, true));
     }
 
     /// A download moving on is news for the panel's records, not a new list; neither is a sync that brought the same.

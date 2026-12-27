@@ -71,6 +71,8 @@ struct Search {
 struct Left {
     texts: [*mut HSD_Text; 3],
     frames: u32,
+    /// How far right of the side keys their outline stands.
+    outline: f32,
 }
 
 static mut SEARCH: Option<Search> = None;
@@ -128,9 +130,16 @@ pub unsafe fn open(q: &PageQuery) {
     eprintln!("nucleus search: open, text {:?}", q.text);
 }
 
+/// Joints of the keyboard: the outline round the side keys, and those keys.
+const OUTLINE: usize = 1;
+const SIDE_KEYS: usize = 6;
+unsafe fn joint_x(data: *mut NameNewEntry, n: usize) -> f32 {
+    (*((*data).jobjs[n] as *mut HSD_JObj)).translate.x
+}
+
 unsafe fn leaving(data: *mut NameNewEntry) {
     if let Some(s) = SEARCH.as_mut() {
-        s.left = Some(Left { texts: [(*data).key_text, (*data).name_disp_text, (*data).desc_text], frames: 0 });
+        s.left = Some(Left { texts: [(*data).key_text, (*data).name_disp_text, (*data).desc_text], frames: 0, outline: joint_x(data, OUTLINE) - joint_x(data, SIDE_KEYS) });
     }
 }
 
@@ -164,6 +173,11 @@ const CARET_W: f32 = 0.4;
 pub unsafe fn tick() {
     let Some(l) = SEARCH.as_mut().and_then(|s| s.left.as_mut()) else { return };
     l.frames += 1;
+    if !KEYBOARD.is_null() {
+        // the outline has no exit of its own: it stood there empty until the keyboard was gone
+        let data = (*KEYBOARD).user_data as *mut NameNewEntry;
+        super::hsd::HSD_JObjSetTranslateX((*data).jobjs[OUTLINE] as *mut HSD_JObj, joint_x(data, SIDE_KEYS) + l.outline);
+    }
     if KEYBOARD.is_null() || l.frames > 60 {
         let texts = l.texts.iter().filter(|&&t| !t.is_null() && text_alive(t)).count();
         eprintln!("nucleus search: closed, gobjs {}, texts {texts}", !KEYBOARD.is_null() as u32);

@@ -313,6 +313,42 @@ fn capture_rules() {
     assert_eq!(s.capture(0, 0, CAP_KEYBOARD), Err(GD_EOFFLINE));
 }
 
+/// While the Nucleus menu page is up, Z is its own: a closed panel does not see it, and a press that began there stays
+/// unseen until it is let go. Other mods, other ports and an open panel are left alone.
+#[test]
+fn z_is_withheld_from_a_closed_panel() {
+    let mut s = shared();
+    s.features.push(FEATURE_UI_INPUT | FEATURE_UI_HOST | crate::trust::FIRST_PARTY);
+    let press = |s: &mut Shared, b: u16| {
+        s.edges[0] = b & !s.pads[0].button;
+        s.pads[0].button = b;
+    };
+    let sees = |s: &Shared, m: u16| { let (p, e) = s.pad_for(m, 0); (p.button, e) };
+    // not on the page
+    press(&mut s, PAD_Z);
+    s.withhold_z(false);
+    assert_eq!(sees(&s, 1), (PAD_Z, PAD_Z));
+    press(&mut s, 0);
+    // on the page
+    s.withhold_z(true);
+    press(&mut s, PAD_Z | PAD_A);
+    s.withhold_z(true);
+    assert_eq!((sees(&s, 1), sees(&s, 0)), ((PAD_A, PAD_A), (PAD_Z | PAD_A, PAD_Z | PAD_A)));
+    // the page is left with Z held; the next press is the panel's
+    press(&mut s, PAD_Z);
+    s.withhold_z(false);
+    assert_eq!(sees(&s, 1), (0, 0));
+    press(&mut s, 0);
+    s.withhold_z(false);
+    press(&mut s, PAD_Z);
+    s.withhold_z(false);
+    assert_eq!(sees(&s, 1), (PAD_Z, PAD_Z));
+    // a panel that is open keeps its input
+    s.withhold_z(true);
+    s.capture(1, 0xF, CAP_EXCLUSIVE | CAP_KEYBOARD).unwrap();
+    assert_eq!(sees(&s, 1).0, PAD_Z);
+}
+
 #[test]
 fn node_navigation() {
     let mut t = Tree::default();

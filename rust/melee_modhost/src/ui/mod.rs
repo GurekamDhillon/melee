@@ -116,6 +116,10 @@ pub struct Shared {
     pub in_match: bool,
     pub caps: Vec<Capture>,
     next_token: u32,
+    /// The game's own page has Z (the Nucleus menu page's search): a closed UI_HOST panel does not see the button, nor
+    /// draws its hint that Z opens it. `z_held`: ports whose press began there, until it is let go.
+    pub z_off: bool,
+    pub z_held: [bool; 4],
     /// This present's pads before any mask (the game's clamp already applied by PADRead), and the new presses.
     pub pads: [PADStatus; 4],
     pub prev_buttons: [u16; 4],
@@ -242,6 +246,8 @@ impl Shared {
             in_match: false,
             caps: Vec::with_capacity(16),
             next_token: 1,
+            z_off: false,
+            z_held: [false; 4],
             pads: [PADStatus::zeroed(); 4],
             prev_buttons: [0; 4],
             edges: [0; 4],
@@ -352,6 +358,29 @@ impl Shared {
     /// The in-game browser is open: a UI_HOST mod holds the keyboard.
     pub fn host_panel_open(&self) -> bool {
         self.caps.iter().any(|c| !c.released && c.flags & CAP_KEYBOARD != 0 && self.features[c.module as usize] & FEATURE_UI_HOST != 0)
+    }
+
+    /// See `z_off`.
+    pub fn withhold_z(&mut self, on: bool) {
+        self.z_off = on;
+        for p in 0..4 {
+            self.z_held[p] = self.pads[p].button & nodes::PAD_Z != 0 && (on || self.z_held[p]);
+        }
+    }
+
+    /// A UI_HOST mod whose panel is closed. An open one keeps all its input.
+    fn closed_panel(&self, module: u16) -> bool {
+        self.features[module as usize] & FEATURE_UI_HOST != 0 && !self.host_panel_open()
+    }
+
+    /// What `gd_ui_pad` tells a mod of a port: the pad and its new presses.
+    pub fn pad_for(&self, module: u16, p: usize) -> (PADStatus, u16) {
+        let (mut pad, mut edges) = (self.pads[p], self.edges[p]);
+        if self.z_held[p] && self.closed_panel(module) {
+            pad.button &= !nodes::PAD_Z;
+            edges &= !nodes::PAD_Z;
+        }
+        (pad, edges)
     }
 
     /// Ports the game must not see this frame: exclusive captures (local ports only, not in an online match) and a
@@ -504,6 +533,9 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         let sh = &mut *sh;
         let Some(buf) = m.data(&c).get(ptr as usize..(ptr as usize).saturating_add(len as usize)) else { return GD_EINVAL };
         let module = d.module;
+        if sh.z_off && sh.closed_panel(module) {
+            return GD_OK;
+        }
         let vector = d.features & FEATURE_UI_VECTOR != 0;
         if sh.batch.audit.is_some() {
             // the window's sides in band units, for the audit's off-screen check
@@ -977,7 +1009,8 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
             if port > 3 || !sh.caps.iter().any(|x| x.module == m && !x.released && x.ports >> port & 1 != 0) {
                 return GD_ESTATE;
             }
-            pad_bytes(&sh.pads[port as usize], sh.edges[port as usize])
+            let (pad, edges) = sh.pad_for(m, port as usize);
+            pad_bytes(&pad, edges)
         };
         if write_bytes(&mut c, out, &b) { GD_OK } else { GD_EINVAL }
     });
@@ -1823,6 +1856,11 @@ impl PresHost {
     /// A host overlay holds the pads (gd_ui_pad answers GD_ESTATE to every mod meanwhile).
     pub fn set_native_modal(&mut self, on: bool) {
         self.shared.borrow_mut().native_modal = on;
+    }
+
+    /// Before each present: whether the game's own page has Z (`Shared::z_off`).
+    pub fn withhold_z(&mut self, on: bool) {
+        self.shared.borrow_mut().withhold_z(on);
     }
 
     pub fn keyboard_wanted(&self) -> bool {

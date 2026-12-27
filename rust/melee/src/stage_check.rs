@@ -542,8 +542,8 @@ pub fn looks_only(disc: &[u8], file: &[u8]) -> Check {
     Ok(())
 }
 
+#[derive(Clone)]
 pub struct Verdict {
-    #[allow(dead_code)] // the match compares it with the file it is about to load
     pub sha256: [u8; 32],
     /// None: it changes only the look.
     pub why: Option<&'static str>,
@@ -578,7 +578,6 @@ pub fn verdict(mods: &Path, name: &str, file: &Path, disc: &mut dyn FnMut(&str) 
 }
 
 /// Every file of the mod is a stage file that changes only the look.
-#[allow(dead_code)] // the search on Slippi asks
 pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> bool {
     let (dir, mut files) = (mods.join(id), Vec::new());
     crate::nucleus::install::list_files(&dir, "", 0, &mut files);
@@ -589,7 +588,7 @@ pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Op
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::nucleus::installed::tests::Tmp;
     use melee_runtime::dat::DatBuilder;
@@ -597,7 +596,7 @@ mod tests {
 
     /// A made-up stage: named blocks, the pointers between them and the public names.
     #[derive(Clone)]
-    struct Stage {
+    pub(crate) struct Stage {
         blocks: Vec<(&'static str, Vec<u8>)>,
         /// (block, place in it, block it leads to)
         ptrs: Vec<(&'static str, usize, &'static str)>,
@@ -605,7 +604,7 @@ mod tests {
     }
 
     impl Stage {
-        fn new() -> Stage {
+        pub(crate) fn new() -> Stage {
             let blocks = [
                 // the ground: {vertices, how many}
                 ("coll", 0x2C), ("vertices", 0x10), ("params", 0xDC), ("yakumono", 8),
@@ -662,7 +661,7 @@ mod tests {
             }
             s
         }
-        fn put(&mut self, block: &str, at: usize, v: u32) {
+        pub(crate) fn put(&mut self, block: &str, at: usize, v: u32) {
             let b = &mut self.blocks.iter_mut().find(|b| b.0 == block).unwrap().1;
             b[at..at + 4].copy_from_slice(&v.to_be_bytes());
         }
@@ -671,7 +670,7 @@ mod tests {
             self.ptrs.retain(|p| (p.0, p.1) != (block, at));
             self.ptrs.push((block, at, to));
         }
-        fn dat(&self) -> Vec<u8> {
+        pub(crate) fn dat(&self) -> Vec<u8> {
             let mut d = DatBuilder::new();
             let mut at = HashMap::new();
             for (name, b) in &self.blocks {

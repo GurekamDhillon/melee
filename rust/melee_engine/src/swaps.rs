@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 /// One file of a mod, read and hashed by a worker.
 #[derive(Clone, PartialEq, Debug)]
-pub struct File {
+pub struct ModFile {
     pub mod_id: String,
     pub sha256: [u8; 32],
     pub bytes: Arc<[u8]>,
@@ -18,7 +18,7 @@ pub struct File {
 struct Row {
     path: String,
     entry: i32,
-    file: File,
+    file: ModFile,
 }
 
 #[derive(Default)]
@@ -41,7 +41,7 @@ fn find<'a>(t: &'a Table, path: &str) -> Option<&'a Row> {
 
 /// From now on `file` answers for disc file `path`. None: the disc's again, or what was mounted at boot. `at_load`: a
 /// stage is about to load, so only a rollback session refuses it. Everyone else also waits for the match to end.
-pub fn set(path: &str, file: Option<File>, at_load: bool) -> Result<(), &'static str> {
+pub fn set(path: &str, file: Option<ModFile>, at_load: bool) -> Result<(), &'static str> {
     if at_load { crate::skins_host::no_session() } else { crate::skins_host::between_matches() }?;
     TABLE.with(|t| {
         t.rows.retain(|r| !r.path.eq_ignore_ascii_case(key(path)));
@@ -54,7 +54,7 @@ pub fn set(path: &str, file: Option<File>, at_load: bool) -> Result<(), &'static
     Ok(())
 }
 
-fn number(t: &mut Table, path: &str, f: &File) -> i32 {
+fn number(t: &mut Table, path: &str, f: &ModFile) -> i32 {
     let known = t.numbers.iter().position(|(p, m, sha)| p == path && *m == f.mod_id && *sha == f.sha256);
     let at = known.unwrap_or_else(|| {
         t.numbers.push((path.to_string(), f.mod_id.clone(), f.sha256));
@@ -64,7 +64,7 @@ fn number(t: &mut Table, path: &str, f: &File) -> i32 {
 }
 
 /// The number `file` has or will have for `path`, for a hint ahead of [`set`].
-pub fn number_of(path: &str, file: &File) -> i32 {
+pub fn number_of(path: &str, file: &ModFile) -> i32 {
     TABLE.with(|t| number(t, &key(path).to_ascii_lowercase(), file))
 }
 
@@ -100,8 +100,8 @@ pub fn new_match() {
 mod tests {
     use super::*;
 
-    fn file(id: &str, tag: u8) -> Option<File> {
-        Some(File { mod_id: id.into(), sha256: [tag; 32], bytes: vec![tag; 8].into() })
+    fn file(id: &str, tag: u8) -> Option<ModFile> {
+        Some(ModFile { mod_id: id.into(), sha256: [tag; 32], bytes: vec![tag; 8].into() })
     }
 
     #[test]

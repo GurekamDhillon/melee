@@ -1176,7 +1176,7 @@ fn hint_entry_gr(entry: i32, heap: i32, gr: Option<i32>) {
 }
 
 /// A look for stage `gr` that the coming load will put in the table for `path`.
-pub fn hint_look(path: &str, file: &crate::swaps::File, gr: i32) {
+pub fn hint_look(path: &str, file: &crate::swaps::ModFile, gr: i32) {
     hint_src(crate::swaps::number_of(path, file), Src::File(file.bytes.clone()), file.bytes.len(), -1, Some(gr), false, false)
 }
 

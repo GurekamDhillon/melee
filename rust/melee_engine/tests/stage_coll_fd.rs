@@ -1,6 +1,5 @@
 //! Step 9: FD collision on the engine (needs GW_ISO_VANILLA; vacuous without).
-mod stage_common;
-use stage_common::{boot, drop_box};
+use crate::stage_common::{boot, drop_box};
 
 #[test]
 fn final_destination_floor_stops_a_falling_box() {

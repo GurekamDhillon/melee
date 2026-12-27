@@ -15,8 +15,8 @@ Moved verbatim from RUST_PORT.md (original lines noted per block). Current truth
   gw_RB_Iterations; the transport's callbacks borrow the session, so the poll is hoisted).
 - `SyncTest<G>`: gw_snap.c's SyncTest on native snapshots (whole-state and curated hash compared at
   the start of each resimulated frame and at the end of the window).
-- Verified: `cargo test -p melee_net --test session_oracle` (rb_hash/rb_gen/rb_arrival vs the C cut
-  from gw_rollback.c, `oracle/rb_oracle.sh`), `--test session` (see the row). Snapshot lesson: the
+- Verified: `cargo test -p melee_net --test all session_oracle::` (rb_hash/rb_gen/rb_arrival vs the C cut
+  from gw_rollback.c, `oracle/rb_oracle.sh`), `--test all session::` (see the row). Snapshot lesson: the
   state is restored in place as bytes, so pointers into the fighters (e.g. CpuFighter.csP) stay valid;
   a snapshot that moved the Fighter would break them.
 - Not done: wiring into a game loop (needs a Sim that reads pads), the Slippi mode, and comparing

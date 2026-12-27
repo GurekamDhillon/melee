@@ -5,14 +5,16 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # two (catch-up) no longer move the inputs. Two pairs on the same scripts and seed, one headless (GX decoded in the
 # tick) and one windowed in a hidden window (rollback run: GX decoded on its thread, presented by ticket), must give the
 # same per-frame final hashes, host and guest alike.
-#   bash tools/rust-port/netplay/np_det_check.sh EXE OUTDIR      (needs GW_ISO_VANILLA; loopback only)
+#   bash tools/rust-port/netplay/np_det_check.sh EXE OUTDIR [CASE...]   (needs GW_ISO_VANILLA; loopback only)
+# CASE: play (the two pairs, side by side) or an hl-* pair of the end; default all. PORT: the first of the case's two UDP ports.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exe=$1; out=$2; mkdir -p "$out"
+exe=$1; out=$2; shift 2; mkdir -p "$out"
+cases=" ${*:-play hl-netplay-d2 hl-netplay-d0 hl-slippi-d2 hl-slippi-d0 hl-slippi-d0v2 hl-slippi-d2v4} "
+P=${PORT:-$((51300 + RANDOM % 600))}
 export MELEE_VOLUME=0 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_INPUT=n
 run() {
-  local name=$1; shift
-  local port=$((51600 + RANDOM % 300))
+  local name=$1 port=$2; shift 2
   local common=(play --iso "$GW_ISO_VANILLA" --time-secs 20 --np-lag-ms 30 --np-loss-pct 1 --max-frames 2400 "$@")
   MELEE_WINDOW_TITLE="np det: $name host" MELEE_PAD_SCRIPT="$here/np_fight.txt" "$exe" "${common[@]}" \
     --netplay host --np-bind 127.0.0.1 --np-port $port --match fox,2 --np-seed 4242 --np-hash-out "$out/$name-host.csv" >"$out/$name-host.log" 2>&1 &
@@ -36,8 +38,10 @@ run() {
     || { echo "FAIL $name: exit host $rh guest $rg"; return 1; }
 }
 fail=0
-run headless --headless --no-audio || fail=1
-run windowed || fail=1
+if [[ $cases == *" play "* ]]; then
+run headless $P --headless --no-audio & h=$!
+run windowed $((P + 1)) || fail=1
+wait $h || fail=1
 grep -q "GX decode on its thread" "$out/windowed-host.log" || { echo "FAIL windowed: the GX decode did not run on its thread"; fail=1; }
 # the feed starts with the match (rv29 H2: installed a tick late, the script's first frame was lost)
 for f in headless-host headless-guest windowed-host windowed-guest; do
@@ -52,13 +56,14 @@ for f in headless-guest windowed-host windowed-guest; do
   echo "headless-host vs $f: $c frames in both, $d with different hashes"
   [ "$d" -eq 0 ] && [ "$c" -gt 1000 ] || { echo "FAIL $f"; fail=1; }
 done
+fi
 # the headless pairs (rv32, rv36): `melee netplay` (native) and `melee slippi-netplay` with a script pressing from its
 # first frame (MELEE_PAD_SCRIPT through the scenario script, both ports): exit 0, host = guest final hashes, no session /
 # transport / Slippi desync, and on each side the pads it actually submitted: the first non-neutral one on online frame
 # delay + 1, held for exactly the script's first segment (index 0 starts on delay + 1: no frame repeated or skipped).
 # Native: delay 2 and 0 (the guest takes the host's). Slippi: 2/2, 0/0 and asymmetric 0 vs 2 and 2 vs 4 with lag and
-# loss. (NP_DET_HEADLESS=0 skips them)
-if [ "${NP_DET_HEADLESS:-1}" != 0 ]; then
+# loss.
+if [[ $cases == *" hl-"* ]]; then
   scr="$here/np_press_early.txt"
   export MELEE_PAD_SCRIPT="$scr" MELEE_PAD_CHANNELS=01
   # the script's first segment: its length and buttons (hex, as the log prints them)
@@ -73,8 +78,9 @@ if [ "${NP_DET_HEADLESS:-1}" != 0 ]; then
     echo "${f:-none} ${r:-none} ${b:-none}"
   }
   hpair() { # NAME KIND HOST_DELAY GUEST_DELAY [extra args...]
+    [[ $cases == *" $1 "* ]] || return 0
     local n=$1 kind=$2 hd=$3 gd=$4; shift 4
-    local p=$((51300 + RANDOM % 150)); local q=$((p + 150))
+    local p=$P q=$((P + 1))
     if [ "$kind" = netplay ]; then
       timeout 300 "$exe" netplay --host --port $p --delay $hd --frames 600 --max-seconds 200 "$@" --out "$out/$n-host.csv" >"$out/$n-host.log" 2>&1 &
       local h=$!; sleep 1

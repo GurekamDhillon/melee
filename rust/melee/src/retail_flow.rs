@@ -2678,7 +2678,7 @@ pub fn run(mut rp: RetailPlay, headless: bool) -> std::process::ExitCode {
             while n < limit && !rp.should_quit() {
                 rp.tick(&mut pads);
                 n += 1;
-                let due = t0 + std::time::Duration::from_micros(n * 16_667);
+                let due = t0 + std::time::Duration::from_micros(n * 16_667) / melee_core::dbgenv::speed();
                 let now = std::time::Instant::now();
                 if due > now {
                     std::thread::sleep(due - now);

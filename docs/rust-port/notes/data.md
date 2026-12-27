@@ -34,7 +34,7 @@ Moved verbatim from RUST_PORT.md (original lines noted per block). Current truth
 
 <!-- RUST_PORT.md lines 418-431 -->
 ## Platform track, step 5: mex-import (2026-10-21)
-- `tools/mex-import` (workspace member `../tools/mex-import`, bin `mex-import`; README there).
+- `rust/mex_import` (bin `mex-import`; README there).
   `import --vanilla V --mod M --name N --out DIR` writes gdmods = the mods-folder entries the C
   build mounts (`gw_mods.h`: `<id>/mod.json` + `<id>/files/<disc path>`), one per m-ex fighter and
   stage plus `<name>-base`, and `<name>.mex-code.{json,tsv}`: every m-ex code blob's loads/stores

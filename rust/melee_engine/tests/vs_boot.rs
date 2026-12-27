@@ -2,6 +2,7 @@
 #[path = "../../melee_core/test_support/disc.rs"]
 mod disc;
 #[cfg(feature = "guard")]
+#[path = "guard_alloc.rs"]
 mod guard_alloc;
 #[cfg(feature = "guard")]
 #[global_allocator]

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 description = "Platform layer: rollback netplay transport (port of pc/platform/gw_net.c: UDP, handshake, input exchange, time sync, checksums) + the rollback session/driver interface"
+autotests = false
 
 [dependencies]
 # Tracy zones only (melee_core::tracy; empty without the `profile-tracy` feature)
@@ -36,6 +37,9 @@ optional = true
 [dependencies.webpki-roots]
 version = "1"
 optional = true
+
+[[test]]
+name = "all"
 
 [lints]
 workspace = true

@@ -231,6 +231,7 @@ pub struct FixedStep {
 impl FixedStep {
     /// Add elapsed real time; return how many ticks are due (at most [`MAX_CATCH_UP`]).
     pub fn advance(&mut self, dt: Duration) -> u32 {
+        let dt = dt * melee_core::dbgenv::speed();
         if self.speed_ppm == 0 {
             self.acc += dt.as_nanos() as u64 * TICK_HZ;
         } else {
@@ -251,7 +252,7 @@ impl FixedStep {
     }
     /// Fraction of a tick accumulated plus `extra` real time not yet added, clamped below 1.
     pub fn alpha_after(&self, extra: Duration) -> f64 {
-        let a = (self.acc as u128 + extra.as_nanos() * TICK_HZ as u128) as f64 / NS as f64;
+        let a = (self.acc as u128 + (extra * melee_core::dbgenv::speed()).as_nanos() * TICK_HZ as u128) as f64 / NS as f64;
         a.min(0.999_999)
     }
     /// Drop the fraction accumulated (a long load tick: its wall time is not owed to the sim).
@@ -261,10 +262,10 @@ impl FixedStep {
     /// Time until the next tick is due.
     pub fn until_next(&self) -> Duration {
         if self.speed_ppm == 0 {
-            return Duration::from_nanos((NS - self.acc).div_ceil(TICK_HZ));
+            return Duration::from_nanos((NS - self.acc).div_ceil(TICK_HZ)) / melee_core::dbgenv::speed();
         }
         let rate = TICK_HZ as u128 * (1_000_000 + self.speed_ppm as i64) as u128;
-        Duration::from_nanos(((NS - self.acc) as u128 * 1_000_000).div_ceil(rate) as u64)
+        Duration::from_nanos(((NS - self.acc) as u128 * 1_000_000).div_ceil(rate) as u64) / melee_core::dbgenv::speed()
     }
     /// Set the clock's rate (clamped to +-5 %; the time sync asks at most +1 % / -0.5 %).
     pub fn set_speed_ppm(&mut self, ppm: i32) {
@@ -593,7 +594,7 @@ impl<G: Game> App<G> {
     fn cap_period(&self) -> Option<Duration> {
         if self.hidden {
             // nothing is shown: present (render, shots, frame-time logs) once per 60 Hz tick, never faster
-            return Some(Duration::from_secs_f64(1.0 / 60.0));
+            return Some(Duration::from_secs_f64(1.0 / 60.0) / melee_core::dbgenv::speed());
         }
         let mut cap = self.fps_cap;
         if self.vsync && self.refresh_hz >= 1.0 {

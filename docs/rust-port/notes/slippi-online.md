@@ -455,7 +455,7 @@ desyncs; both peers' finalized checksum CSVs equal on every common frame.
 | padgen 4242 | 28888 (8 min) | 2 | 60 | 10 | 23022 | 25163 (max depth 7, 845 stall ticks) |
 
 The script's pads stop at 1800 frames (the state is constant from online frame 1832), so the padgen runs are the
-real long-match evidence (25075 distinct checksums in the 8-minute run). `cargo test -p melee_net --test slippi`: the ENet client pair
+real long-match evidence (25075 distinct checksums in the 8-minute run). `cargo test -p melee_net --test all slippi::`: the ENet client pair
 over real loopback UDP, clean and with 10% loss + 30 ms.
 
 **Not done.** Rust vs Slippi Dolphin. The patched netplay Dolphin (`_build/dolphin-netplay`) did start and stay up this

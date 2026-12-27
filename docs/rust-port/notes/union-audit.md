@@ -149,7 +149,7 @@ ft*.c files), on rust-port 7a9885d87. Nothing was run.
 ## Rerun on rust-port 7a9885d87 (after fcda141a3 and refbreadth)
 
 Nothing in `rust/melee_types` changed between 7bee5148f and 7a9885d87. refbreadth's build.rs change is in
-`tools/mex-import` (the m-ex guest layout table), not the Rust types. So the native layouts are identical, the
+`rust/mex_import` (the m-ex guest layout table), not the Rust types. So the native layouts are identical, the
 probe still agrees with the model on 2039 records, and every count is unchanged except the Kongo barrel rate: its 3
 high flows at GC 0x24 (`kongo` / `kongo2` → `kongo3.xE8`) are gone. Tier A went from 9 words to 8. There are no
 new candidates.

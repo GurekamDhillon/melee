@@ -4,11 +4,11 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # headless, 40 ms each way so the session rolls back, scripted pads) on Battlefield, Final Destination, Fountain of
 # Dreams, Yoshi's Story, Dream Land and Pokemon Stadium. Each peer records its .slp live (fake test identities), then
 # own_slp_check.py checks both files against what Slippi Dolphin records and the engine's playback of them against the
-# live match's checksums. usage: own_slp_check.sh OUTDIR [BASEPORT]   (EXE: the melee.exe to test)
+# live match's checksums. usage: own_slp_check.sh OUTDIR [BASEPORT [bf fd fod ys dl ps]]   (EXE: the melee.exe to test)
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../../.." && pwd)"
 ws="${GW_WORKSPACE:-E:/Projects/Melee Workspace}"; [ -f "$ws/.env" ] && { set -a; . "$ws/.env"; set +a; }
 B="${EXE:-$repo/build/cargo/${PROFILE:-$([ -n "${RELEASE:-}" ] && echo release || echo fast)}/melee.exe}"
-O=$1; P=${2:-$((20000 + RANDOM % 10000 * 2))}; mkdir -p "$O"   # a random base (20000-39999, below Windows' dynamic range): a fixed one met other runs' ports
+O=$1; P=${2:-$((20000 + RANDOM % 10000 * 2))}; shift; shift; cases=" ${*:-bf fd fod ys dl ps} "; mkdir -p "$O"   # a random base (20000-39999, below Windows' dynamic range): a fixed one met other runs' ports
 [ -n "${GW_ISO_VANILLA:-}" ] || { echo "own-slp: no disc (GW_ISO_VANILLA)"; exit 2; }
 export MELEE_VOLUME=0 MELEE_WINDOW_UNFOCUSED=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_INPUT=n
 ids="Tester One|TST#123,Tester Two|FAK#456"   # fake identities only
@@ -23,7 +23,6 @@ pair() { # pair DIR STAGE HOSTCHAR GUESTCHAR SEED
   MELEE_WINDOW_TITLE="own-slp:$n:host" "$B" "${common[@]}" --host --port $P --peer 127.0.0.1:$((P+1)) --char $3 --out "$d/h.csv" --slp "$d/h.slp" > "$d/h.log" 2>&1 < /dev/null &
   local hp=$!
   MELEE_WINDOW_TITLE="own-slp:$n:guest" "$B" "${common[@]}" --join --port $((P+1)) --peer 127.0.0.1:$P --char $4 --out "$d/g.csv" --slp "$d/g.slp" > "$d/g.log" 2>&1 < /dev/null; wait $hp
-  P=$((P+2))
   local w last
   for w in h g; do
     last=$(grep -aoE "final checksums \(online frames [0-9]+\.\.[0-9]+\)" "$d/$w.log" | grep -oE "[0-9]+\)$" | tr -d ')')
@@ -36,18 +35,19 @@ pair() { # pair DIR STAGE HOSTCHAR GUESTCHAR SEED
 }
 # name stage host-char guest-char padgen-seed (BF FD FoD YS DL PS; Ice Climbers, Luigi, Peach, Game & Watch, Falco, Fox, Marth, Pikachu)
 while read -r n st ch cg seed; do
+  [[ $cases == *" $n "* ]] || continue
   d="$O/$n"; mkdir -p "$d"
-  why=$(pair "$d" $st $ch $cg $seed); ok=$?; P=$((P+2))   # (pair runs in a subshell: the ports move on here)
+  why=$(pair "$d" $st $ch $cg $seed); ok=$?; P=$((P+2))
   if [ $ok != 0 ]; then
     echo "own-slp $n: SETUP: $why; running it again on other ports"
-    P=$((P+50))
     why=$(pair "$d" $st $ch $cg $seed); ok=$?; P=$((P+2))
     if [ $ok != 0 ]; then echo "own-slp $n: FAIL (setup, twice): $why"; rc=1; continue; fi
   fi
   for w in h g; do
     extra=(); [ $w = h ] && extra=(--slippi-checksum-out "$d/h.slc")
-    MELEE_WINDOW_TITLE="own-slp:$n:play-$w" "$B" slpcheck --slp "$d/$w.slp" --iso "$GW_ISO_VANILLA" "${extra[@]}" > "$d/$w.slpcheck" 2>&1
+    MELEE_WINDOW_TITLE="own-slp:$n:play-$w" "$B" slpcheck --slp "$d/$w.slp" --iso "$GW_ISO_VANILLA" "${extra[@]}" > "$d/$w.slpcheck" 2>&1 &
   done
+  wait
   python -I "$here/slp_agree.py" "$d/h.slp" "$d/g.slp" > "$d/agree.txt" 2>&1 || { echo "own-slp $n: FAIL: the peers' files disagree"; tail -n 1 "$d/agree.txt"; rc=1; }
   OWN_SLP_FRAMES=$frames python -I "$here/own_slp_check.py" "$d" || rc=1
 done <<'CASES'

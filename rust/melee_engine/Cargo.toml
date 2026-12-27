@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+autotests = false
 
 # Consolidation plan 1.1: the host side the C gets from the OS and the dolphin SDK (heap arenas, DVD, archive
 # images). Game logic stays in the leaf crates' tu/ modules; this crate holds seams only.
@@ -28,7 +29,7 @@ melee_modhost = { path = "../melee_modhost" }
 wasmi = { version = "2.0.5", default-features = false, features = ["std", "validate", "deterministic"] }
 melee_script = { path = "../melee_script" }
 # m-ex fighters' ftFunction PPC code (mex_guest): the interpreter and the field rewriting
-mex_import = { path = "../../tools/mex-import" }
+mex_import = { path = "../mex_import" }
 # a define's own sound clips play through the native clip slots (geno_host slice 6); the device feature comes from `melee`
 melee_audio = { path = "../melee_audio", default-features = false }
 
@@ -49,6 +50,12 @@ layout-walk = []
 name = "layout_walk"
 path = "../../tools/rust-port/layout/walk.rs"
 required-features = ["layout-walk"]
+
+[[test]]
+name = "all"
+
+[[test]]
+name = "script_host"
 
 [lints]
 workspace = true

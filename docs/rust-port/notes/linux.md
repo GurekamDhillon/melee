@@ -107,7 +107,7 @@ fighters alive, or more stocks.
 1. Clone, check out port/linux, and run `bash tools/rust-port/linux/deps.sh`. Set GW_ISO_VANILLA, and GW_ISO_AKANEIA
    for Akaneia replays. Never print or commit them.
 2. `cd rust && cargo build --release -p melee --features real-net`.
-3. Run `bash tools/rust-port/gate.sh` (snapguard will fail until there is a Linux baseline) and
+3. Run `bash tools/rust-port/gate.sh` and
    `bash tools/rust-port/slp/run_all.sh <replays> <out>`. Compare all.csv with a Windows run of the same commit.
 4. Netplay against a Windows peer: on the host, run
    `python -I tools/rust-port/slippi/mock_mm.py --bind <host LAN IP> --port 43110`. On each engine, run

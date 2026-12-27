@@ -63,6 +63,18 @@ The list itself is the marked section at the end of `.gitignore` (c) and of `rus
 - **The recorded data** (`rust/*/tests/data/`, 9.1 million lines, 495 MB). It is data, not code. Much of it serves only
   archived tests, so it is the next candidate if the checkout should shrink further.
 
+## What was checked
+
+Against the untouched tree at `4bc093f0d`, on Windows, 2026-12-26:
+
+| check | result |
+|---|---|
+| the release exe, built in the same folder before and after | the same 40,439,808 bytes, except 70: the git hash and the linker's stamps |
+| a restore | all 13,954 files are back, and only the 47 this change edits differ |
+| all 1,059 test programs, restored | the same results. 263 of them already failed before |
+| the 679 test programs left in the branch, not restored | the same, except the THP test, which needs the C (above) |
+| the 14 wasm mods, the LAB check, the release scripts' tests | the same output |
+
 ## The workspace repo
 
 Tools there that read the C from the game checkout (`GW_MELEE`, else `<workspace>/melee`), such as `tools/port`,
@@ -83,6 +95,6 @@ them were written for.
   `gen_round8.py` overwrote live `itfwd*.rs` files before crashing, and `melee_world/cref/gen_forward_r4_ref.sh` and
   `gen_trivial_r3_ref.sh` did the same to `gr/forward.rs` and `gr/trivial.rs`. These and the other scripts that search the
   C now call `attic.need("c")`, which stops and names the restore command. Do the same in a new one.
-- **Two scans of the C became files**, so that nothing live needs it: `tools/mex-import/src/returns.tsv` (return types for
+- **Two scans of the C became files**, so that nothing live needs it: `rust/mex_import/src/returns.tsv` (return types for
   the mod importer; without them it built fine and mistyped guest pointers) and `tools/rust-port/c_index.tsv` (the logic
   lint; `lint_logic.py --write-c-index` rebuilds it from a restored tree).

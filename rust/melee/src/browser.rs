@@ -525,9 +525,11 @@ impl RetailPlay {
         self.slippi_match_cleanup();
         super::set_pad_swap(pad);
         super::transition_begin("match->select");
-        if let Ok(n) = std::env::var("MELEE_SLIPPI_SET_MAX_FRAMES").map(|v| v.parse::<u64>()) {
-            if let Ok(n) = n {
-                self.max_frames = Some(self.tick_no as u64 + n);
+        // tests: the frames until the run ends, "1500,200": of the select after game 1, then of the later ones
+        if let Ok(v) = std::env::var("MELEE_SLIPPI_SET_MAX_FRAMES") {
+            let game = kv.1.split(';').nth(7).and_then(|g| g.parse().ok()).unwrap_or(1);
+            if let Some(Ok(n)) = v.split(',').take(game).last().map(str::parse::<u64>) {
+                self.max_frames = Some(self.tick_no + n);
             }
         }
         let Some(e) = self.e.as_mut() else { return false };

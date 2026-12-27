@@ -1362,7 +1362,7 @@ pub fn run_tu(o: &TuOracle<'_>) {
         println!("{}", o.trace(f, i.parse().unwrap()));
         return;
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(format!("tu_{}.txt", o.tu));
+    let path = std::path::Path::new("tests/data").join(format!("tu_{}.txt", o.tu));
     let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("missing {}: run gen/tu/run.py {}", path.display(), o.tu));
     let bad = o.check(&expected);
     if !bad.is_empty() {

@@ -114,5 +114,6 @@ mod tests {
         assert_eq!(Flags::gc_field("b").unwrap().bits, Some((1, 7)));
         assert_eq!(Flags::gc_field_at(3).unwrap().name, "c");
         assert!(Flags::gc_field_at(1).is_none());
+        assert_eq!(Flags::GC_SIZE, 4);
     }
 }

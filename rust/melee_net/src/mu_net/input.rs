@@ -297,7 +297,7 @@ impl Input {
             self.newest_remote_seen = frame;
             // one offset sample per new peer frame, on its first arrival
             if let Some((lf, lt)) = self.clock {
-                let off = now_us as i64 - self.ping_us.unwrap_or(0) as i64 / 2 - lt as i64 + FRAME_US * (lf - frame) as i64;
+                let off = (now_us as i64 - self.ping_us.unwrap_or(0) as i64 / 2 - lt as i64) * melee_core::dbgenv::speed() as i64 + FRAME_US * (lf - frame) as i64;
                 let off = off.clamp(-(1 << 30), 1 << 30) as i32;
                 if self.offsets.len() < OFFSET_SAMPLES {
                     self.offsets.push(off);

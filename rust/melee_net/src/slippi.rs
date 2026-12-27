@@ -1181,6 +1181,11 @@ impl Client {
         self.notes.pop_front()
     }
 
+    /// Is a pad with a press among the notes? (For a test that needs one to be early.)
+    pub fn press_waits(&self) -> bool {
+        self.notes.iter().any(|n| matches!(n, Note::Pad { pad, .. } if pad[..8] != [0; 8]))
+    }
+
     fn send_to_active(&mut self, data: &[u8], channel: u8, reliable: bool) {
         if let Some(p) = self.remote.active {
             self.host.send(p, channel, data, reliable);
@@ -1676,7 +1681,7 @@ impl Client {
                     timing = Timing { frame: 0, time_us: now };
                 }
                 let send_time = now - rm.ping_us / 2;
-                let off = send_time - timing.time_us + FRAME_US * (timing.frame - m.frame) as i64;
+                let off = (send_time - timing.time_us) * melee_core::dbgenv::speed() as i64 + FRAME_US * (timing.frame - m.frame) as i64;
                 if rm.offsets.len() < OFFSET_SAMPLES {
                     rm.offsets.push(off as i32);
                 } else {

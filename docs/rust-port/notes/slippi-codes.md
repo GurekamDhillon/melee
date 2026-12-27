@@ -185,7 +185,7 @@ draw-order difference inside a frame, not a seed one. Not fixed in this round.
    Peach Bob-omb case (Mewtwo's tail is the same class). Suspects: the JObj fast_matrix path
    (`melee_runtime/src/tu/jobj.rs`) and the HSD_MtxInverse fusion mismatches in dol-audit.md. Big Blue file 1 above
    may be the same class.
-2. UCF is public code: apply its real implementation (the replay's own Gecko bytes, `tools/mex-import/src/gecko.rs`
+2. UCF is public code: apply its real implementation (the replay's own Gecko bytes, `rust/mex_import/src/gecko.rs`
    applies a list to the guest image), never a hand rule.
 3. Variants in the corpora (Hax$'s 1.03, newer UCF): listed per replay by the Gecko list hash in slpcheck's CSV
    (`gecko_codes`, `gecko_hash`); step 6 (each replay's own list in slpcheck) is where they would be run.

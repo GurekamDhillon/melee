@@ -139,7 +139,7 @@ Interactions to keep in mind:
   costume, `DefineHasArt`, `DefineArtOpen`: results override, then skin CSP, then package portrait, plain formats only
   for stock / emblem / results). gmresultplayer's card picture / stock / emblem reach `Geno_DefineArtOpen`,
   `Geno_DefineName`, `GxTex_*` and `UI_TextI4` by name (`geno_host::by_name_art`; before this they hit seam_off: handle
-  0 and a `TODO ext` panic on the initials path). Tests: `cargo test -p melee_engine --test geno_art`, `--lib skins_host`.
+  0 and a `TODO ext` panic on the initials path). Tests: `cargo test -p melee_engine --test all geno_art::`, `--lib skins_host`.
   Art files are read from the mod's own folder (`files/`), not the mounted DVD path the C reads: the same file unless
   another mod mounts the same path.
 - Not hosted: the controls schema, the records memory-card

@@ -2,7 +2,7 @@
 name = "melee_ladder"
 # Not inherited from the workspace (`version.workspace = true`, `[lints] workspace = true`): the melee.rs plugin for
 # Melee Unlocked depends on this crate by git, and an inherited field makes cargo load the workspace root, whose
-# `cargo-features` line needs this repo's nightly. Keep these equal to rust/Cargo.toml's [workspace.package].
+# `trim-paths` needs a cargo as new as this repo's. Keep these equal to rust/Cargo.toml's [workspace.package].
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"

@@ -1,4 +1,4 @@
-/* Oracle for the Rust PPC interpreter (tools/mex-import/src/ppc): runs the execute core CUT FROM
+/* Oracle for the Rust PPC interpreter (rust/mex_import/src/ppc): runs the execute core CUT FROM
  * pc/platform/gw_ppc.c (ppc_oracle.sh; nothing here re-implements an instruction) over random
  * programs and prints one line per case:
  *

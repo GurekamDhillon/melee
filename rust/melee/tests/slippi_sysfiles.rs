@@ -1,6 +1,6 @@
 //! Disc-gated, network-using check of the Slippi system-file layer (plan step 4): fetch Slippi's public files (hash
 //! checked), build the 13 menu files from the player's disc and print each size + fnv1a (Hero's log line format).
-//! Run: `GW_ISO_VANILLA=... cargo test -p melee --test slippi_sysfiles -- --ignored --nocapture`.
+//! Run: `GW_ISO_VANILLA=... cargo test -p melee --test all slippi_sysfiles:: -- --ignored --nocapture`.
 //! Nothing it reads or builds is written outside the cache dir (a temp dir unless MELEE_SLIPPI_SYS_DIR is set).
 
 #[test]

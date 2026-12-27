@@ -51,7 +51,7 @@ impl Dol {
         if let Some(p) = std::env::var_os("REFEREE_DOL") {
             return Some(PathBuf::from(p));
         }
-        let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let here = PathBuf::from(melee_commit::checkout());
         let mut cands = vec![here.join("orig/GALE01/sys/main.dol")];
         // <workspace>/worktrees/<name> or <workspace>/wt/<name> -> <workspace>/melee
         if let Some(ws) = here.canonicalize().ok().and_then(|p| p.parent().and_then(|p| p.parent()).map(Path::to_path_buf)) {
@@ -87,7 +87,7 @@ pub struct Sym {
 
 /// `config/GALE01/symbols.txt` of this checkout (source data, not disc data).
 pub fn symbols() -> Result<Vec<Sym>, String> {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/GALE01/symbols.txt");
+    let p = Path::new(melee_commit::checkout()).join("config/GALE01/symbols.txt");
     let txt = std::fs::read_to_string(&p).map_err(|e| format!("symbols.txt: {e}"))?;
     let mut v = vec![];
     for l in txt.lines() {

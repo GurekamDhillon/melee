@@ -19,3 +19,10 @@ M1	rust/melee_runtime/src/bytecode.rs	robj bytecode op 0x13 logf: MSL logf not p
 *	rust/melee_core/src/frameprof/*	host-side diagnostics: timing and report formatting, never read by the simulation
 *	rust/melee_modes/src/tu/geno_boss_ir.rs	load time: JSON reader and IR lowering on a helper thread, never in the sim
 I3	rust/melee_core/src/threadcpu.rs	host timing only: the game-thread CPU clock for MELEE_FRAME_TIMES (QueryThreadCycleTime scaled by the TSC rate); never game state
+# f64::mul_add where fp::Fmadd::fmadd belongs (the same value unless the math makes a new NaN, whose bits then differ).
+# The lint could not read files with `allow(clippy::all)` until Dec 26 2026, when these 53 sites were found. Open.
+M1	rust/melee_fighter/src/tu/ftCo_0A01.rs	f64::mul_add, see above
+M1	rust/melee_items/src/tu/toy.rs	f64::mul_add, see above
+M1	rust/melee_modes/src/tu/script_game.rs	f64::mul_add, see above
+M1	rust/melee_world/src/tu/camera.rs	f64::mul_add, see above
+M1	rust/melee_world/src/tu/mplib.rs	f64::mul_add, see above

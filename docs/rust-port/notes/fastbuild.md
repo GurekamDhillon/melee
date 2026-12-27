@@ -3,11 +3,31 @@
 Measured 2026-11-02 on the worktree `fastbuild` (branch `port/fastbuild`), Windows 11, same machine, nothing else running
 (coverage runs and builds were never overlapped). Medians of 3 unless stated. Release is unchanged.
 
+## On the owner's PC: the compiler wrapper (Dec 27 2026)
+
+`_build/quickbuild` in the workspace (its README) compiles a package only when something it is made from has changed for it. In a
+new work folder run `python <workspace>/_build/quickbuild/warm.py` once, then plain `cargo build -p melee --profile fast`.
+
+| from the change to the finished game, PC in use | before | now |
+|---|---|---|
+| inside a function of a fighter, an item, a mode, the engine or the exe itself | 32 s to 2 min | 5 to 8 s |
+| the first such change to a package in a work folder | the same | 8 to 40 s |
+| an inline function that every package sees | 7 min 40 s | 57 s |
+| nothing but a new commit | 1 to 2 min | 4 to 8 s |
+| first build in a new work folder | 5 to 12 min | 7 s for `warm.py`, then 8 to 20 s |
+
+Two rules keep the last two lines short:
+- Every package lives inside `rust/`. Cargo names one outside of it after its full path, so every work folder compiles it again, and
+  all that is above it.
+- No library has `env!("CARGO_MANIFEST_DIR")` or the commit in it, except in its tests. `melee_commit` knows both (`checkout()`,
+  `id()`), and only that small package is compiled again after a commit or in another folder.
+
+The rest of this page is from before that, and for other PCs.
+
 ## Use
 - Build: `bash tools/rust-port/cargo_fast.sh build -p melee --profile fast` (exe: `build/cargo/fast/melee.exe`).
   Any cargo arguments pass through. `NO_SCCACHE=1` = plain cargo; `FAST_NO_INCR=1` = `CARGO_INCREMENTAL=0` (see trade-off).
-- Gate: `PROFILE=fast bash tools/rust-port/gate.sh` (builds through cargo_fast.sh, then runs `build/cargo/fast/melee.exe`).
-  Default stays `release`. Coverage: `PROFILE=fast bash tools/rust-port/golden/coverage/run_rust.sh --all` (or `MELEE_EXE=`);
+- Gate: `bash tools/rust-port/gate.sh` (this profile, plain cargo; notes/gate.md). Coverage: `PROFILE=fast bash tools/rust-port/golden/coverage/run_rust.sh --all` (or `MELEE_EXE=`);
   `golden/check_slp.sh` honours `PROFILE` too.
 - Do not set `CARGO_INCREMENTAL=0` for the fast profile unless you mean `FAST_NO_INCR=1` (the env var overrides the profile).
 

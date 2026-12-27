@@ -485,7 +485,7 @@ fn play_one(args: &[String], o: &P2pOptions, tag: &str, t0: Instant, frames: i32
     // (a scripted controller never changes between polls; this stands in for the sampler's early read)
     let early_lead = early && padgen.is_some() && args.iter().any(|a| a == "--mu-test-early-lead");
     let mut samples_sent = 0u64;
-    let tick = Duration::from_micros(16683);
+    let tick = Duration::from_micros(16683) / melee_core::dbgenv::speed();
     let mut next_tick = Instant::now();
     let mut last_sent = FIRST - 1;
     let mut finals: BTreeMap<i32, u32> = BTreeMap::new();

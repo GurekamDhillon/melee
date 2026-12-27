@@ -1,0 +1,71 @@
+# The attic: what left the branch, and how to get it back
+
+2026-12-26. Two things made up 63.7% of the repo's code and none of the game. They are no longer in the branch:
+
+| part | files | lines of code | what |
+|---|---|---|---|
+| `c` | 4,924 | 1,161,048 | the retired C build: `src/`, `libs/`, `extern/`, `cmake/`, most of `pc/`, the decomp's tools and nix files |
+| `oracles` | 1,174 | 1,509,940 | 1,040 generated files that compare the port with that C, 107 hand-written tests that do not compile without them, 27 helpers only they use |
+
+Nothing was deleted from git. Both parts are whole at commit `4bc093f0d` (tag `attic-2026-12-26`), an ancestor of this
+branch, and come back byte for byte. No game source, no recorded test data and no live tool went with them.
+
+## Getting them back
+
+```sh
+python tools/rust-port/attic.py status             # what is here, missing or changed
+python tools/rust-port/attic.py restore c          # or: oracles; or nothing for both. About 5 seconds
+python tools/rust-port/attic.py clean c            # take them away again
+```
+
+`bash tools/rust-port/oracle_tests.sh ...` works as before: it restores the oracles first.
+
+Restored files are git-ignored, so they never show up in `git status` or in a commit. Search tools that honour
+`.gitignore` skip them too: use `rg --no-ignore`. The script never overwrites or removes a file you changed, and it
+refuses to work through a folder that is a symlink or a junction.
+
+**Reading the C needs no restore:**
+
+```sh
+git grep -n ftCo_Landing_Enter 4bc093f0d -- src
+git show 4bc093f0d:src/melee/ft/fighter.c
+```
+
+Paths like `src/melee/...` and `pc/platform/...` in older notes mean the tree at that commit.
+
+## Changing something that is archived
+
+- **An oracle test you want to maintain:** restore, edit, then `git add -f` the file and everything it names (`mod`,
+  `#[path]`, `include!`). A file git tracks is no longer in the attic. Leave a dependency behind and
+  `cargo test -p <crate>` stops compiling for everyone else.
+- **A regenerated oracle** lands on an ignored path, so `git status` stays silent about it. `attic.py status` lists it as
+  changed; `git add -f` commits it.
+- **A new test:** just add it. The ignore list holds exact paths, so nothing new is ever ignored by accident.
+- **A merge from an older branch** that touched an archived file stops with "deleted by us". `git rm <file>` leaves it in
+  the attic (the edit stays in that branch's history); `git add -f <file>` brings the edited file back.
+- **The C:** STATUS.md has the rule. It is read, never changed.
+
+The list itself is the marked section at the end of `.gitignore` (c) and of `rust/.gitignore` (oracles).
+
+## What stayed, and why
+
+- **`config/`**: the live referee, the mod importer and the DOL tools read `symbols.txt` and `splits.txt`.
+- **From `pc/`**: the LAB mods and their tools, the Envoy art and its generators (compiled into the game), the README's
+  logos, one test fixture, the licences, `gdlp_export.py`, `png2gx.py`.
+- **36 generated tests of melee_runtime** and what they use. `melee_runtime/Cargo.toml` names them one by one, and cargo
+  refuses the whole workspace when such a file is missing. Taking the entries out instead would be worse: after a
+  restore cargo would find the files by itself, with the wrong harness, and run nothing.
+- **The recorded data** (`rust/*/tests/data/`, 9.1 million lines, 495 MB). It is data, not code. Much of it serves only
+  archived tests, so it is the next candidate if the checkout should shrink further.
+
+## Traps
+
+- **Regenerating is not restoring.** Of 176 regenerated items oracles, 107 came out identical, 50 differ and 19
+  generators fail: some files were edited by hand afterwards. Get them from git.
+- **A generator that finds no C can still write its output.** Without the tree, `gen_extattr.py` wrote an empty table
+  over a live one, `rust/melee_chara/gen/port_r2.py` emptied a character module and exited 0, and `gen_round5.py` to
+  `gen_round8.py` overwrote live `itfwd*.rs` files before crashing. These and the scripts that glob the C now start
+  with `attic.need("c")`, which stops and names the restore command. Do the same in a new one.
+- **Two scans of the C became files**, so that nothing live needs it: `tools/mex-import/src/returns.tsv` (return types for
+  the mod importer; without them it built fine and mistyped guest pointers) and `tools/rust-port/c_index.tsv` (the logic
+  lint; `lint_logic.py --write-c-index` rebuilds it from a restored tree).

@@ -325,6 +325,9 @@ def emit(tus):
 
 
 def main():
+    sys.path.insert(0, str(ROOT / "tools/rust-port"))
+    import attic
+    attic.need("c")  # else it empties live source (docs/rust-port/notes/attic.md)
     tus = scan()
     eval_consts(tus)
     by_char = emit(tus)

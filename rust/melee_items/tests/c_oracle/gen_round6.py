@@ -18,6 +18,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools/rust-port")); import attic; attic.need("c")  # else it empties live source (notes/attic.md)
 CR = ROOT / "rust/melee_items"
 OR = CR / "tests/c_oracle"
 defre = re.compile(r'^(?:static\s+|inline\s+)*[A-Za-z_][\w\s\*]*?\b([A-Za-z_]\w*)\s*\(([^;{}]*)\)\s*\n?\{', re.M)

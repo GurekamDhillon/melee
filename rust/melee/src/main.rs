@@ -1135,13 +1135,7 @@ pub(crate) fn iso_path(args: &[String]) -> Result<String, String> {
 
 fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Overlay>, String> {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
-    let enabled = || get("--enable").map(|s| s.split(',').map(str::to_string).collect::<Vec<_>>());
-    let mods = match get("--mods") {
-        Some(dir) => {
-            mods::Mods::open(std::path::Path::new(&dir), enabled().as_deref()).map(Some)?
-        }
-        None => mods::Mods::from_env()?,
-    };
+    let mods = mods::Mods::from_args(args)?;
     let Some(m) = mods else {
         melee_fighter::anim_override::install(Vec::new());
         melee_fighter::script_override::install(Vec::new());
@@ -1151,7 +1145,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
                 skin_share::install(&dir, iso_path(args).ok());
                 skin_guard::install(iso_path(args).ok());
                 melee_engine::skins_host::set_check_cache(Some(dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
-                stage_looks::start(&dir, None, iso_path(args).ok());
+                stage_looks::start(&dir, None, iso_path(args).ok(), 0);
                 skin_seed::start_at_launch(Some(dir));
                 return Ok(Some(Box::new(|path: &str| melee_engine::skins_host::lookup_live_file(path))));
             }
@@ -1213,7 +1207,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     melee_engine::skins_host::set_check_cache(Some(m.dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
     // the site's approved seed skins, once a process, on a background thread (skin_seed.rs; MELEE_SKIN_SEEDS=0 opts out)
     skin_seed::start_at_launch(Some(m.dir.clone()));
-    stage_looks::start(&m.dir, enabled(), iso_path(args).ok());
+    stage_looks::start(&m.dir, mods::enabled_arg(args), iso_path(args).ok(), m.stages());
     Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()).or_else(|| melee_engine::skins_host::lookup_live_file(path)))))
 }
 

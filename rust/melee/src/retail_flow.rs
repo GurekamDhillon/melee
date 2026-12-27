@@ -640,13 +640,14 @@ impl RetailPlay {
         self.sync.as_ref().and_then(|s| s.g.as_ref()).map(|g| &g.e)
     }
 
-    /// One engine tick with these pads: the mode loop, or the match frame(s) under the netplay / synctest session.
-    /// Returns whether a new scene was entered.
+    /// What a stage that loads now is for, before every step.
     fn stage_look_rules(&self) {
         let demo = matches!(self.cur.0 as u32, melee_types::GM_TITLE | melee_types::GM_OPENING_MV);
         crate::stage_looks::set_run(self.net.is_some() || self.feed.is_some() || self.spec_client.is_some(), demo);
     }
 
+    /// One engine tick with these pads: the mode loop, or the match frame(s) under the netplay / synctest session.
+    /// Returns whether a new scene was entered.
     fn step(&mut self, mut four: [melee_types::PADStatus; 4]) -> bool {
         use crate::play_net::*;
         if let Some(nd) = self.net.as_mut() {

@@ -1425,14 +1425,7 @@ impl Drop for NetidThaw {
 
 /// `mods_identity` with an explicit cache mode; netplay connect passes `Force`.
 pub fn mods_identity_mode(args: &[String], mode: melee_data::netid::Mode) -> Result<(u64, String), String> {
-    let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
-    let m = match get("--mods") {
-        Some(dir) => {
-            let en: Option<Vec<String>> = get("--enable").map(|s| s.split(',').map(str::to_string).collect());
-            crate::mods::Mods::open(std::path::Path::new(&dir), en.as_deref()).map(Some)?
-        }
-        None => crate::mods::Mods::from_env()?,
-    };
+    let m = crate::mods::Mods::from_args(args)?;
     // the online lab: both peers must run a lab session with the same command version (a lab peer and a plain one
     // never match: one would run the match in lockstep, the other under rollback)
     let lab = args.iter().any(|a| a == "--np-lab").then(|| format!("lab cmd v{}", melee_modhost::lab::LAB_CMD_VERSION));
@@ -2824,6 +2817,13 @@ impl NetDriver {
     /// mock unless --slippi-mm-real), the Slippi connection and the selections, before the window. Returns the driver
     /// and the match scenario the retail flow boots. Every `--slippi-K V` is `slippi-netplay`'s `--K V`.
     pub fn connect_slippi(args: &[String]) -> Result<(NetDriver, melee_engine::scenario::Scenario), String> {
+        // the same question as the online select's, about the mods this run will mount
+        if let Some(m) = crate::mods::Mods::from_args(args)? {
+            let ids: Vec<String> = m.active.iter().map(|m| m.id.clone()).collect();
+            if let Some(why) = crate::nucleus::installed::slippi_block(&m.dir, &ids, crate::iso_path(args).ok().as_deref()) {
+                return Err(why);
+            }
+        }
         let mut sub: Vec<String> = vec!["slippi-netplay".into()];
         let mut i = 0;
         while i < args.len() {

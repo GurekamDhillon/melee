@@ -4,6 +4,8 @@ use super::catalog;
 use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
+use crate::cosmetics::Archive;
+use crate::stage_check::same_graph;
 use crate::stage_looks;
 use melee_data::modreg::{Mod, ModSet};
 use melee_engine::skins_host::Verdict;
@@ -35,8 +37,8 @@ pub struct Installed {
     pub refused: Option<String>,
     /// Not used online: a skin other players cannot be shown, a stage's look that changes more than looks.
     pub offline: bool,
-    /// When it shows, or "": for one that changes without a restart.
-    pub when: &'static str,
+    /// For a stage's look that is on: when it shows, or why not online.
+    pub note: String,
     pub removing: bool,
 }
 
@@ -65,6 +67,7 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
         let verdict = loaded.skins.iter().find(|s| s.0.eq_ignore_ascii_case(&id)).map(|s| s.1);
         let boot = has(&loaded.boot, &id);
         let look = stage_looks::owned(m);
+        let offline = if look { stage_looks::why_not(mods, m, &mut |n| disc.as_mut()?.read_vanilla(n).ok()) } else { None };
         // a skin counts only with a row in the game's registry, mounted or not
         let taken = verdict.is_some_and(|v| v != Verdict::Refused);
         let refused = match () {
@@ -84,8 +87,12 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
             now: if kind == "skin" { taken } else { boot || look && m.enabled_boot },
             on: m.enabled_boot,
             refused,
-            offline: verdict == Some(Verdict::Offline) || look && stage_looks::why_not(mods, m, &mut |n| disc.as_mut()?.read_vanilla(n).ok()).is_some(),
-            when: if look { stage_looks::WHEN } else { "" },
+            offline: verdict == Some(Verdict::Offline) || offline.is_some(),
+            note: match offline {
+                Some(why) => format!("Offline only: {why}."),
+                None if look => stage_looks::WHEN.into(),
+                None => String::new(),
+            },
             // turned on again since, by another menu: then it stays
             removing: has(&pending, &id) && !m.enabled_boot,
             ids: vec![id],
@@ -123,7 +130,7 @@ pub fn status(q: Option<&queue::Item>, m: Option<&Installed>) -> Option<Status> 
         _ => return None,
     };
     let failed = q.map(|t| t.reason.clone()).filter(|r| !r.is_empty());
-    let when = m.filter(|_| state == State::On).map(|m| m.when.to_string());
+    let when = m.filter(|_| matches!(state, State::On | State::Offline)).map(|m| m.note.clone());
     Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).or(when).unwrap_or_default() })
 }
 
@@ -173,20 +180,32 @@ pub fn switch(set: &mut ModSet, id: &str, on: bool) -> Option<Result<(), String>
     Some(Ok(()))
 }
 
+/// The match starts and ends with the animations of these models in IfAll (Ready, Go, Game): the fighters take input when
+/// they are over (`if_802F73C4`). The rest of the file is only drawn.
+fn same_countdown(disc: &[u8], file: &[u8]) -> bool {
+    let (Ok(a), Ok(b)) = (Archive::parse(disc), Archive::parse(file)) else { return false };
+    let at = |x: &Archive| x.roots.iter().find(|r| r.0 == "ScInfCnt_scene_models").map(|r| r.1);
+    matches!((at(&a), at(&b)), (Some(i), Some(j)) if same_graph(&a, i, &b, j))
+}
+
 /// Why this run cannot play on Slippi, for the select's panel. Both games have to run on the same data, and only what was
 /// mounted at boot can change it. None: every mounted mod only shows or sounds. Reads and hashes files: never on the
 /// game thread.
 pub fn slippi_block(mods: &Path, boot: &[String], iso: Option<&str>) -> Option<String> {
     let set = ModSet::load(mods, false);
-    let harmless = |m: &Mod| {
+    let mut disc = iso.and_then(|i| melee_engine::gcm::Gcm::open(i).ok());
+    let mut harmless = |m: &Mod| {
         let mut files = Vec::new();
         list_files(&m.payload, "", 0, &mut files);
         let scripted = !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists();
         !scripted
             && match m.kind_str().as_str() {
                 "stage" => stage_looks::mod_is_looks_only(mods, &m.id_str(), iso),
-                "skin" => files.iter().all(|f| f.starts_with("skins/")),
-                _ => files.iter().all(|f| f == "mod.json" || f.starts_with('.') || catalog::shows_or_sounds(f)),
+                "skin" => files.iter().all(|f| f == "mod.json" || f.starts_with("skins/")),
+                _ => files.iter().all(|f| match f.strip_prefix("IfAll.") {
+                    Some(_) => std::fs::read(m.payload.join(f)).is_ok_and(|b| disc.as_mut().and_then(|d| d.read_vanilla(f).ok()).is_some_and(|d| same_countdown(&d, &b))),
+                    None => f == "mod.json" || f.starts_with('.') || catalog::shows_or_sounds(f),
+                }),
             }
     };
     // one whose folder is gone is still mounted
@@ -426,6 +445,7 @@ pub(crate) mod tests {
         t.put("song/files/audio/hyaku.hps", "x");
         t.put("menu/files/MnSlChr.usd", "x");
         t.put("menu/files/readme.txt", "x");
+        t.put("menu/files/GmPause.usd", "x");
         assert_eq!([block("skin"), block("song"), block("menu")], [None, None, None]);
         // a stage that passes, by what the check remembers; one it never saw
         t.put("stage/mod.json", r#"{"kind":"stage"}"#);
@@ -453,6 +473,22 @@ pub(crate) mod tests {
         assert_eq!(slippi_block(&t.0, &[], None), None);
     }
 
+    #[test]
+    fn the_countdown_is_the_discs() {
+        let file = |count: u8, percent: u8| {
+            let mut b = melee_runtime::dat::DatBuilder::new();
+            for (name, v) in [("ScInfCnt_scene_models", count), ("ScInfDmg_scene_data", percent)] {
+                let (at, to) = (b.alloc(8, 4), b.alloc(0x10, 4));
+                b.put_ptr(at, to);
+                b.put_u8(to + 5, v);
+                b.public(name, at);
+            }
+            b.finish()
+        };
+        assert!(same_countdown(&file(1, 1), &file(1, 2)));
+        assert!(!same_countdown(&file(1, 1), &file(2, 1)) && !same_countdown(&file(1, 1), b"x"));
+    }
+
     /// A stage's look needs no launch: it is on when it is ticked.
     #[test]
     fn a_stage_look_never_says_next_launch() {
@@ -461,8 +497,8 @@ pub(crate) mod tests {
         t.put("nucleus-7-stage-grnba/files/GrNBa.dat", "x");
         let id = ids(&["nucleus-7-stage-grnba"]);
         // nothing vouches for this file: offline only
-        assert_eq!(status(None, Some(&t.one(7))).unwrap().state, State::Offline);
-        let checked = Installed { offline: false, ..t.one(7) };
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Offline, note: "Offline only: the game could not check it.".into() });
+        let checked = Installed { offline: false, note: stage_looks::WHEN.into(), ..t.one(7) };
         assert_eq!(status(None, Some(&checked)).unwrap(), Status { state: State::On, note: stage_looks::WHEN.into() });
         set_on(&t.0, &id, false).unwrap();
         assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Off, note: String::new() });

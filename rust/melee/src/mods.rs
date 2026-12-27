@@ -35,6 +35,12 @@ pub struct Mods {
     refused: Vec<PathBuf>,
 }
 
+/// `--enable id,id`, instead of enabled.txt.
+pub fn enabled_arg(args: &[String]) -> Option<Vec<String>> {
+    let at = args.iter().position(|a| a == "--enable")?;
+    Some(args.get(at + 1)?.split(',').map(str::to_string).collect())
+}
+
 impl Mods {
     /// `MELEE_MODS_DIR` or `mods_dir=` in settings.cfg, else `<exe dir>/mods` when it exists (None when neither, or
     /// `MELEE_MODS=0`).
@@ -51,6 +57,20 @@ impl Mods {
                 None => Ok(None),
             },
         }
+    }
+
+    /// `--mods DIR [--enable id,id]`, else [`Mods::from_env`].
+    pub fn from_args(args: &[String]) -> Result<Option<Mods>, String> {
+        let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1));
+        match get("--mods") {
+            Some(dir) => Mods::open(Path::new(dir), enabled_arg(args).as_deref()).map(Some),
+            None => Mods::from_env(),
+        }
+    }
+
+    /// The stages that a mounted mod replaces, a bit for each row of `modreg::RETAIL`.
+    pub fn stages(&self) -> u32 {
+        self.overlay.files.iter().map(|f| melee_data::modreg::skin_file_retail(f.disc.as_bytes())).filter(|r| *r >= 0).fold(0, |m, r| m | 1 << r)
     }
 
     /// Scan `dir`; `enabled` overrides enabled.txt when given.

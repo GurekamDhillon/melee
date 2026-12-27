@@ -1176,8 +1176,8 @@ fn hint_entry_gr(entry: i32, heap: i32, gr: Option<i32>) {
 }
 
 /// A look for stage `gr` that the coming load will put in the table for `path`.
-pub fn hint_look(path: &str, file: &crate::swaps::ModFile, gr: i32) {
-    hint_src(crate::swaps::number_of(path, file), Src::File(file.bytes.clone()), file.bytes.len(), -1, Some(gr), false, false)
+pub fn hint_look(path: &str, file: &crate::swaps::ModFile, gr: i32, low: bool) {
+    hint_src(crate::swaps::number_of(path, file), Src::File(file.bytes.clone()), file.bytes.len(), -1, Some(gr), low, false)
 }
 
 /// [`hint_entry`] for a file under [`MIN_BYTES`] that one tick decodes many of (Kirby's copy hats: about 40 archives
@@ -1517,12 +1517,9 @@ fn entry_of(name: *const i8) -> i32 {
     -1
 }
 
-/// Hints for a fight decided ahead (Envoy: the sim publishes the coming room's plan at the camp / stop screens): the
-/// stage file (prepared for that stage's grkind) and every fighter's data, costume (color 0, the one Envoy fights
-/// use unless the CSS pick says otherwise) and animation bank. Reads only immutable name tables.
-/// Asked first about a stage's file, by its name. True: a look will answer for it, and the host hints that
-/// ([`hint_look`]).
-pub static mut STAGE_LOOK: Option<fn(*const i8) -> bool> = None;
+/// Asked first about a stage's file, by its name and whether the hint is a low one. True: a look will answer for it, and
+/// the host hints that ([`hint_look`]).
+pub static mut STAGE_LOOK: Option<fn(*const i8, bool) -> bool> = None;
 
 /// Hint ground kind `gr`'s stage file (no-op for 0 / an unknown kind).
 pub fn hint_stage(gr: i32) {
@@ -1530,7 +1527,7 @@ pub fn hint_stage(gr: i32) {
         let sd = &*core::ptr::addr_of!(melee_world::tu::ground::stage_datas);
         if gr > 0 && (gr as usize) < sd.len() && !sd[gr as usize].is_null() {
             let name = (*sd[gr as usize]).data1 as *const i8;
-            if STAGE_LOOK.is_some_and(|f| f(name)) {
+            if STAGE_LOOK.is_some_and(|f| f(name, false)) {
                 return;
             }
             let e = entry_of(name);
@@ -1598,7 +1595,7 @@ pub fn sss_random_pool(pool: Option<Vec<i32>>) {
             let sd = &*core::ptr::addr_of!(melee_world::tu::ground::stage_datas);
             if gr > 0 && (gr as usize) < sd.len() && !sd[gr as usize].is_null() {
                 let name = (*sd[gr as usize]).data1 as *const i8;
-                if STAGE_LOOK.is_some_and(|f| f(name)) {
+                if STAGE_LOOK.is_some_and(|f| f(name, true)) {
                     continue;
                 }
                 let e = entry_of(name);
@@ -1614,6 +1611,9 @@ pub fn sss_random_pool(pool: Option<Vec<i32>>) {
     }
 }
 
+/// Hints for a fight decided ahead (Envoy: the sim publishes the coming room's plan at the camp / stop screens): the
+/// stage file (prepared for that stage's grkind) and every fighter's data, costume (color 0, the one Envoy fights
+/// use unless the CSS pick says otherwise) and animation bank. Reads only immutable name tables.
 pub fn hint_envoy_plan(plan: &[i32; melee_modes::tu::envoy::PLAN_WORDS]) {
     use melee_modes::tu::envoy as ev;
     // not only an armed plan: the sim publishes the coming fight's plan from mod load on, and the camp door to that

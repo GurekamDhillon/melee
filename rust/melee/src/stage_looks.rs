@@ -6,7 +6,7 @@ use crate::cosmetics_import::Json;
 use crate::nucleus::{catalog::q, install, queue::write_atomic};
 use crate::stage_check;
 use melee_data::modreg::{skin_file_retail, Mod, ModSet, RETAIL};
-use melee_engine::{arena::SysStatic, asset, gcm::Gcm, swaps, swaps::ModFile};
+use melee_engine::{arena::{SysScope, SysStatic}, asset, gcm::Gcm, swaps, swaps::ModFile};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -125,6 +125,8 @@ struct Ask {
     no: u32,
     /// Only files that change nothing but looks.
     strict: bool,
+    /// Hinted for the Random pool: it takes no other plan's place.
+    low: bool,
 }
 
 /// What it gets: a mod's files by their disc names, or none for the disc's.
@@ -138,7 +140,7 @@ struct Ready {
 
 #[derive(Default)]
 struct State {
-    /// A bit for each row that has looks.
+    /// A bit for each row that has a look that is on.
     rows: u32,
     asks: VecDeque<Ask>,
     used: VecDeque<Ask>,
@@ -165,6 +167,8 @@ struct Game {
     /// `--enable`, instead of enabled.txt.
     enabled: Option<Vec<String>>,
     iso: Option<String>,
+    /// The stages that a mounted mod replaces, a bit per row: online both sides have agreed on that file.
+    mounted: u32,
     s: Mutex<State>,
     cv: Condvar,
 }
@@ -202,8 +206,15 @@ fn check(mods: &Path, name: &str, path: &Path, disc: Disc) -> stage_check::Verdi
     if let Some(v) = SEEN.with(|s| s.get(&key).cloned()) {
         return v;
     }
-    let v = stage_check::verdict(mods, name, path, disc);
-    SEEN.with(|s| s.insert(key, v.clone()));
+    let (mut asked, mut there) = (false, false);
+    let v = stage_check::verdict(mods, name, path, &mut |n| {
+        asked = true;
+        disc(n).inspect(|_| there = true)
+    });
+    // a file or a disc that could not be read now is not remembered
+    if v.sha256 != [0; 32] && (there || !asked) {
+        SEEN.with(|s| s.insert(key, v.clone()));
+    }
     v
 }
 
@@ -224,8 +235,8 @@ fn roll(n: usize) -> usize {
 }
 
 impl Game {
-    fn new(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>) -> Game {
-        let g = Game { mods: mods.to_path_buf(), enabled, iso, s: Mutex::default(), cv: Condvar::new() };
+    fn new(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mounted: u32) -> Game {
+        let g = Game { mods: mods.to_path_buf(), enabled, iso, mounted, s: Mutex::default(), cv: Condvar::new() };
         g.lock().rows = g.rows();
         g
     }
@@ -239,7 +250,8 @@ impl Game {
     }
 
     fn rows(&self) -> u32 {
-        let rows = self.set().mods.iter().filter(|m| owned(m)).fold(0, |r, m| r | m.skin_mask);
+        let set = self.set();
+        let rows = set.order.iter().map(|&i| &set.mods[i]).filter(|m| owned(m)).fold(0, |r, m| r | m.skin_mask);
         if rows != 0 {
             swaps::in_use();
         }
@@ -265,15 +277,15 @@ impl Game {
                         eprintln!("stage looks: the rotation was not saved: {e}");
                     }
                 }
-            } else if let Some(ask) = s.asks.pop_front() {
+            } else if let Some(&ask) = s.asks.front() {
                 drop(s);
                 let (id, files) = self.pick(ask, &mut turns, disc);
                 let mut s = self.lock();
-                // the mods folder may have changed meanwhile
+                // the mods folder may have changed meanwhile: once more
                 if s.rescan {
-                    s.asks.push_front(ask);
                     continue;
                 }
+                s.asks.retain(|a| *a != ask);
                 s.ready.push(Ready { ask, id, files, hinted: false });
                 self.cv.notify_all();
             } else {
@@ -286,7 +298,7 @@ impl Game {
     fn pick(&self, ask: Ask, turns: &mut HashMap<usize, Turn>, disc: Disc) -> (String, Vec<(String, ModFile)>) {
         let set = self.set();
         let mine = |m: &&Mod| owned(m) && m.skin_mask >> ask.row & 1 != 0;
-        if !set.mods.iter().any(|m| mine(&m)) {
+        if !set.mods.iter().any(|m| mine(&m)) || ask.strict && self.mounted >> ask.row & 1 != 0 {
             turns.remove(&ask.row);
             return Default::default();
         }
@@ -371,8 +383,8 @@ fn stem(row: usize) -> &'static str {
 }
 
 /// The mods folder of this run: its looks answer for the stages from now on.
-pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>) {
-    let new = Arc::new(Game::new(mods, enabled, iso));
+pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mounted: u32) {
+    let new = Arc::new(Game::new(mods, enabled, iso, mounted));
     let g = new.clone();
     let _ = std::thread::Builder::new().name("stage-looks".into()).spawn(move || {
         let mut disc = g.iso.as_ref().and_then(|i| Gcm::open(i).ok());
@@ -384,7 +396,7 @@ pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>) {
     }
     unsafe {
         melee_world::tu::ground::ext::hook::StageSkin_ApplyForLoad = Some(|_, file, phase| {
-            let _h = melee_engine::arena::SysScope::enter();
+            let _h = SysScope::enter();
             apply(file, phase)
         });
         melee_modes::tu::ext_hook::NEW_MATCH = Some(swaps::new_match);
@@ -415,15 +427,16 @@ pub fn set_run(strict: bool, demo: bool) {
 }
 
 /// The stage may be loaded soon. True: its look is being read, and [`tick`] hints it when it is there.
-fn hint(file: *const i8) -> bool {
+fn hint(file: *const i8, low: bool) -> bool {
+    let _h = SysScope::enter();
     let (Some(g), Some(row)) = (game(), row(file)) else { return false };
     let Ok(mut s) = g.s.try_lock() else { return false };
-    let ask = Ask { row, no: swaps::match_no() + 1, strict: STRICT.load(Relaxed) };
+    let ask = Ask { row, no: swaps::match_no() + 1, strict: STRICT.load(Relaxed), low };
     if s.rows >> row & 1 == 0 {
         return false;
     }
     if let Some(r) = s.find(ask) {
-        r.hinted = r.files.is_empty();
+        (r.hinted, r.ask.low) = (r.files.is_empty(), low);
         return !r.hinted;
     }
     if !s.asks.contains(&ask) {
@@ -433,18 +446,24 @@ fn hint(file: *const i8) -> bool {
     true
 }
 
+/// A look that was asked for is not with the asset service yet.
+pub fn reading() -> bool {
+    game().is_some_and(|g| g.s.try_lock().map_or(true, |s| !s.asks.is_empty() || s.ready.iter().any(|r| !r.hinted)))
+}
+
 /// Every tick: tell the asset service of the looks that were read.
 pub fn tick() {
     let Some(g) = game() else { return };
+    let _h = SysScope::enter();
     let new: Vec<_> = match g.s.try_lock() {
-        Ok(mut s) => s.ready.iter_mut().filter_map(|r| (!std::mem::replace(&mut r.hinted, true)).then(|| (r.ask.row, r.files.clone()))).collect(),
+        Ok(mut s) => s.ready.iter_mut().filter_map(|r| (!std::mem::replace(&mut r.hinted, true)).then(|| (r.ask, r.files.clone()))).collect(),
         Err(_) => return,
     };
-    for (row, files) in new {
+    for (Ask { row, low, .. }, files) in new {
         let gr = asset::stage_grkind(RETAIL[row].0);
         // the transformations are read in the match, into a buffer of their own
         match files.iter().filter(|(n, _)| n.len() == stem(row).len() + 4).max_by_key(|(n, _)| n.ends_with(".usd")) {
-            Some((name, file)) => asset::hint_look(name, file, gr),
+            Some((name, file)) => asset::hint_look(name, file, gr, low),
             None => asset::hint_stage(gr),
         }
     }
@@ -471,13 +490,15 @@ fn apply(file: *const i8, phase: i32) {
         if g.lock().last.is_some_and(|l| l.no == swaps::match_no() && l.row != row) {
             swaps::new_match();
         }
-        let ask = Ask { row, no: swaps::match_no(), strict: STRICT.load(Relaxed) };
+        let ask = Ask { row, no: swaps::match_no(), strict: STRICT.load(Relaxed), low: false };
         let (id, files, answered) = g.show(ask);
+        if let Err(e) = melee_engine::skins_host::no_session() {
+            return eprintln!("stage looks: {} stays as it is: {e}", stem(row));
+        }
         let old = g.lock().shown.take().map_or(Vec::new(), |s| s.2);
         let names = files.iter().map(|f| f.0.clone()).collect();
-        let put = old.into_iter().map(|n| (n, None)).chain(files.into_iter().map(|(n, f)| (n, Some(f)))).try_for_each(|(n, f)| swaps::set(&n, f, true));
-        if let Err(e) = put {
-            eprintln!("stage looks: {} stays as it is: {e}", stem(row));
+        for (name, file) in old.into_iter().map(|n| (n, None)).chain(files.into_iter().map(|(n, f)| (n, Some(f)))) {
+            let _ = swaps::set(&name, file, true);
         }
         if answered && shown != Some(ask) {
             eprintln!("stage looks: match {}, {}: {}", ask.no, stem(row), if id.is_empty() { "the disc's" } else { &id });
@@ -646,10 +667,10 @@ mod tests {
     }
     const ROW: usize = 27;
     fn game_of(t: &Tmp) -> Game {
-        Game::new(&t.0, None, None)
+        Game::new(&t.0, None, None, 0)
     }
     fn pick(g: &Game, turns: &mut HashMap<usize, Turn>, no: u32, strict: bool) -> (String, Vec<(String, ModFile)>) {
-        g.pick(Ask { row: ROW, no, strict }, turns, &mut |n| (n == "GrNBa.dat").then(|| vec![0; 64]))
+        g.pick(Ask { row: ROW, no, strict, low: false }, turns, &mut |n| (n == "GrNBa.dat").then(|| vec![0; 64]))
     }
 
     #[test]
@@ -678,6 +699,22 @@ mod tests {
         assert!(pick(&g, &mut HashMap::new(), 7, false).1.is_empty());
         t.put("enabled.txt", "by-hand");
         assert_eq!(pick(&g, &mut HashMap::new(), 8, false).0, "");
+        // Stadium reads its other shapes into a buffer of fixed size, in the match
+        t.put("enabled.txt", "nucleus-3-stage-grps");
+        t.put("nucleus-3-stage-grps/mod.json", r#"{"kind":"stage","nucleus":{"id":3}}"#);
+        t.put("nucleus-3-stage-grps/files/readme.txt", "x");
+        let good = std::fs::read(t.0.join(&a).join("files/GrNBa.dat")).unwrap();
+        std::fs::write(t.0.join("nucleus-3-stage-grps/files/GrPs.usd"), &good).unwrap();
+        for (n, want) in [(TRANSFORM_MAX, "nucleus-3-stage-grps"), (TRANSFORM_MAX + 0x20, "")] {
+            let mut b = melee_runtime::dat::DatBuilder::new();
+            let at = b.alloc(n as usize - b.finish().len() - 24, 4);
+            b.public("map_head", at);
+            let shape = b.finish();
+            assert!(shape.len() as u64 <= n && shape.len() as u64 + 0x20 > n);
+            std::fs::write(t.0.join("nucleus-3-stage-grps/files/GrPs1.dat"), shape).unwrap();
+            let ask = Ask { row: 1, no: 1, strict: false, low: false };
+            assert_eq!(g.pick(ask, &mut HashMap::new(), &mut |_| Some(vec![0; 1 << 20])).0, want);
+        }
     }
 
     #[test]
@@ -699,7 +736,7 @@ mod tests {
             let (mut turns, mut bags) = (HashMap::new(), BTreeMap::new());
             [1, 2].map(|no| {
                 save(&t.0, &bags).unwrap();
-                let look = g.pick(Ask { row: 4, no, strict }, &mut turns, &mut |_| Some(Stage::new().dat())).0;
+                let look = g.pick(Ask { row: 4, no, strict, low: false }, &mut turns, &mut |_| Some(Stage::new().dat())).0;
                 turns.get_mut(&4).unwrap().commit(no, bags.entry("GrZe".into()).or_default());
                 look
             })
@@ -707,11 +744,64 @@ mod tests {
         let mut offline = two(false);
         offline.sort();
         assert_eq!((two(true), offline), ([look.clone(), look.clone()], [look, ground]));
+        // online both sides play on the file that is mounted
+        let mounted = Game::new(&t.0, None, None, 1 << 4);
+        let ask = |strict| mounted.pick(Ask { row: 4, no: 1, strict, low: false }, &mut HashMap::new(), &mut |_| Some(Stage::new().dat())).0;
+        assert!(ask(true).is_empty() && !ask(false).is_empty());
         // another file in its place, which nobody can tell without reading it
         let when = std::fs::metadata(&file).unwrap().modified().unwrap();
         put(1, "vertices");
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(when).unwrap();
         assert_eq!(two(true), ["", ""]);
+    }
+
+    /// The game's own calls: a match that is set up, and the two phases of a load.
+    #[test]
+    fn the_games_calls_move_the_shuffle() {
+        let t = Tmp::new("stage-calls");
+        (put_look(&t, 1, 64), put_look(&t, 2, 64));
+        let g = Arc::new(game_of(&t));
+        let w = g.clone();
+        let work = std::thread::spawn(move || w.work(&mut |_| Some(vec![0; 64])));
+        GAME.with(|s| *s = Some(g.clone()));
+        let match_set_up = || {
+            melee_engine::scenario::install(melee_engine::scenario::Scenario::parse("p1=fox;p2=fox;stage=31").unwrap());
+            melee_engine::scenario::uninstall();
+        };
+        let load = || {
+            let name = c"/GrNBa.dat".as_ptr();
+            (0..3).for_each(|_| apply(name, 1));
+            let entry = swaps::entry("/GrNBa.dat").expect("a look");
+            apply(name, 2);
+            assert_eq!(swaps::entry("GrNBa.dat"), Some(entry));
+            entry
+        };
+        set_run(false, false);
+        match_set_up();
+        let first = load();
+        assert_eq!(load(), first, "a restart");
+        match_set_up();
+        let second = load();
+        assert_ne!(second, first);
+        // the title's demo shows the look that waits and leaves it waiting
+        match_set_up();
+        set_run(false, true);
+        let demo = load();
+        set_run(false, false);
+        match_set_up();
+        assert_eq!((demo, load()), (first, first));
+        // a mode that chooses no stage goes on to another one, and back
+        (apply(c"/GrSt.dat".as_ptr(), 1), apply(c"/GrSt.dat".as_ptr(), 2));
+        assert_eq!((swaps::entry("GrNBa.dat"), load()), (None, second));
+        // nothing here was checked
+        set_run(true, false);
+        match_set_up();
+        apply(c"/GrNBa.dat".as_ptr(), 1);
+        assert_eq!(swaps::entry("GrNBa.dat"), None);
+        GAME.with(|s| *s = None);
+        g.lock().quit = true;
+        g.cv.notify_all();
+        work.join().unwrap();
     }
 
     #[test]
@@ -731,7 +821,7 @@ mod tests {
         // no disc here: the worker is this test's
         let work = std::thread::spawn(move || w.work(&mut |_| Some(vec![0; 64])));
         let load = |no: u32| {
-            let ask = Ask { row: ROW, no, strict: false };
+            let ask = Ask { row: ROW, no, strict: false, low: false };
             let look = g.show(ask).0;
             assert!((0..3).all(|_| g.show(ask).0 == look));
             g.lock().shown = Some((ask, true, vec![]));

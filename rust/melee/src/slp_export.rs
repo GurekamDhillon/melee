@@ -1234,6 +1234,36 @@ mod game_number_tests {
         assert!(matches!(ask(&k, &["--skins", "map.json"]), Some(Err(_))), "a map that was asked for");
     }
 
+    /// A replay writes nothing for the skins it names: one the player removed, whose file is still in the cache, stays
+    /// removed, and one that is off stays off.
+    #[test]
+    fn a_replay_puts_no_skin_back() {
+        let _one = crate::skin_exchange::tests::REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        let t = crate::nucleus::installed::tests::Tmp::new("replay-back");
+        let dat = crate::skin_store::tests::costume_of("Fox", "Gr", 10);
+        let s = melee_engine::skins_host::SkinSource { nucleus_mod: 7, nucleus_file: 8, sha256: melee_data::sysfiles::sha256(&dat), partner: None };
+        let cached = t.0.join(".skins/cache").join(&s.hex()[..2]).join(format!("{}.dat", s.hex()));
+        std::fs::create_dir_all(cached.parent().unwrap()).unwrap();
+        std::fs::write(&cached, &dat).unwrap();
+        let on = "# mine\nother  # a note\n\n";
+        t.put("enabled.txt", on);
+        let mut k = Vec::new();
+        write_skins_key(&mut k, &[(1, s)]);
+        let file = t.0.join("a.slp");
+        std::fs::write(&file, file_with(&k).0).unwrap();
+        let args = ["--mods".to_string(), t.0.to_string_lossy().into_owned()];
+        let id = crate::skin_store::mod_id(&s);
+        for off in [false, true] {
+            if off {
+                t.put(&format!("{id}/mod.json"), r#"{"kind":"skin"}"#);
+            }
+            assert_eq!(crate::skin_map::apply_args_or_metadata(&args, &file.to_string_lossy(), true, true), Some(Ok(vec![])));
+            assert_eq!(melee_engine::skins_host::PortOverride(0), None, "the port keeps its own colours");
+            assert_eq!(std::fs::read_to_string(t.0.join("enabled.txt")).unwrap(), on);
+            assert_eq!(t.0.join(&id).exists(), off);
+        }
+    }
+
     /// The Dec 6 ladder test: a Direct set's second game (index 1) carried game number 1 again.
     #[test]
     fn a_sets_game_numbers_count_up_from_one() {

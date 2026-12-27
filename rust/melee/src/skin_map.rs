@@ -105,8 +105,8 @@ pub fn apply_args(args: &[String], replay: &str, fetch: bool) -> Option<Result<V
 }
 
 /// [`apply_args`], and with `from_metadata` (a local replay played without `--skins`, plan Task 7): the replay's own
-/// metadata `skins` key as the map, never fetched (shown only when the skin is already installed or cached). What goes wrong
-/// with that is logged, and the replay plays in the game's own colours; only a map the caller gave can fail the run.
+/// metadata `skins` key as the map, never fetched (shown only when the skin is installed; nothing is written for it). What
+/// goes wrong with that is logged, and the replay plays in the game's own colours; only a map the caller gave can fail the run.
 pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_metadata: bool) -> Option<Result<Vec<String>, String>> {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let path = get("--skins").or_else(|| get("--skin-map"));
@@ -130,7 +130,7 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
         let map = match &path {
             Some(p) => load(Path::new(p))?,
             None => {
-                eprintln!("skins: the replay's metadata names {} skin(s) (shown only if installed or cached)", meta.len());
+                eprintln!("skins: the replay's metadata names {} skin(s) (shown only if installed)", meta.len());
                 let mut m = SkinMap::default();
                 for (port, src) in &meta {
                     let i = *port as usize - 1;
@@ -148,17 +148,11 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
         let ov = resolve(&map, players, fetch, &mut |src, fetch| {
             let id = crate::skin_store::mod_id(src);
             if !mods.join(&id).join("mod.json").is_file() {
-                if fetch {
-                    store.install(src)?;
-                } else {
-                    // not fetched: only a skin already in the cache (with its partner, one unit) is installed from it
-                    let b = std::fs::read(store.cached(&src.sha256)).map_err(|_| "not installed".to_string())?;
-                    let pb = match src.partner {
-                        Some(p) => Some(std::fs::read(store.cached(&p.sha256)).map_err(|_| "partner missing (not in the cache)".to_string())?),
-                        None => None,
-                    };
-                    crate::skin_store::write_mod(&mods, src, &Default::default(), &b, pb.as_deref(), None, None, &|_| Ok(()))?;
+                if !fetch {
+                    // a replay's own skins: one that the player removed may still be in the cache, and stays removed
+                    return Err("not installed".into());
                 }
+                store.install(src)?;
             } else if !explicit && !crate::nucleus::install::enabled_query(&mods, &id).unwrap_or(false) {
                 return Err("mod disabled".into());
             }

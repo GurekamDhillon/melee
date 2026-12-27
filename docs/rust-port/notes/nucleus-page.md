@@ -20,7 +20,8 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
   its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
 - `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
 - `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB), and what a row asks the
-  host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why.
+  host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
+  into the plate's own label picture, in the letters of the disc's text font (`labels`).
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
 - `melee_modes/src/tu/menu_parts.rs`: what every menu screen of ours draws with, and the list's cursor.
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).

@@ -13,7 +13,7 @@
 
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
-use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, joint_no, load, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, WHITE, Z};
+use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, load, places, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, WHITE, Z};
 use super::menu_rows::NUCLEUS_SEL;
 use super::mnevent::ext::{
     lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_SetupGXLink, HSD_GObjFree,
@@ -789,12 +789,6 @@ fn slant(y: usize) -> i32 {
     ((14.0 - y as f32) * 0.25).round() as i32 // semantics: allow(menu drawing)
 }
 
-fn i4(img: &[u8], x: usize, y: usize) -> (usize, u32) {
-    let at = (y / 8 * (TITLE_W / 8) + x / 8) * 32 + y % 8 * 4 + x % 8 / 2;
-    debug_assert!(at < img.len());
-    (at, if x % 2 == 0 { 4 } else { 0 })
-}
-
 /// The title's I4 texture out of the disc's; None when a letter is not where it should be (another language, a modded
 /// menu): its cut must run through empty columns.
 fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
@@ -807,7 +801,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
             if !(0..TITLE_W as i32).contains(&x) {
                 return 0;
             }
-            let (at, sh) = i4(&src, x as usize, y);
+            let (at, sh) = i4(TITLE_W, x as usize, y);
             src[at] >> sh & 15 // semantics: allow(sh is 0 or 4)
         };
         let ink = |c: usize| (0..TITLE_H).map(|y| px(c as i32 + slant(y), y) as u32).sum::<u32>();
@@ -818,7 +812,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
             for c in a..=b {
                 let x = (x0 + c - a) as i32 + slant(y);
                 if (0..TITLE_W as i32).contains(&x) {
-                    let (at, sh) = i4(&out, x as usize, y);
+                    let (at, sh) = i4(TITLE_W, x as usize, y);
                     out[at] |= px(c as i32 + slant(y), y) << sh; // semantics: allow(sh is 0 or 4)
                 }
             }
@@ -936,7 +930,7 @@ mod tests {
                     for c in *a..=*b {
                         let x = c as i32 + slant(y);
                         if (0..TITLE_W as i32).contains(&x) {
-                            let (at, sh) = i4(&t, x as usize, y);
+                            let (at, sh) = i4(TITLE_W, x as usize, y);
                             t[at] |= 15 << sh;
                         }
                     }
@@ -947,7 +941,7 @@ mod tests {
         let out = title_texels(plate).expect("title");
         assert_eq!(out.len(), TITLE_BYTES);
         // seven bars with gaps between them on the middle row
-        let row: Vec<bool> = (0..TITLE_W).map(|x| { let (at, sh) = i4(&out, x, 14); out[at] >> sh & 15 != 0 }).collect();
+        let row: Vec<bool> = (0..TITLE_W).map(|x| { let (at, sh) = i4(TITLE_W, x, 14); out[at] >> sh & 15 != 0 }).collect();
         assert_eq!(row.windows(2).filter(|w| !w[0] && w[1]).count(), 7);
         assert!(!row[0] && !row[TITLE_W - 1]);
         // solid plates have no gap to cut in, blank ones no letters, and a missing one is no title

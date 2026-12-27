@@ -27,7 +27,7 @@ pub const MENU_KIND_ROWS: u8 = 11;
 /// A row as the page shows it.
 #[derive(Clone, PartialEq, Default)]
 pub struct Line {
-    /// Every row has one of its own: the cursor follows it.
+    /// Every row has one of its own, across the pages of a strip too: the cursor follows it.
     pub key: String,
     pub label: String,
     pub value: String,

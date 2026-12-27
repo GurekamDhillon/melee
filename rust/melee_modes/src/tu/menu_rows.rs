@@ -2,14 +2,18 @@
 //! their numbers: ours take the one after the last, or one that retail hides.
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
-use super::menu_parts::{text, DIM, WHITE, Z};
-use super::mnmain::ext::{lbAudioAx_80024030, lb_8000B1CC, HSD_GObjFree, HSD_SisLib_803A5CC4};
-use super::mnmain::{mn_804A04F0, sfxForward, MainMenuData};
-use core::ptr::null_mut;
-use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
+use super::menu_parts::{glyphs, i4, joint_no, Picture};
+use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree};
+use super::mnmain::{mn_80229A04, mn_803EAE68, mn_804A04F0, sfxForward, MainMenuData};
+use super::nucleus_card::first_tobj;
+use super::slippi_online::{row_of, LADDER_ON, MODE_RANKED};
+use core::sync::atomic::Ordering::Relaxed;
+use melee_runtime::tu::sislib_font::{HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS};
 use melee_types::*;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::vec::Vec;
 
 /// The NUCLEUS row's number, and its light's (`mn_8022BFBC`).
 pub const NUCLEUS_SEL: i32 = 5;
@@ -116,71 +120,70 @@ pub fn host() -> Option<&'static Host> {
     HOST.get()
 }
 
-/// A row's label: an SIS text in the disc's font on the menu's text canvas. It follows the plate's face joint, part 0,
-/// with the plate's slide, the C-stick tilt and its hidden flag.
-pub(super) struct Label {
-    text: *mut HSD_Text,
-    face: *mut HSD_JObj,
-    menu: *mut MainMenuData,
-    row: &'static Extra,
-}
+/// A label as the disc's own: IA4, the letters in the intensity and their outline in the alpha, 2 wide.
+const LABEL_W: usize = 176;
+const LABEL_H: usize = 30;
 
-/// While one menu leaves, the next one's are there too. A new menu scene starts without: the last one took them with it.
-pub(super) static mut LABELS: [Option<Label>; 4] = [const { None }; 4];
-/// The menu camera's eye (mn_8022BA1C, with the C-stick tilt): a label is drawn on its plate's line of sight.
-pub(super) static mut MENU_EYE: Option<Vec3> = None;
-/// As wide as the widest of the disc's labels ("Screen Display"): a longer one is squeezed, as those are.
-const BOX_W: f32 = 182.0;
-const FONT: f32 = 0.056;
-/// From the plate face's point on the z 17 plane to the text's middle and top (menu world units), tuned on screenshots.
-const DX: f32 = -0.55;
-const DY: f32 = -0.8;
-
-/// `row`'s label, for a menu that is being built.
-pub(super) unsafe fn label(menu: *mut MainMenuData, face: *mut HSD_JObj, row: &'static Extra) {
-    let Some(free) = LABELS.iter_mut().find(|l| l.is_none()) else { return };
-    let t = text(0.0, 0.0, FONT, WHITE);
-    (*t).box_size_x = BOX_W;
-    (*t).box_size_y = 80.0;
-    (*t).default_alignment = 1;
-    (*t).default_fitting = 1;
-    HSD_SisLib_803A6B98(t, 0.0, 0.0, Some(row.label));
-    // placed from the next think on (setting up the plate's matrices before it is attached would freeze them)
-    (*t).hidden = 1;
-    *free = Some(Label { text: t, face, menu, row });
-}
-
-/// Each frame, from the menu's think: its plates are attached by then.
-pub(super) unsafe fn labels_place(menu: *mut MainMenuData) {
-    for l in LABELS.iter().flatten().filter(|l| l.menu == menu) {
-        let t = l.text;
-        // the retail labels' colours: gold at rest, ink on the hovered (yellow) plate
-        let c = match (l.row.shown)() {
-            Shown::Grey => DIM,
-            _ if mn_804A04F0.hovered_selection as i32 == l.row.sel => GXColor { r: 0x10, g: 0x10, b: 0x10, a: 0xff },
-            _ => GXColor { r: 0xf0, g: 0xc0, b: 0x50, a: 0xff },
-        };
-        HSD_SisLib_803A74F0(t, 0, &c);
-        let mut p = Vec3 { x: 0.0, y: 0.0, z: 0.0 };
-        lb_8000B1CC(l.face, null_mut(), &raw mut p);
-        let Some(e) = MENU_EYE else { continue };
-        // while the menu swings in it first shows the plates' backs, which are not drawn
-        let m = &(*l.face).mtx;
-        let back = m[0][2] * (e.x - p.x) + m[1][2] * (e.y - p.y) + m[2][2] * (e.z - p.z) < 0.0;
-        (*t).hidden = (back || (*l.face).flags & JOBJ_HIDDEN as u32 != 0) as u8;
-        // the plate's own depth hides a text drawn there: pull the point toward the eye along its line of sight to the
-        // description's depth plane (z 17), so it stays on the plate under any tilt
-        let k = if (p.z - e.z).abs() > 1e-3 { (Z - e.z) / (p.z - e.z) } else { 1.0 };
-        (*t).pos_x = e.x + (p.x - e.x) * k + DX;
-        (*t).pos_y = -(e.y + (p.y - e.y) * k) + DY;
+/// Puts our words on the plates of a menu: when it is built, and each frame from then on, as a move of the cursor brings the
+/// disc's picture back and a row can turn grey.
+pub(super) unsafe fn labels(menu: *mut MainMenuData) {
+    static mut MADE: BTreeMap<(&str, bool), Picture> = BTreeMap::new();
+    let kind = (*menu).menu_kind as i32;
+    let ours = EXTRAS.iter().filter(|e| e.kind == kind && at(kind, e.sel).is_some()).map(|e| (e.sel, e.label, (e.shown)() == Shown::Grey));
+    // Slippi's Ranked is our ladder
+    let ladder = (kind == MENU_KIND_8 as i32 && LADDER_ON.load(Relaxed)).then(|| (row_of(MODE_RANKED) as i32, "Ladder", false));
+    for (sel, words, grey) in ours.chain(ladder) {
+        let plate = (*menu).tree[mn_803EAE68[mn_80229A04(kind as _, sel) as usize] as usize];
+        let Some(strip) = first_tobj(joint_no((*plate).child, 3)).as_mut() else { continue };
+        let picture = MADE.entry((words, grey)).or_insert_with(|| {
+            let font = if HSD_SisLib_FontAtlas.is_null() { &[] } else { core::slice::from_raw_parts(HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS) };
+            let mut p = Picture::new(LABEL_W, LABEL_H, GX_TF_IA4 as u32);
+            p.write(&paint(words, grey, font));
+            p
+        });
+        strip.imagedesc = picture.desc();
     }
 }
 
-/// The menu leaves: its labels go with its description.
-pub(super) unsafe fn labels_free(menu: *mut MainMenuData) {
-    for l in LABELS.iter_mut().filter_map(|l| l.take_if(|l| l.menu == menu)) {
-        HSD_SisLib_803A5CC4(l.text);
+/// `words` as a label, in the disc's text font: the labels have the same letters, 21 rows high to its 26. A long one is
+/// narrower, as the disc's are, and a grey one half as strong. Without the font it is blank.
+fn paint(words: &str, grey: bool, font: &[TextGlyphTexture]) -> Vec<u8> {
+    let mut line: Vec<[u8; 32]> = Vec::new(); // the columns of the words
+    for word in words.split(' ') {
+        if !line.is_empty() {
+            line.extend([[0; 32]; 11]); // the labels' words stand closer than the font's space, 18, would have them
+        }
+        for (tile, l, r) in glyphs(word) {
+            let texel = |x, y| {
+                let (at, sh) = i4(32, x, y);
+                font.get(tile).filter(|_| x < 32).map_or(0, |t| t.data[at] >> sh & 15) // semantics: allow(sh is 0 or 4)
+            };
+            line.extend((l - 1..33 - r).map(|x| core::array::from_fn(|y| texel(x as usize, y))));
+        }
     }
+    let high: f32 = 21.0 / 26.0;
+    let wide = high.min((LABEL_W - 4) as f32 / line.len() as f32); // semantics: allow(menu drawing)
+    let left = (LABEL_W as f32 - line.len() as f32 * wide) / 2.0;
+    // the line is row 24, or 23 under a letter that hangs below it, which leaves room for the outline
+    let top = if line.iter().any(|c| c[30] > 7) { 3.0 } else { 4.0 };
+    let ink = |n: usize| {
+        let sum: u32 = (0..16).map(|k| {
+            let at = |p: usize, k: usize| p as f32 + k as f32 / 4.0 + 0.125;
+            let (u, v) = ((at(n % LABEL_W, k % 4) - left) / wide, (at(n / LABEL_W, k / 4) - top) / high + 2.0);
+            // semantics: allow(menu drawing)
+            line.get(u.floor() as isize as usize).and_then(|c| c.get(v as usize)).map_or(0, |&i| i as u32)
+        }).sum();
+        ((sum * 3).saturating_sub(104) / 32).min(15) as u8 // the mean, with edges as hard as the labels'
+    };
+    let ink: Vec<u8> = (0..LABEL_W * LABEL_H).map(ink).collect();
+    let mut gx = vec![0; LABEL_W * LABEL_H.next_multiple_of(4)];
+    for n in 0..ink.len() {
+        let near = (-2..=2isize).flat_map(|v| (-2..=2isize).map(move |u| (u, v))).filter(|(u, v)| u * u + v * v <= 5);
+        let edge = near.filter_map(|(u, v)| ink.get(n.wrapping_add_signed(v * LABEL_W as isize + u))).max().map_or(0, |&a| if grey { a / 2 } else { a });
+        let (x, y) = (n % LABEL_W, n / LABEL_W);
+        gx[(y / 4 * (LABEL_W / 8) + x / 8) * 32 + y % 4 * 8 + x % 8] = edge << 4 | ink[n];
+    }
+    gx
 }
 
 #[cfg(test)]
@@ -188,6 +191,7 @@ mod tests {
     use super::super::mnmain::{ext::H_lbAudioAx_80024030, mn_803EB6B0};
     use super::*;
     use core::cell::Cell;
+    use core::ptr::null_mut;
 
     thread_local! {
         pub static SWITCH: Cell<Option<bool>> = const { Cell::new(None) };
@@ -209,6 +213,29 @@ mod tests {
             // the one after retail's last, or the two mn_80229938 hides
             assert!(e.sel == retail || [(4, 3), (1, 2)].contains(&(e.kind, e.sel)), "{}", e.label);
             assert!(EXTRAS[..i].iter().all(|o| (o.kind, o.sel) != (e.kind, e.sel)), "{}", e.label);
+        }
+    }
+
+    /// The disc's English labels stand in rows 4 to 24, or 3 to 27 with a letter that hangs below the line (the text font's
+    /// hang a row less), their middle at column 87.5 and at most 172 wide, in a strip of 176 by 30.
+    #[test]
+    fn our_words_fill_the_disc_labels_box() {
+        for (last, rows) in [(27, (4, 24)), (31, (3, 26))] {
+            let mut block = TextGlyphTexture { data: [0; 512] }; // for a letter: from a capital's first row to its last
+            for n in 2 * 32..(last + 1) * 32 {
+                let (at, sh) = i4(32, n % 32, n / 32);
+                block.data[at] |= 15 << sh;
+            }
+            for words in EXTRAS.iter().map(|e| e.label).chain(["Ladder", "Game Settings", "Direct Connection"]) {
+                let gx = paint(words, false, &[block; HSD_SISLIB_FONT_GLYPHS]);
+                let px = |n: usize| gx[(n / 176 / 4 * 22 + n % 176 / 8) * 32 + n / 176 % 4 * 8 + n % 8];
+                let ink: Vec<usize> = (0..176 * 30).filter(|&n| px(n) & 15 > 7).collect();
+                let columns = ink.iter().map(|n| n % 176);
+                let (first, end) = (columns.clone().min().unwrap(), columns.max().unwrap());
+                assert_eq!((ink[0] / 176, ink[ink.len() - 1] / 176), rows, "{words}");
+                assert!(first >= 2 && (first + end).abs_diff(175) <= 1, "{words}: {first} to {end}");
+                assert!(ink.iter().all(|&n| [n - 2, n + 2, n - 352, n + 352].iter().all(|&n| px(n) >> 4 > 7)), "{words}: its outline");
+            }
         }
     }
 

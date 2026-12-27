@@ -2914,7 +2914,6 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
                 HSD_SisLib_803A5CC4((*final_data).description);
                 (*final_data).description = ::core::ptr::null_mut::<HSD_Text>();
             }
-            menu_rows::labels_free(final_data); // port
         }
         0 => {
             if state as s32 != false_0 {
@@ -2934,7 +2933,7 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
     if selection_changed as u8_0 as ::core::ffi::c_int != false_0 {
         (*data).hovered_selection = mn_804A04F0.hovered_selection as MenuKind8;
     }
-    menu_rows::labels_place(data); // port
+    menu_rows::labels(data); // port
 }
 /// port: on a row of ours the retail right-hand panel is not drawn. Its root loses the bits that make the draw walk draw it
 /// and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..), so no joint's own visibility is touched.
@@ -3169,10 +3168,6 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0x12 as u8_0, TOBJ_MASK);
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0x13 as u8_0, TOBJ_MASK);
             HSD_JObjAnim(jobj.value);
-            // port: the Slippi online menu's Ranked row is our ladder: its label art reads Ladder (slippi_online.rs)
-            if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int && i == super::slippi_online::row_of(super::slippi_online::MODE_RANKED) as ::core::ffi::c_int {
-                super::slippi_online::ranked_label(jobj.value);
-            }
             if i == hovered_selection as ::core::ffi::c_int {
                 HSD_JObjReqAnimAll(
                     cursor_parts[2 as ::core::ffi::c_int as usize],
@@ -3207,12 +3202,6 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
                     JOBJ_HIDDEN as u32_0,
                 );
             }
-            if let Some(row) = menu_rows::at(cur_menu as i32, i) {
-                // port: our row keeps the disc's plate and loses its label strip (part 1; no retail label for this
-                // selection): an SIS text is drawn on it
-                HSD_JObjSetFlagsAll(cursor_parts[1], JOBJ_HIDDEN as u32_0);
-                menu_rows::label(user_data, cursor_parts[0], row);
-            }
             HSD_JObjAddChild(option_jobjs[unlocked_index as usize], cursor_jobj);
         }
         i += 1;
@@ -3246,6 +3235,7 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
         (*user_data).menu_kind as MenuKind,
         (*user_data).hovered_selection as ::core::ffi::c_int,
     );
+    menu_rows::labels(user_data); // port
     return gobj as *mut HSD_GObj;
 }
 pub static mut mn_803B8500: Vec3 = Vec3 {
@@ -3327,7 +3317,6 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
     PSVECScale(&raw mut sp48, &raw mut sp48, HSD_CObjGetEyeDistance(cobj));
     PSVECSubtract(&raw mut sp18, &raw mut sp48, &raw mut sp24);
     HSD_CObjSetEyePosition(cobj, &raw mut sp24);
-    menu_rows::MENU_EYE = Some(sp24); // port
 }
 pub unsafe extern "C" fn fn_8022BCD4(
     mut gobj: *mut HSD_GObj,
@@ -4933,7 +4922,6 @@ pub unsafe extern "C" fn mn_8022DDA8_inline(mut sp2B4: *const u16_0) {
 pub unsafe extern "C" fn mnMain_Scene_OnEnter(mut user_data: *mut ::core::ffi::c_void) {
     melee_core::ct!("mnMain_Scene_OnEnter");
     super::update_notice::scene_enter();
-    menu_rows::LABELS = [const { None }; 4]; // port
     let mut pos: Vec3 = Vec3 { x: 0., y: 0., z: 0. };
     let mut hovered_selection: *mut u16_0 = ::core::ptr::null_mut::<u16_0>();
     let mut temp_r3_8: *mut HSD_GObj = ::core::ptr::null_mut::<HSD_GObj>();

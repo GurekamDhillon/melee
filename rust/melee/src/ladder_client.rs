@@ -488,8 +488,6 @@ static HANDLE: OnceLock<Handle> = OnceLock::new();
 /// Start the thread (first call); later calls do nothing. Cheap: no network on the caller's thread.
 pub fn start() {
     HANDLE.get_or_init(|| {
-        // the online menu's ladder row label (drawn from our font when the menu is built)
-        crate::ladder_label::install();
         let (tx, rx) = channel();
         // TEST ONLY (never in a real-net build): MELEE_LADDER_TEST_VIEW pins the view, no thread and no network
         #[cfg(not(feature = "real-net"))]

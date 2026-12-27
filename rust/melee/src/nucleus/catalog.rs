@@ -13,7 +13,7 @@ pub const OVERLAP_SECONDS: i64 = 900;
 pub const PAGE_LIMIT: u32 = 100;
 pub const MAX_FILES_PER_MOD: usize = 40;
 pub const MAX_BODY: usize = melee_core::inlimits::HTTP_NUCLEUS_API.max_body;
-pub const CACHE_SCHEMA: i64 = 4;
+pub const CACHE_SCHEMA: i64 = 5; // 5: pictures with a long address
 pub const SHOTS: usize = 3;
 
 pub const T_COSTUME: usize = 0;
@@ -495,7 +495,7 @@ impl Catalog {
                     break;
                 }
                 let s = media_strip(t);
-                if s.len() < 72 {
+                if s.len() < 240 {
                     m.shots.push(s.to_string());
                 }
             }
@@ -1199,6 +1199,7 @@ mod tests {
         assert!(back.filter(&Query { text: "zzz".into(), ..Default::default() }).is_empty());
         let st = SyncState::from_json(&s.to_json());
         assert!(st.full && !st.stale && st.since == s.since);
+        assert!(SyncState::from_json(r#"{"schema":4,"full":1}"#).stale, "the public 0.1.9's list lacks pictures: it is read anew");
     }
 
     #[test]

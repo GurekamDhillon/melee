@@ -1242,7 +1242,9 @@ impl Engine {
 
 #[cfg(test)]
 pub fn test_mod(id: i64, typ: &str, title: &str, files: &str) -> String {
-    format!(r#"{{"id":{id},"type":"{typ}","title":"{title}","author":"Ann","download_count":7,"screenshots":["{}posts/{id}.png"],"files":[{files}]}}"#, catalog::MEDIA_BASE)
+    // a picture's address as long as the site's
+    let shot = format!("{}posts/2026/12/post_{id}/nucleus_media/168f92e6-182a-4c04-8a82-53e5b53f4cb5/screenshot_0.jpg", catalog::MEDIA_BASE);
+    format!(r#"{{"id":{id},"type":"{typ}","title":"{title}","author":"Ann","download_count":7,"screenshots":["{shot}"],"files":[{files}]}}"#)
 }
 
 #[cfg(test)]
@@ -1389,7 +1391,7 @@ mod tests {
         assert!(!e.sh.lock().pics.contains_key(&key));
         e.want_pics(&[key]);
         let g = e.sh.lock();
-        assert_eq!((g.pics[&key].state, g.pics[&key].url.as_str()), (0, "https://media.ssbmnucleus.net/posts/200.png"));
+        assert_eq!((g.pics[&key].state, g.pics[&key].url.as_str()), (0, "https://media.ssbmnucleus.net/posts/2026/12/post_200/nucleus_media/168f92e6-182a-4c04-8a82-53e5b53f4cb5/screenshot_0.jpg"));
     }
 
     /// The site for a sync: `status` answers each address, and the flag is noted as each request goes out.

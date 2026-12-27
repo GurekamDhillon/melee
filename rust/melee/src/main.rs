@@ -793,6 +793,8 @@ fn main_inner() -> ExitCode {
     }
     crate::skin_drawer::init();
     crate::nucleus_page_host::init();
+    #[cfg(not(feature = "real-net"))]
+    melee_engine::part_looks::made::install();
     if melee_modes::tu::nucleus_drawer::enabled() || melee_modes::tu::looks::enabled() {
         unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
     }

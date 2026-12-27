@@ -26,6 +26,7 @@ pub mod catalog;
 pub mod http;
 pub mod install;
 pub mod installed;
+pub mod parts;
 pub mod queue;
 
 use catalog::{Catalog, NcMod, Query, SyncState};
@@ -1222,7 +1223,13 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         return install::install_bundle(&sh.mods, &post, zip.take().unwrap(), &mut env, &mut log);
     }
     // the files: per-file download, else (a zip-only post, or the per-file address failed) an entry of the post's zip
-    let usable = if m.typ == catalog::T_COSTUME { catalog::costume_files(m) } else { m.files.iter().filter(|f| f.supported && f.cat != catalog::FC_COSTUME).collect() };
+    let usable: Vec<&catalog::NcFile> = m
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| catalog::usable(m, *i))
+        .map(|(_, f)| f)
+        .collect();
     let total = usable.len() as u32;
     let mut got: Vec<(&catalog::NcFile, Vec<u8>)> = Vec::new();
     let mut first_err = String::new();

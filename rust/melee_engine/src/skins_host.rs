@@ -2688,7 +2688,7 @@ pub(crate) mod tests {
 
     // ---- the per-port presentation override (Task 3) ----
 
-    /// The tests that install a registry share the process statics.
+    /// The tests that install a registry, or ask [`between_matches`], share the process statics.
     pub(crate) static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn src(n: u8) -> SkinSource {

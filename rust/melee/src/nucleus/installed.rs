@@ -1,7 +1,7 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
+use super::install::{list_files, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on_all};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use crate::cosmetics::Archive;
@@ -159,11 +159,7 @@ pub fn set_on(mods: &Path, ids: &[String], on: bool) -> Result<String, String> {
 }
 
 fn all_on(mods: &Path, ids: &[String]) -> io::Result<String> {
-    let mut off = Vec::new();
-    for id in ids {
-        off.extend(turn_on(mods, id, conflicts(mods, id))?);
-    }
-    Ok(turned_off(&off))
+    Ok(turned_off(&turn_on_all(mods, ids)?))
 }
 
 /// For the player: the mods that went off for another one.

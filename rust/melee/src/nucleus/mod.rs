@@ -1268,7 +1268,10 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
                 continue;
             }
             let z = zip.as_ref().unwrap();
-            match z.entries.iter().find(|e| e.name == f.filename || catalog::basename(&e.name) == catalog::basename(&f.filename)) {
+            // by its path; else by its name, the k-th version of it
+            let same = |n: &str| catalog::basename(n) == catalog::basename(&f.filename);
+            let nth = usable[..k].iter().filter(|o| same(&o.filename)).count();
+            match z.entries.iter().find(|e| e.name == f.filename).or_else(|| z.entries.iter().filter(|e| same(&e.name)).nth(nth)) {
                 Some(e) => match z.read(e) {
                     Ok(b) => data = Some(b),
                     Err(e) if first_err.is_empty() => first_err = format!("Could not unpack the post's zip: {e}."),

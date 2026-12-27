@@ -30,10 +30,12 @@ pub fn limit(name: &str, retail: usize) -> usize {
     }
 }
 
-/// The post and the part of a folder that was installed from Nucleus as loose files: "nucleus-7-audio".
+/// What a folder that was installed from Nucleus as loose files holds of its post: "audio" for "nucleus-7-audio", and for the
+/// second version of the same files, "nucleus-7-audio-2".
 pub fn group(id: &str) -> Option<&str> {
     let (post, group) = id.strip_prefix("nucleus-")?.split_once('-')?;
-    post.parse::<u32>().is_ok().then_some(group)
+    let first = group.rsplit_once('-').filter(|(_, version)| version.parse::<u32>().is_ok()).map_or(group, |g| g.0);
+    post.parse::<u32>().is_ok().then_some(first)
 }
 
 /// The post a folder is from, 0 for any other.

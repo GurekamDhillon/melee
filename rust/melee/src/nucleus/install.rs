@@ -21,6 +21,7 @@ use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_FIGHTER, FC_MENU, FC_STAGE};
 use super::parts;
 use crate::live_mods::{self, is_look, Kind};
+use melee_modes::tu::nucleus_page::{drawable, fit, usable};
 use std::path::Path;
 
 /// The game's own files, read off the game thread (the worker's own disc handle).
@@ -640,6 +641,49 @@ fn source_json(post: &Post) -> String {
     )
 }
 
+/// What a file's name says besides the game's own name for it, else its folder's name: the author's word for that version.
+fn version_word(f: &LooseIn, target: &str) -> String {
+    let (folder, file) = f.filename.rsplit_once(['/', '\\']).unwrap_or(("", &f.filename));
+    let mut own = file.rsplit_once('.').map_or(file, |n| n.0).to_string();
+    for game in [&f.stem, target].map(|g| g.split('.').next().unwrap_or("").to_ascii_lowercase()) {
+        if let Some(at) = own.to_ascii_lowercase().find(&game) {
+            own.replace_range(at..at + game.len(), " ");
+        }
+    }
+    [drawable(&own), drawable(basename(folder))].into_iter().find(|w| usable(w)).unwrap_or_default()
+}
+
+/// The names of a file's versions, `words` theirs. A row of the lists shows about 19 letters beside its "On" and cuts the rest, so
+/// the title gives way to the word. A word that is missing or not the only one of its kind gets its number.
+fn version_names(title: &str, words: &[String]) -> Vec<String> {
+    let short: Vec<_> = words.iter().map(|w| if w.is_empty() { String::new() } else { fit(w, 12) }).collect();
+    let word = |i: usize| match &words[i] {
+        w if w.is_empty() => (i + 1).to_string(),
+        w if short.iter().filter(|o| o.eq_ignore_ascii_case(&short[i])).count() > 1 => format!("{} {}", fit(w, 9), i + 1),
+        _ => short[i].clone(),
+    };
+    (0..words.len()).map(word).map(|w| format!("{} {w}", fit(title, 18 - w.len()))).collect()
+}
+
+/// Turn on what one install or press brings. Of versions that replace the same file only the first goes on; what others had there
+/// goes off (the newest wins). Returns the names of those. The caller holds [`lock`].
+pub fn turn_on_all(mods: &Path, ids: &[String]) -> std::io::Result<Vec<String>> {
+    let (mut on, mut names) = (Vec::new(), Vec::new());
+    for id in ids {
+        let (ours, theirs): (Vec<_>, Vec<_>) = conflicts(mods, id).into_iter().partition(|o| has(ids, o));
+        if ours.iter().any(|o| has(&on, o)) {
+            enabled_edit(mods, &[], std::slice::from_ref(id))?;
+            continue;
+        }
+        if !ours.is_empty() {
+            enabled_edit(mods, &[], &ours)?;
+        }
+        names.extend(turn_on(mods, id, theirs)?);
+        on.push(id.clone());
+    }
+    Ok(names)
+}
+
 pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env, log: &mut dyn FnMut(String)) -> Result<Done, String> {
     let mut plans: Vec<Plan> = Vec::new();
     let (mut first_err, mut left_out) = (String::new(), String::new());
@@ -663,15 +707,18 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             }
         }
     }
-    let mut groups: Vec<String> = Vec::new();
+    // a folder holds one file for each target: the k-th one for it, another version, goes into the group's k-th folder
+    let mut groups: Vec<(String, usize, Vec<&Plan>)> = Vec::new();
     for p in &plans {
-        if !groups.contains(&p.group) {
-            groups.push(p.group.clone());
+        let n = groups.iter().filter(|g| g.0 == p.group && g.2.iter().any(|o| o.targets.iter().any(|t| has(&p.targets, t)))).count();
+        match groups.iter_mut().filter(|g| g.0 == p.group).nth(n) {
+            Some(g) => g.2.push(p),
+            None => groups.push((p.group.clone(), n + 1, vec![p])),
         }
     }
-    let (mut installed, mut ids, mut off, wanted) = (0, Vec::<String>::new(), Vec::<String>::new(), groups.len());
-    for g in &groups {
-        let sub: Vec<&Plan> = plans.iter().filter(|p| p.group == *g).take(64).collect();
+    let (mut installed, mut ids, wanted) = (0, Vec::<String>::new(), groups.len());
+    let _lock = lock(mods);
+    for (g, version, sub) in &groups {
         // prefix-named stages (GrPs ...) read the .usd on an American disc: the .dat is mirrored there unless the post has one
         let mut extra: Vec<(usize, String)> = Vec::new();
         for (k, p) in sub.iter().enumerate().filter(|p| p.1.kind == "stage") {
@@ -685,13 +732,17 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             }
         }
         let cat = if g.starts_with("stage") { "stage" } else { g.as_str() };
-        let mod_id = format!("nucleus-{}-{g}", post.id);
+        let mod_id = if *version == 1 { format!("nucleus-{}-{g}", post.id) } else { format!("nucleus-{}-{g}-{version}", post.id) };
         let grp_name = sub[0].what.clone();
         let mut title: String = if post.title.is_empty() { if cat == "stage" { "Stage skin" } else { "Nucleus mod" }.into() } else { post.title.chars().take(60).collect() };
+        let all: Vec<_> = groups.iter().filter(|o| o.0 == *g).collect();
+        if all.len() > 1 {
+            let word = |o: &&(String, usize, Vec<&Plan>)| o.2.iter().map(|p| version_word(&input[p.input], &p.targets[0])).find(|w| !w.is_empty()).unwrap_or_default();
+            title = version_names(&title, &all.iter().map(word).collect::<Vec<_>>()).swap_remove(version - 1);
+        }
         if cat == "stage" && !title.contains(&grp_name) {
             title += &format!(" ({})", grp_name.chars().take(28).collect::<String>());
         }
-        let _lock = lock(mods);
         let mut targets: Vec<String> = Vec::new();
         let mut files: Files = Vec::new();
         for (k, p) in sub.iter().enumerate() {
@@ -732,15 +783,11 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
             files_json.join(", ")
         );
         files.push(("mod.json".into(), json.into_bytes().into()));
-        // on for the next boot; whatever else replaces the same files goes off (the newest install wins)
-        let put = put_dir(mods, &mod_id, &files, env.gate).and_then(|_| turn_on(mods, &mod_id, conf).map_err(|e| io_reason(&e).into()));
-        match put {
-            Ok(names) => off.extend(names),
-            Err(e) => {
-                log(format!("install {}: {mod_id}: {e}", post.id));
-                first_err = e;
-                continue;
-            }
+        let space = if mods.join(&mod_id).is_dir() { Ok(()) } else { room(mods) };
+        if let Err(e) = space.and_then(|()| put_dir(mods, &mod_id, &files, env.gate)) {
+            log(format!("install {}: {mod_id}: {e}", post.id));
+            first_err = e;
+            continue;
         }
         for t in targets.iter().filter(|_| cat == "stage") {
             let v = crate::stage_check::verdict(mods, t, &mods.join(&mod_id).join("files").join(t), env.reference);
@@ -757,6 +804,18 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
     if installed == 0 {
         return Err(if first_err.is_empty() { "Nothing in this post could be installed.".into() } else { first_err });
     }
+    // on for the next boot
+    let put_on = || {
+        // the versions an earlier install had more of
+        for old in subdirs(mods).iter().filter(|n| live_mods::post(n) == post.id && !has(&ids, n) && installed == wanted) {
+            if groups.iter().any(|g| live_mods::group(old) == Some(&g.0)) && (env.gate)(old).is_ok() {
+                enabled_edit(mods, &[], std::slice::from_ref(old))?;
+                rmtree(&mods.join(old));
+            }
+        }
+        turn_on_all(mods, &ids)
+    };
+    let off = put_on().map_err(|e| io_reason(&e))?;
     let note = if off.is_empty() { left_out } else { turned_off(&off) };
     let set = melee_data::modreg::ModSet::load(mods, false);
     let when = |id: &String| {
@@ -918,6 +977,69 @@ pub mod tests {
         assert!(dir.join("nucleus-7-stage-grop/files/GrOp.dat").is_file());
         assert!(dir.join("nucleus-7-stage-grop/mod.json").is_file());
         rmtree(&dir);
+    }
+    /// Install these files of post 7, by their names and what makes each its own. The game has each of them.
+    fn versions(t: &Path, title: &str, cat: usize, names: &[&str]) -> Done {
+        let game: &[&str] = if cat == FC_STAGE { &["map_head", "coll_data", "grGroundParam"] } else { &["effDataTable"] };
+        let stem = |n: &str| {
+            let at = n.find(if cat == FC_STAGE { "Gr" } else { "Ef" }).unwrap();
+            format!("{}.{}", n[at..].split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap(), n.rsplit('.').next().unwrap())
+        };
+        let input: Vec<_> = names.iter().enumerate().map(|(i, n)| LooseIn { file_id: i as i64, cat, filename: n.to_string(), stem: stem(n), data: [dat(game), vec![i as u8]].concat() }).collect();
+        let mut reference = |_: &str| Some(dat(game));
+        install_loose(t, &Post { title, ..post(7) }, &input, &mut Env { reference: &mut reference, gate: &|_| Ok(()) }, &mut |_| {}).unwrap()
+    }
+    /// Every folder of the post, with its name, the files in it and whether it is on.
+    fn folders(t: &Path) -> Vec<(String, String, Vec<String>, bool)> {
+        let name = |n: &str| meta(t, n).unwrap().get("name").unwrap().str().unwrap().to_string();
+        subdirs(t).into_iter().map(|n| (n.clone(), name(&n), files_of(&t.join(&n).join("files")), enabled_query(t, &n).unwrap())).collect()
+    }
+    #[test]
+    fn each_version_of_a_stage_is_a_look() {
+        let t = super::super::installed::tests::Tmp::new("versions");
+        let names = ["GrNBa_blue.dat", "GrNBa-Bowser Sky.dat", "Dust II AM/GrNBa.dat", "red GrNBa.dat", "GrNBa.dat", "GrNBa (dark).dat", "a/GrNBa green.dat", "b/GrNBa green.dat", "GrNBa_\u{30b9}.dat"];
+        assert_eq!(versions(&t.0, "Void Battlefield Colours", FC_STAGE, &names).good, 9);
+        let f = folders(&t.0);
+        assert_eq!(f.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["nucleus-7-stage-grnba".to_string()].into_iter().chain((2..=9).map(|n| format!("nucleus-7-stage-grnba-{n}"))).collect::<Vec<_>>());
+        assert!(f.iter().all(|f| f.3 && live_mods::is_look(&f.0) && f.2 == ["GrNBa.dat"]));
+        let shown: Vec<_> = f.iter().map(|f| f.1.strip_suffix(" (Battlefield)").unwrap_or(&f.1)).collect();
+        assert_eq!(shown, ["Void Battle... blue", "Void... Bowser Sky", "Void... Dust II AM", "Void Battlef... red", "Void Battlefie... 5", "Void Battle... dark", "Void Bat... green 7", "Void Bat... green 8", "Void Battlefie... 9"]);
+        // one alone keeps its post's name
+        assert!(versions(&t.0, "Void", FC_STAGE, &names[..1]).good == 1 && folders(&t.0).len() == 1 && folders(&t.0)[0].1 == "Void (Battlefield)");
+    }
+    #[test]
+    fn a_stages_files_stay_together() {
+        let t = super::super::installed::tests::Tmp::new("versions-stadium");
+        let set = ["GrPs.usd", "GrPs1.usd", "GrPs2.usd", "GrPs3.usd", "GrPs4.usd"];
+        let names: Vec<String> = ["Night", "Day"].iter().flat_map(|v| set.map(|f| format!("{v}/{f}"))).collect();
+        versions(&t.0, "Arena", FC_STAGE, &names.iter().map(String::as_str).collect::<Vec<_>>());
+        let f = folders(&t.0);
+        assert!(f.len() == 2 && f.iter().all(|f| f.2 == set));
+        assert_eq!([&f[0].1, &f[1].1], ["Arena Night (Pokemon Stadium)", "Arena Day (Pokemon Stadium)"]);
+    }
+    #[test]
+    fn an_update_replaces_every_version() {
+        let t = super::super::installed::tests::Tmp::new("versions-update");
+        versions(&t.0, "Sky", FC_STAGE, &["GrNBa a.dat", "GrNBa b.dat", "GrNBa c.dat"]);
+        t.put("nucleus-8-stage-grnba-3/files/GrNBa.dat", "another post's");
+        versions(&t.0, "Sky", FC_STAGE, &["GrNBa d.dat", "GrNBa e.dat"]);
+        assert_eq!(subdirs(&t.0), ["nucleus-7-stage-grnba", "nucleus-7-stage-grnba-2", "nucleus-8-stage-grnba-3"]);
+        assert_eq!(meta(&t.0, "nucleus-7-stage-grnba-2").unwrap().get("name").unwrap().str(), Some("Sky e (Battlefield)"));
+    }
+    /// Only one effects file of a name can be on: the first version, and it says nothing about the others.
+    #[test]
+    fn versions_that_exclude_each_other() {
+        let t = super::super::installed::tests::Tmp::new("versions-fx");
+        let on = |ids: &[&str]| assert_eq!(folders(&t.0).into_iter().filter(|f| f.3).map(|f| f.0).collect::<Vec<_>>(), ids);
+        assert_eq!(versions(&t.0, "Lasers", FC_EFFECT, &["EfFxData_red.dat", "EfFxData_blue.dat"]).note, "");
+        on(&["nucleus-7-fx"]);
+        let mut both = ["nucleus-7-fx", "nucleus-7-fx-2"].map(String::from);
+        enabled_edit(&t.0, &both[1..], &both[..1]).unwrap();
+        on(&["nucleus-7-fx-2"]);
+        super::super::installed::set_on(&t.0, &both, false).unwrap();
+        both.reverse();
+        assert_eq!(super::super::installed::set_on(&t.0, &both, true).unwrap(), "");
+        on(&["nucleus-7-fx-2"]);
     }
     /// Loose, as a zip: whatever replaced the same file goes off and is named by its title.
     #[test]

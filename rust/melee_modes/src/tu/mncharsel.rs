@@ -5979,7 +5979,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
 pub unsafe extern "C" fn mnCharSel_Scene_OnExit(unused: *mut c_void) {
     melee_core::ct!("mnCharSel_Scene_OnExit");
     super::select_scene::exit();
-    lists::close_all("exit");
+    lists::exit();
     DOOR_ART = [const { None }; 4];
     let num_slots: i32;
     let mut tmp: u64;

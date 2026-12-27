@@ -399,7 +399,8 @@ impl Engine {
         }
         // the skin registry, built now when skin mods are mounted: its file hashing and the skeleton judge's disc reads
         // happen at boot, never on a first costume query inside a fight (skins everywhere: zero lag in fights)
-        if crate::skins_host::has_mods() {
+        // and when old skins are to be converted, which waits for the registry
+        if crate::skins_host::has_mods() || unsafe { melee_modes::tu::skins_view::PICKS }.is_some() {
             crate::skins_host::Ensure();
         }
         Ok(())

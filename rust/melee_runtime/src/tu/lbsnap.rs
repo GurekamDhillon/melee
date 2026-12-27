@@ -414,12 +414,17 @@ pub unsafe fn lbSnap_8001DC0C(image: *mut u8) -> i32 {
     ret
 }
 
+/// port: the length of the picture's data. A snapshot from a console or Dolphin has its header in the other byte order.
+unsafe fn data_len(snap: *const Unk80433380_0) -> i32 {
+    if (*snap).x0 == 4i32.swap_bytes() { (*snap).xC.swap_bytes() } else { (*snap).xC }
+}
+
 pub unsafe fn lbSnap_8001DE8C(arg0: *mut c_void) -> i32 {
     melee_core::ct!("lbSnap_8001DE8C");
     let mut ret = 0;
     let snap = lbSnap_80433380.snap;
-    if (*snap).x0 == 4 {
-        let temp = ext::hsd_803B6BE4((*snap).x38.as_mut_ptr(), (*snap).xC, arg0);
+    if [4, 4i32.swap_bytes()].contains(&(*snap).x0) {
+        let temp = ext::hsd_803B6BE4((*snap).x38.as_mut_ptr(), data_len(snap), arg0);
         ext::DCFlushRange(
             arg0,
             ((*snap).width as i32).wrapping_mul((*snap).height as i32).wrapping_mul(2) as u32,
@@ -434,7 +439,7 @@ pub unsafe fn lbSnap_8001DE8C(arg0: *mut c_void) -> i32 {
 #[inline]
 pub unsafe fn lbSnap_GetSaveDataOffset(snap: *mut Unk80433380_0) -> i32 {
     melee_core::ct!("lbSnap_GetSaveDataOffset");
-    (*snap).xC.wrapping_add(core::mem::offset_of!(Unk80433380_0, x38) as i32)
+    data_len(snap).wrapping_add(core::mem::offset_of!(Unk80433380_0, x38) as i32)
 }
 
 pub unsafe fn lbSnap_8001DF20() -> i32 {

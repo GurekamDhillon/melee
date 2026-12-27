@@ -67,16 +67,17 @@ File profiles win over built-ins for the same device. A trigger feeds the GameCu
 (`LeftTrigger2:R` gives R its travel, clicked at `trigger_threshold`; unmapped: its own); remapped to another
 button it is that button only (no travel).
 
-## The CONTROLS page (settings overlay)
+## The CONTROLS page (Game Settings)
 
-F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platform::controls; MU rows A15-A20):
+Options, Game Settings, or F1 or D-pad Down + Start on a menu; also a tab of the launcher's window (controls_page.rs,
+data side melee_platform::controls; MU rows A15-A20):
 
 - Rumble: `pads.rumble` at once (off stops running motors); saved as `rumble 0|1` in the bindings file.
 - Port 1-4: the controller (by name) a port prefers, for gilrs pads only (the GC adapter keeps its ports);
   `gamepads::assign_ports`; saved as settings.cfg `pad_port1..4`. Auto = connection order. Changing a row moves
   pads at once; a preferred pad plugged in later takes its port only when nobody plays on it.
 - GC adapter: Polling rate (reports per second over half-second windows from the reader thread's count,
-  `adapter::RateMeter`; `-` without an adapter), Recalibrate (as F9, once the adapter's controllers are released,
+  `adapter::RateMeter`; "None" without an adapter), Recalibrate (as F9, once the adapter's controllers are released,
   or after three seconds).
 - Layout: a device (Keyboard, or a gamepad family) and one row per GameCube button (A then press, or left /
   right). The keyboard goes to port-settings.ini `key_*` lines (bindings.rs reads them back); a family goes to
@@ -85,7 +86,7 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
 - Live views (controls_view.rs, A15b), drawn in the panel in place of the rows; the D-pad / A / B / Start drive
   them (never the sticks), B back. While a view or a press-to-bind is open the device it reads is masked from the
   game as the overlay's owner port is (`State::mask_port`), so a stick rolled in a match never reaches it:
-  - Sticks and triggers (a gamepad family): the gate, the deadzone (filled) and full-push (ring) circles, the live
+  - Sticks, triggers (a gamepad family): the gate, the deadzone (filled) and full-push (ring) circles, the live
     dot (grey while the game reads neutral, yellow past the full-push ring) and the reach per sector since it opened;
     the C-stick with its deadzone (Aurora's per-axis deadzone, with no profile, is a cross); L / R bars filling with the travel, marked where the game's byte reaches 43 (the
     shield starts) and at the click (`trigger_threshold`), yellow once clicked. Up / down picks Deadzone, Full push
@@ -100,7 +101,7 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
     (melee_platform::controls::calibrate, tested).
   - Remap all (gamepads and the keyboard): each binding row in turn listens as a press-to-bind does; a time out
     skips that button, a second time out in a row or Escape stops (what was bound stays). The rows stay editable one by one.
-  - GameCube controller: Input check only (the game's bytes, the shield mark, the held buttons; no settings). Its
+  - GameCube: Input check only (the game's bytes, the shield mark, the held buttons; no settings). Its
     B and Start are buttons to check: Escape, or B held a second, goes back.
   - The device's port (`controls_view::device_port`): a gamepad of the family on a port the game reads from it (a
     slot the GC adapter took over is skipped), the one in use when there are two; the GC check on the port that
@@ -117,7 +118,7 @@ F1 or D-pad Down + Start, page CONTROLS (controls_page.rs, data side melee_platf
   `--pad-profile` / `--socd` / `--controllers default` load: other families keep the default input).
   `launcher_compat::apply_input` loads both at startup, except the page's own files in a `MELEE_PAD_SCRIPT` run.
   The early-input sampler takes each change (`PadSystem::controls_changed`).
-- Device "GameCube controller": every controller on the GC adapter (stock, modded, a PhOB through it). Nothing on
+- Device "GameCube": every controller on the GC adapter (stock, modded, a PhOB through it). Nothing on
   the page processes it: an Input check row (live view, no settings) and no binding rows.
   The adapter path itself (adapter/decode.rs) gives the game what a GameCube / Slippi Dolphin does: sticks and
   triggers relative to the origin taken at the first report or on F9 / Recalibrate (the SDK's ClampS8 /

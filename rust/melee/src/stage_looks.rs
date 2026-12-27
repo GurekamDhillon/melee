@@ -104,7 +104,6 @@ pub fn save(mods: &Path, bags: &BTreeMap<String, Bag>) -> std::io::Result<()> {
         let shown: Vec<String> = b.shown.iter().map(|l| q(l)).collect();
         format!("{}: {{\"disc\": {}, \"shown\": [{}]}}", q(stem), b.disc, shown.join(", "))
     };
-    std::fs::create_dir_all(mods.join(".looks"))?;
     write_atomic(&file(mods), format!("{{\n{}\n}}\n", bags.iter().map(line).collect::<Vec<_>>().join(",\n")).as_bytes())
 }
 
@@ -329,7 +328,9 @@ impl Game {
                 let why = why_not(&self.mods, m, disc);
                 s.looks.push(Own { post: live_mods::post(&id), id, name, author, on: m.enabled_boot, why, pic: 0 });
             }
-            s.looks[1..].sort_by_key(|l| (l.name.to_lowercase(), l.id.clone()));
+            // by name; the versions of one post together, in its own order
+            let first: HashMap<i64, String> = s.looks[1..].iter().rev().map(|l| (l.post, l.name.to_lowercase())).collect();
+            s.looks[1..].sort_by_key(|l| (first[&l.post].clone(), l.post, l.id.len(), l.id.clone()));
         }
         all
     }

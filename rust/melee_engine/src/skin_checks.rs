@@ -28,8 +28,8 @@ use std::path::{Path, PathBuf};
 /// runs), skins_host's `archive_has` / render-check call sites, or melee `skin_guard::check`. Every cached verdict
 /// is then discarded and redone on the next boot.
 /// 1 (Dec 13): first cached checks (archive::check_loadable, skin_guard::check after skin-envelope-crash).
-/// 2 (Dec 27): names longer than the file, and particle pictures that run past the end of the data, are refused.
-/// 3 (Dec 27): skin_guard::check takes a first weight just under 1 as a blend, as the draw does.
+/// 2 (Dec 27): skin_guard::check takes a first weight just under 1 as a blend, as the draw does.
+/// 3 (Dec 27): names longer than the file, and particle pictures that run past the end of the data, are refused.
 pub const CHECK_VERSION: u32 = 3;
 
 const MAGIC: &str = "melee-skin-checks 1";

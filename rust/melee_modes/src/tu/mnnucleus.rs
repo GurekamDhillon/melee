@@ -1,64 +1,41 @@
 //! port: the Nucleus mod list page on the main menu (`MELEE_NUCLEUS_PAGE=1`): the menu glue around `nucleus_page.rs`.
 //!
-//! The life cycle is Event Match's (mnevent.rs), with our own copies of its settings: a think object that waits out the
-//! entry delay and then builds the page, a model that enters, idles and leaves when `cur_menu` changes. The menu's own
+//! A think object waits out the entry delay, as Event Match's does (mnevent.rs), then builds the page. The menu's own
 //! panel (title tab, outline, description bar) stays in the scene; while the page is up it plays Event Match's windows
 //! with our title and without Event Match's table (see [`panel_before`] and [`panel_after`]).
-//! On screen: Event Match's list model for its scroll arrows, one tree of our own joints (`Plates`) for the table, the
-//! row highlight and the card, and SIS texts in the disc's font. The table and the highlight are our own quads drawn
-//! with the disc's materials.
-//! Y opens the Sort and filter page (mnnucleus_options.rs), Z the search keyboard (mnnucleus_search.rs). The list's
-//! objects go, its [`Page`] stays in `AWAY` and the host stays open until [`reopen`].
+//! On screen: the table (menu_list.rs), the card, which hangs in the table's tree, and SIS texts in the disc's font.
+//! Y opens the Sort and filter page (mnnucleus_options.rs), Z the search keyboard (mnnucleus_search.rs), A on a mod that
+//! adds a mode the choice what to do with it (`CHOICE`). The list's objects go, its [`Page`] stays in `AWAY` and the host
+//! stays open until [`reopen`].
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::gm_1A36::gm_GetButtonsTriggered;
 use super::hsd::{sfxBack, sfxForward, sfxMove};
-use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, joint_no, proc_new, put, show, swap_proc, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, WHITE, Z};
+use super::looks;
+use super::menu_list::List;
+use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
 use super::menu_rows::NUCLEUS_SEL;
-use super::mnevent::ext::{
-    lbArchive_LoadSections, lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, GObj_SetupGXLink, HSD_GObjFree,
-    HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjAddAnimAll, HSD_JObjAnimAll, HSD_JObjLoadJoint, HSD_JObjReqAnimAll,
-};
-use super::mnmain::{mn_804A04F0, mn_804D6BB8, mn_804D6BC8, MenMainPanel_Top};
-use super::nucleus_card::{card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
-use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, LINES, PIC_H, PIC_W, TABS};
-use core::ptr::{addr_of, addr_of_mut, null, null_mut};
+use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, HSD_GObjFree, HSD_JObjLoadJoint};
+use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainPanel_Top};
+use super::mnnamenew::ext::HSD_JObjAddChild;
+use super::mnrows::{self, Head, Line, Screen, Then, MENU_KIND_ROWS};
+use super::nucleus_card::{card_image, card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
+use super::nucleus_page::{drawable, fit, host, rgba_to_gx, Act, Feed, Host, Net, Page, PageQuery, State, Tab, PIC_H, PIC_W, TABS};
+use core::ptr::{addr_of, addr_of_mut, null_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
-use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_types::*;
+use std::sync::Arc;
 use std::vec::Vec;
 
 /// The page's `cur_menu`: a kind the retail menu never enters (row 10 of `mn_803EB6B0` is empty).
 pub const MENU_KIND_NUCLEUS: u8 = 10;
-/// The Sort and filter page's: also empty, and never entered.
-pub const MENU_KIND_OPTIONS: u8 = 11;
 /// The name-entry keyboard's own, while the search has it.
 const MENU_KIND_NAMES: u8 = 0x12;
-/// Whose panel windows the page plays.
-const MENU_KIND_EVENT: usize = 7;
-
-// Event Match's animation settings (mnEvent_803EF740, 74C, 758): our copies
-static mut ENTER: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
-static mut LEAVE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 0.0, loop_frame: -0.1 };
-static mut IDLE: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 199.0, loop_frame: 0.0 };
 
 // ---- layout, in menu units (y up; SIS texts take -y). All of it is on Event Match's z 17 plane.
 /// The table: Event Match's height, narrower.
-const TABLE: [f32; 4] = [-12.45, -5.89, 4.0, 6.12];
-/// The width of its frame, and of the texture's.
-const EDGE: f32 = 0.43;
-const ROW_Y: f32 = 5.35;
-const ROW_STEP: f32 = 1.32;
-const ROW_FONT: f32 = 0.035;
-const ROW_X: f32 = TABLE[0] + 0.8;
-/// Its right end: a title's box, and where the tags stand.
-const ROW_END: f32 = TABLE[2] - EDGE - 0.35;
-const ROW_MAX: usize = 24;
-/// "Installed", "Next launch"...
-const TAG_FONT: f32 = 0.026;
-const TAG_GAP: f32 = 0.6;
-const ARROWS_X: f32 = 4.55;
+pub(super) const TABLE: [f32; 4] = [-12.45, -5.89, 4.0, 6.12];
 const CARD_X: f32 = 8.75;
 const CARD_Y: f32 = 0.1;
 /// In front of the panel's glass, or the card's far edge dips behind it.
@@ -95,13 +72,11 @@ const PAD_TRIGGER_Z: u64 = 0x10;
 /// has really destroyed the object (a GObj freed from its own proc goes a little later).
 static mut GOBJS: [*mut HSD_GObj; 3] = [null_mut(); 3];
 const THINK: usize = 0;
-const MODEL: usize = 1;
-const PLATES: usize = 2;
+/// The table, and after it its arrows (see `List::build`).
+const PLATES: usize = 1;
 
 #[derive(Default)]
 struct Texts {
-    rows: *mut HSD_Text,
-    tags: *mut HSD_Text,
     tabs: *mut HSD_Text,
     count: *mut HSD_Text,
     filters: *mut HSD_Text,
@@ -111,9 +86,6 @@ struct Texts {
 /// What the texts read now, so only a change is written.
 #[derive(Default)]
 struct Shown {
-    rows: [String; LINES],
-    dim: [bool; LINES],
-    tags: [String; LINES],
     tab: Option<Tab>,
     count: String,
     filters: [String; 3],
@@ -124,7 +96,8 @@ struct View {
     host: Option<&'static Host>,
     /// The entry delay left.
     delay: u8,
-    built: bool,
+    /// None: the page is not built yet.
+    list: Option<List>,
     texts: Texts,
     bar: Bar,
     shown: Shown,
@@ -147,16 +120,14 @@ static mut VIEW: Option<View> = None;
 /// From the page's opening until the main menu takes input again, whichever of its screens is up.
 static UP: AtomicBool = AtomicBool::new(false);
 /// The filters last used, kept until the game closes.
-static mut LAST: Option<PageQuery> = None;
-/// The list, while one of its two pages has the screen; the host is still open.
+pub(super) static mut LAST: Option<PageQuery> = None;
+/// The list, while one of its own pages has the screen; the host is still open.
 static mut AWAY: Option<Page> = None;
 
 // ---- open, leave
 
-static mut CON_EV: StaticModelDesc = StaticModelDesc { joint: null_mut(), animjoint: null_mut(), matanim_joint: null_mut(), shapeanim_joint: null_mut() };
-
 /// The main menu's NUCLEUS row was picked. The caller frees its own think object, as for any page.
-pub unsafe fn open() {
+pub unsafe fn open() -> bool {
     finish_now();
     UP.store(true, Ordering::Relaxed);
     let page = Page::new(LAST.clone().unwrap_or_default());
@@ -165,10 +136,11 @@ pub unsafe fn open() {
     }
     start(page, 0x14);
     eprintln!("nucleus page: open");
+    true
 }
 
-/// Back from the Sort and filter page or the keyboard, which frees its own objects. The list is as it was left; another
-/// question is asked, once. `delay`: the frames the page in front needs to go.
+/// Back from one of the list's own pages, which frees its own objects. The list is as it was left; another question is
+/// asked, once. `delay`: the frames the page in front needs to go.
 pub unsafe fn reopen(q: PageQuery, delay: u8) {
     let mut page = AWAY.take().unwrap_or_else(|| Page::new(q.clone()));
     let asks = q != page.query;
@@ -188,25 +160,11 @@ unsafe fn start(page: Page, delay: u8) {
     mn_804A04F0.cur_menu = MENU_KIND_NUCLEUS as _;
     mn_804A04F0.hovered_selection = 0;
     mn_804A04F0.entering_menu = 1;
-    lbArchive_LoadSections(
-        mn_804D6BB8,
-        addr_of_mut!(CON_EV.joint).cast(),
-        &[
-            c"MenMainConEv_Top_joint".as_ptr().cast(),
-            addr_of_mut!(CON_EV.animjoint).cast_const().cast(),
-            c"MenMainConEv_Top_animjoint".as_ptr().cast(),
-            addr_of_mut!(CON_EV.matanim_joint).cast_const().cast(),
-            c"MenMainConEv_Top_matanim_joint".as_ptr().cast(),
-            addr_of_mut!(CON_EV.shapeanim_joint).cast_const().cast(),
-            c"MenMainConEv_Top_shapeanim_joint".as_ptr().cast(),
-            null(),
-        ],
-    );
     let mut v = View {
         page,
         host: host(),
         delay,
-        built: false,
+        list: None,
         texts: Texts::default(),
         bar: Bar::new(),
         shown: Shown::default(),
@@ -231,16 +189,13 @@ unsafe fn leave(away: bool) {
     let Some(v) = VIEW.as_mut().filter(|v| v.left.is_none()) else { return };
     LAST = Some(v.page.query.clone());
     if away {
-        // the next page's objects are on screen before the engine has destroyed these
-        for g in [GOBJS[MODEL], GOBJS[PLATES]].into_iter().filter(|g| !g.is_null()) {
-            show((*g).hsd_obj.cast(), false);
-        }
         AWAY = Some(core::mem::replace(&mut v.page, Page::new(PageQuery::default())));
     } else if let Some(h) = v.host {
         (h.close)();
     }
     let t = core::mem::take(&mut v.texts);
-    v.left = Some(Left { texts: texts_free(&[t.rows, t.tags, t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]), frames: 0 });
+    let rest = texts_free(&[t.tabs, t.count, t.filters, t.hints, v.bar.title, v.bar.status]);
+    v.left = Some(Left { texts: v.list.as_mut().map_or(0, |l| l.free()) + rest, frames: 0 });
 }
 
 /// The page or one of its own pages has the menu, and Z.
@@ -253,7 +208,7 @@ pub unsafe fn tick() {
     if mn_804A04F0.cur_menu as i32 == MENU_KIND_MAIN as i32 && mn_804D6BC8.cooldown == 0 {
         UP.store(false, Ordering::Relaxed);
     }
-    super::mnnucleus_options::tick();
+    mnrows::tick();
     super::mnnucleus_search::tick();
     tick_list(false);
 }
@@ -265,7 +220,7 @@ unsafe fn tick_list(now: bool) {
 /// The scene is ending, or the page is opened again before the last visit was cleared away: free everything now.
 pub unsafe fn finish_now() {
     UP.store(false, Ordering::Relaxed);
-    super::mnnucleus_options::finish_now();
+    mnrows::finish_now();
     super::mnnucleus_search::finish_now();
     if let Some(h) = AWAY.take().and(host()) {
         (h.close)();
@@ -279,9 +234,7 @@ unsafe fn close_now() {
         return;
     }
     leave(false);
-    for slot in [THINK, PLATES, MODEL] {
-        gobj_free(GOBJS[slot]);
-    }
+    gobj_free(GOBJS[THINK]);
     tick_list(true);
     GOBJS = [null_mut(); 3];
 }
@@ -296,7 +249,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         mn_804D6BC8.cooldown -= 1;
         mn_804D6BC8.x2 = 0;
         mn_804D6BC8.x4 = 0;
-        if v.built {
+        if v.list.is_some() {
             v.draw();
         }
         return;
@@ -316,22 +269,27 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         v.delay -= 1;
         return;
     }
-    if !v.built {
+    if v.list.is_none() {
         v.build();
     }
     if pad != 0 {
         v.dirty = true;
     }
     let (sort, search) = (on(MenuInput_YButton), gm_GetButtonsTriggered(4) & PAD_TRIGGER_Z != 0);
-    if sort || search {
+    let mode = v.page.choice().filter(|_| on(MenuInput_Confirm));
+    if sort || search || mode.is_some() {
         lbAudioAx_80024030(1);
-        v.page.unask();
+        // A has read the notice, too
+        if mode.is_some() { _ = v.page.press() } else { v.page.unask() }
         let q = v.page.query.clone();
         leave(true);
         if sort {
             super::mnnucleus_options::open(&q);
-        } else {
+        } else if search {
             super::mnnucleus_search::open(&q);
+        } else {
+            CHOSEN = (mode.unwrap_or_default(), false);
+            mnrows::open(&CHOICE, 1, 0); // on the second row: a second A in the list restarts nothing
         }
         HSD_GObjFree(gobj);
         return;
@@ -364,6 +322,43 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     }
     v.pull_pic();
     v.draw();
+}
+
+// ---- the choice
+
+/// The mod it is about, and whether Start was the last row pressed.
+static mut CHOSEN: (i64, bool) = (0, false);
+
+static CHOICE: Screen = Screen {
+    name: "nucleus mode",
+    light: NUCLEUS_SEL,
+    shown: 4,
+    head: || Head::Words(unsafe { AWAY.as_ref() }.and_then(Page::selected).map_or(String::new(), |r| fit(&r.title, 30)), String::new()),
+    lines: || Arc::new(unsafe { choices() }.unwrap_or_default()),
+    press: |_, line| {
+        let id = unsafe { CHOSEN = (CHOSEN.0, !line.step); CHOSEN.0 };
+        host().map_or(Then::Refused, |h| { (h.act)(if line.step { Act::Press(id) } else { Act::Start(id) }); Then::Stay })
+    },
+    back: Some(|| unsafe { reopen(LAST.clone().unwrap_or_default(), 12) }),
+};
+
+/// None: the mod is gone.
+unsafe fn choices() -> Option<Vec<Line>> {
+    let page = AWAY.as_mut()?;
+    if let Some(f) = (host()?.feed)() {
+        page.take(f); // what came of a press
+    }
+    let s = page.status_of(page.selected().filter(|r| r.id == CHOSEN.0)?)?;
+    let line = |label: &str, value: &str, help: String| Line { key: label.into(), label: label.into(), value: value.into(), step: !value.is_empty(), help, ..Line::default() };
+    let note = |else_: &str| if s.note.is_empty() { else_.into() } else { drawable(&s.note) };
+    let closed = super::menu_rows::host().and_then(|h| (h.closed)());
+    let on = if matches!(s.state, State::Off | State::OffNext) { "Off" } else { "On" };
+    let start = "Restarts the game with this mod.";
+    Some(vec![
+        Line { off: closed.is_some(), ..line("Start", "", if CHOSEN.1 { note(start) } else { start.into() }) },
+        // Start is stepped over while it is grey: the reason stands here, until a press has something to say
+        line("Use this mod", on, note(&closed.map_or("From the next launch.".into(), |why| format!("Start: {why}")))),
+    ])
 }
 
 impl View {
@@ -410,19 +405,10 @@ impl View {
     }
 
     unsafe fn build(&mut self) {
-        self.built = true;
-        self.build_plates();
-        build_arrows();
+        self.list = Some(List::build(addr_of_mut!(GOBJS[PLATES]), TABLE));
+        HSD_JObjAddChild((*GOBJS[PLATES]).hsd_obj.cast(), HSD_JObjLoadJoint(card()));
+        self.neutral = card_image(part(PICTURE));
         let t = &mut self.texts;
-        t.rows = text(ROW_X, -ROW_Y - 16.0 * ROW_FONT, ROW_FONT, WHITE);
-        (*t.rows).default_fitting = 1;
-        (*t.rows).box_size_x = (ROW_END - ROW_X) / ROW_FONT;
-        t.tags = text(ROW_END, -ROW_Y - 16.0 * TAG_FONT, TAG_FONT, CREAM);
-        (*t.tags).default_alignment = 2;
-        for i in 0..LINES {
-            HSD_SisLib_803A6B98(t.rows, 0.0, i as f32 * ROW_STEP / ROW_FONT, Some(""));
-            HSD_SisLib_803A6B98(t.tags, 0.0, i as f32 * ROW_STEP / TAG_FONT, Some(""));
-        }
         let y = -TABS_Y - 16.0 * TABS_FONT;
         t.tabs = text(TABS_X, y, TABS_FONT, DIM);
         for (x, (_, name)) in tab_places().into_iter().zip(TABS) {
@@ -448,12 +434,6 @@ impl View {
         if core::mem::take(&mut self.dirty) {
             self.draw_texts();
         }
-        // the highlight, and an arrow for each way the list goes on
-        show(part(HILITE), self.page.selected().is_some());
-        super::hsd::HSD_JObjSetTranslateY(part(HILITE), ROW_Y - self.page.cursor() as f32 * ROW_STEP);
-        let (above, below) = self.page.more();
-        show(child(GOBJS[MODEL], 3), above);
-        show(child(GOBJS[MODEL], 2), below);
         self.turn *= 0.8;
         super::hsd::HSD_JObjSetRotationY(part(CARD), CARD_TILT + self.turn);
         super::hsd::HSD_JObjSetTranslateX(part(CARD), CARD_X + self.turn.sin() * CARD_ASIDE); // semantics: allow(menu drawing)
@@ -462,20 +442,13 @@ impl View {
     }
 
     unsafe fn draw_texts(&mut self) {
-        let (t, s) = (&self.texts, &mut self.shown);
-        for i in 0..LINES {
-            let r = self.page.line(i);
-            let status = r.and_then(|r| self.page.status_of(r));
-            let tag = status.map_or(String::new(), |s| s.tag());
-            put(t.rows, i, &mut s.rows[i], r.map_or(String::new(), |r| row_title(&r.title, &tag)));
-            put(t.tags, i, &mut s.tags[i], tag);
+        let row = |i| self.page.line(i).map(|r| {
+            let status = self.page.status_of(r);
             // dimmed: it can't be installed
-            let dim = status.is_none() && r.is_some_and(|r| !r.why.is_empty());
-            if dim != s.dim[i] {
-                s.dim[i] = dim;
-                HSD_SisLib_803A74F0(t.rows, i as i32, if dim { &DIM } else { &WHITE });
-            }
-        }
+            looks::Row { name: r.title.clone(), right: status.map_or(String::new(), |s| s.tag()), dim: status.is_none() && !r.why.is_empty() }
+        });
+        self.list.as_mut().unwrap().draw(&row, &self.page.at, self.page.count());
+        let (t, s) = (&self.texts, &mut self.shown);
         if s.tab != Some(self.page.query.tab) {
             s.tab = Some(self.page.query.tab);
             for (i, (tab, _)) in TABS.iter().enumerate() {
@@ -483,22 +456,13 @@ impl View {
             }
         }
         let n = self.page.count();
-        put(t.count, 0, &mut s.count, if n == 0 { String::new() } else { n.to_string() });
+        put(t.count, 0, &mut s.count, &if n == 0 { String::new() } else { n.to_string() });
         let mut filters = self.page.query.filters(FILTERS_MAX).into_iter();
         for (i, old) in s.filters.iter_mut().enumerate() {
-            put(t.filters, i, old, filters.next().unwrap_or_default());
+            put(t.filters, i, old, &filters.next().unwrap_or_default());
         }
-        self.bar.set(self.page.selected().map_or(String::new(), |r| fit(&r.title, 40)), waiting_line(&self.page, self.waited));
+        self.bar.set(&self.page.selected().map_or(String::new(), |r| fit(&r.title, 40)), &waiting_line(&self.page, self.waited));
     }
-}
-
-/// A row's title, cut to end clear of its tag.
-fn row_title(title: &str, tag: &str) -> String {
-    if tag.is_empty() {
-        return fit(title, ROW_MAX);
-    }
-    let room = (ROW_END - ROW_X - TAG_GAP - width(tag) * TAG_FONT) / ROW_FONT;
-    (1..=ROW_MAX).rev().map(|n| fit(title, n)).find(|t| width(t) <= room).unwrap_or_default()
 }
 
 /// The description line, but blank while an answer may still be on its way: saved mods take a few frames.
@@ -506,141 +470,19 @@ fn waiting_line(page: &Page, waited: u32) -> String {
     if page.loading() && waited < WAIT_FRAMES { String::new() } else { page.status() }
 }
 
-/// Joint `n` of a GObj's model, depth first (the numbers Event Match uses).
-unsafe fn child(g: *mut HSD_GObj, n: i32) -> *mut HSD_JObj {
-    joint_no((*g).hsd_obj.cast(), n)
-}
-// ---- the models
+// ---- the card
 
-/// Event Match's list model, only for its scroll arrows: its character icon, score and row marks are hidden.
-unsafe fn build_arrows() {
-    let g = gobj_new(addr_of_mut!(GOBJS[MODEL]), 6, 7);
-    let tree = HSD_JObjLoadJoint(CON_EV.joint);
-    HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
-    GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
-    HSD_JObjAddAnimAll(tree, CON_EV.animjoint, CON_EV.matanim_joint, CON_EV.shapeanim_joint);
-    HSD_JObjReqAnimAll(tree, 0.0);
-    HSD_JObjAnimAll(tree);
-    for n in [4, 6, 10, 12] {
-        show(joint_no(tree, n), false);
-    }
-    super::hsd::HSD_JObjSetTranslateX(joint_no(tree, 1), ARROWS_X);
-    proc_new(g, model_enter);
-}
-
-/// Whether the menu has moved on; the model then starts its exit.
-unsafe fn model_leaves(g: *mut HSD_GObj) -> bool {
-    let gone = mn_804A04F0.cur_menu as u8 != MENU_KIND_NUCLEUS;
-    if gone {
-        swap_proc(g, model_leave);
-        leave(false);
-    }
-    gone
-}
-
-unsafe extern "C" fn model_enter(g: *mut HSD_GObj) {
-    if !model_leaves(g) && mn_8022EC18((*g).hsd_obj.cast(), addr_of_mut!(ENTER), MOBJ_MASK) == ENTER.end_frame {
-        swap_proc(g, model_idle);
-    }
-}
-
-unsafe extern "C" fn model_idle(g: *mut HSD_GObj) {
-    if !model_leaves(g) {
-        mn_8022ED6C(child(g, 1), addr_of_mut!(IDLE));
-    }
-}
-
-unsafe extern "C" fn model_leave(g: *mut HSD_GObj) {
-    if mn_8022EC18((*g).hsd_obj.cast(), addr_of_mut!(LEAVE), MOBJ_MASK) >= LEAVE.end_frame {
-        gobj_free(GOBJS[PLATES]);
-        HSD_GObjFree(g);
-    }
-}
-
-/// Our own joints, by their number in the tree.
-const HILITE: i32 = 2;
+/// Its joints, by their number in the table's tree.
 const CARD: i32 = 3;
 const PICTURE: i32 = 4;
 unsafe fn part(n: i32) -> *mut HSD_JObj {
-    child(GOBJS[PLATES], n)
+    joint_no((*GOBJS[PLATES]).hsd_obj.cast(), n)
 }
 
-/// The tree's descriptors: made once and kept, with the disc's two materials set again on each visit.
-struct Plates {
-    root: *mut HSD_Joint,
-    /// The joints that wear the disc's materials, and their meshes.
-    table: (*mut HSD_Joint, *mut HSD_DObjDesc),
-    hilite: (*mut HSD_Joint, *mut HSD_DObjDesc),
-}
-static mut PLATES_DESC: Option<Plates> = None;
-
-pub(super) fn keep<T>(v: T) -> *mut T {
-    Box::leak(Box::new(v))
-}
-
-pub(super) fn joint(flags: u32, x: f32, y: f32, z: f32) -> HSD_Joint {
-    let mut j = HSD_Joint::zeroed();
-    j.flags = flags;
-    j.scale = Vec3 { x: 1.0, y: 1.0, z: 1.0 };
-    j.position = Vec3 { x, y, z };
-    j
-}
-
-/// A mesh of quads. `attrs`: what each vertex holds after its position, as GX attribute, count and type.
-pub(super) fn quads(attr: (u32, u32, u32), list: Vec<u8>) -> *mut HSD_DObjDesc {
-    let vtx = |attr: u32, cnt: u32, ty: u32| {
-        let mut v = HSD_VtxDescList::zeroed();
-        (v.attr, v.attr_type, v.comp_cnt, v.comp_type) = (attr as _, 1, cnt as _, ty as _);
-        v
-    };
-    let verts = keep([vtx(9, 1, 4), vtx(attr.0, attr.1, attr.2), vtx(0xff, 0, 0)]);
-    let mut list = list;
-    list.resize(list.len().next_multiple_of(32), 0);
-    let mut p = HSD_PObjDesc::zeroed();
-    p.verts = verts.cast();
-    p.n_display = (list.len() / 32) as u16;
-    p.display = Box::leak(list.into_boxed_slice()).as_mut_ptr();
-    let mut d = HSD_DObjDesc::zeroed();
-    d.pobjdesc = keep(p);
-    keep(d)
-}
-
-/// The table: a left edge, the fill and a right edge out of the disc's table texture (its u 0..0.22 is the left edge,
-/// 0.77..1 the right one, the fill lies just inside it; v runs up the nine rows).
-fn table_list(at: [f32; 4]) -> Vec<u8> {
-    let [x0, y0, x1, y1] = at;
-    let mut dl = vec![0x80, 0, 12];
-    for (xa, xb, ua, ub) in [(x0, x0 + EDGE, 0.0, 0.22), (x0 + EDGE, x1 - EDGE, 0.765, 0.77), (x1 - EDGE, x1, 0.77, 1.0)] {
-        for (x, y, u, v) in [(xa, y0, ua, 1.0), (xb, y0, ub, 1.0), (xb, y1, ub, 0.0), (xa, y1, ua, 0.0f32)] {
-            for f in [x, y, 0.0, u, v] {
-                dl.extend_from_slice(&f32::to_be_bytes(f));
-            }
-        }
-    }
-    dl
-}
-
-/// Event Match's row highlight.
-pub(super) const HILITE_COLOR: [u8; 4] = [255, 178, 0, 117];
-
-/// A plain quad: left, bottom, right and top.
-pub(super) fn tint_list(at: [f32; 4], color: [u8; 4]) -> Vec<u8> {
-    let [x0, y0, x1, y1] = at;
-    let mut dl = vec![0x80, 0, 4];
-    for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
-        for f in [x, y, 0.0] {
-            dl.extend_from_slice(&f32::to_be_bytes(f));
-        }
-        dl.extend_from_slice(&color);
-    }
-    dl
-}
-
-unsafe fn plates_desc() -> &'static mut Plates {
-    PLATES_DESC.get_or_insert_with(|| {
-        const XLU: u32 = JOBJ_XLU as u32 | 8;
-        let table = quads((13, 1, 4), table_list(TABLE));
-        let hilite = quads((11, 1, 5), tint_list([TABLE[0] + EDGE - 0.1, -0.52, TABLE[2] - EDGE + 0.1, 0.62], HILITE_COLOR));
+/// The card with the picture on it, made once and kept.
+unsafe fn card() -> *mut HSD_Joint {
+    static mut MADE: Option<*mut HSD_Joint> = None;
+    *MADE.get_or_insert_with(|| {
         // the rim in the menu's light blue; the blank picture is dark
         let card = card_joint([0xcf3f, 0xcf3f]).unwrap_or(null_mut());
         let picture = card_joint_shape([0x8845, 0x8845], Shape::Portrait).unwrap_or(null_mut());
@@ -652,51 +494,30 @@ unsafe fn plates_desc() -> &'static mut Plates {
             (*card).flags |= JOBJ_ROOT_OPA as u32;
             (*card).child = picture;
         }
-        let mut h = joint(XLU, 0.0, ROW_Y, Z + 0.1);
-        h.next = card;
-        let mut t = joint(XLU, 0.0, 0.0, Z);
-        let h = keep(h);
-        t.next = h;
-        let t = keep(t);
-        let mut root = joint((JOBJ_ROOT_OPA | JOBJ_ROOT_XLU) as u32, 0.0, 0.0, 0.0);
-        root.child = t;
-        Plates { root: keep(root), table: (t, table), hilite: (h, hilite) }
+        card
     })
-}
-
-impl View {
-    unsafe fn build_plates(&mut self) {
-        let p = plates_desc();
-        // the disc's table and highlight materials (panel joint 88, list joint 11)
-        for (ours, from, mut n) in [(p.table, MenMainPanel_Top.joint, 88), (p.hilite, CON_EV.joint, 11)] {
-            let joint = desc_at(from, null_mut(), &mut n).map_or(null_mut(), |d| d.0);
-            let theirs = if joint.is_null() { null_mut() } else { (*joint).u.dobjdesc };
-            let mat = if theirs.is_null() { null_mut() } else { (*theirs).mobjdesc };
-            // without one (a modded menu) the part is not drawn; the last visit's material is gone with its scene
-            (*ours.1).mobjdesc = mat;
-            (*ours.0).u.dobjdesc = if mat.is_null() { null_mut() } else { ours.1 };
-        }
-        let g = gobj_new(addr_of_mut!(GOBJS[PLATES]), 6, 7);
-        HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, HSD_JObjLoadJoint(p.root).cast());
-        GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x80);
-        self.neutral = super::nucleus_card::card_image(part(PICTURE));
-    }
 }
 
 // ---- the menu's panel, from mnmain's fn_80229BF4
 
-fn ours(kind: u8) -> bool {
-    matches!(kind, MENU_KIND_NUCLEUS | MENU_KIND_OPTIONS) && super::menu_rows::nucleus_enabled()
+/// A page of ours: the main menu row it is behind, whose light and title it has, and the menu whose panel windows it plays.
+unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
+    match kind {
+        _ if !super::menu_rows::nucleus_enabled() => None,
+        MENU_KIND_NUCLEUS => Some((NUCLEUS_SEL, MENU_KIND_EVENT)),
+        MENU_KIND_ROWS => mnrows::SCREEN.map(|s| (s.light, if s.shown == 7 { MENU_KIND_RULES } else { MENU_KIND_EVENT })),
+        _ => None,
+    }
 }
 
 /// The search has the name-entry keyboard, its panel and its light.
-unsafe fn searching(kind: u8) -> bool {
-    kind == MENU_KIND_NAMES && super::mnnucleus_search::active()
+unsafe fn typing(kind: u8) -> Option<i32> {
+    (kind == MENU_KIND_NAMES && super::mnnucleus_search::active()).then_some(NUCLEUS_SEL)
 }
 
-/// The panel window a menu kind plays: our pages take Event Match's.
-pub fn panel_kind(kind: usize) -> usize {
-    if ours(kind as u8) { MENU_KIND_EVENT } else { kind }
+/// The panel window a menu kind plays.
+pub unsafe fn panel_kind(kind: usize) -> usize {
+    ours(kind as u8).map_or(kind, |p| p.1 as usize)
 }
 
 /// Our pages follow each other without the panel's enter and exit windows, which come from and go to a list of plates.
@@ -709,18 +530,18 @@ pub enum Cut {
     Idle,
 }
 pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
-    match (ours(from), ours(to)) {
+    match (ours(from).is_some(), ours(to).is_some()) {
         (true, true) => Cut::Same,
-        (true, false) if searching(to) => Cut::Idle,
+        (true, false) if typing(to).is_some() => Cut::Idle,
         // retail never goes from the names to a page of ours
         (false, true) if from == MENU_KIND_NAMES => Cut::Idle,
         _ => Cut::No,
     }
 }
 
-/// Whether a menu kind has the page's light.
-pub unsafe fn lights(kind: u8) -> bool {
-    ours(kind) || searching(kind)
+/// The main menu row whose light a page of ours has.
+pub unsafe fn light(kind: u8) -> Option<i32> {
+    ours(kind).map(|p| p.0).or(typing(kind))
 }
 
 /// What we changed on the panel this frame, put back before its next animation step, so the menu's own animation always
@@ -750,12 +571,10 @@ pub unsafe fn panel_forget() {
 }
 
 /// `kind`: whose window the panel is in. On our pages: no "subject" strip, no Event Match table or side plate; the tab
-/// reads Main Menu, then Nucleus. The search's keyboard gets the tab only.
+/// reads Main Menu, then the row's title. The keyboard gets the tab only.
 pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
-    let list = ours(kind);
-    if !list && !searching(kind) {
-        return;
-    }
+    let list = ours(kind).is_some();
+    let Some(row) = light(kind) else { return };
     let tex = |n| first_tobj(joint_no(panel, n));
     let parts = [75, 88, 89].map(|n| {
         let j = joint_no(panel, n);
@@ -772,12 +591,12 @@ pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
         (*over).imagedesc = (*main).imagedesc;
     }
     if !title.is_null() {
-        (*title).imagedesc = title_image();
+        (*title).imagedesc = title_image(row);
     }
     PANEL = Some(Panel { parts, images });
 }
 
-// ---- the title: "Nucleus" in the letters of the disc's own title plates
+// ---- the title: the disc's own, or "Nucleus" in the letters of its title plates
 
 const TITLE_W: usize = 168;
 const TITLE_H: usize = 28;
@@ -789,12 +608,6 @@ const LETTER_GAP: usize = 3;
 /// The slant of the title letters: how far row `y` is moved right.
 fn slant(y: usize) -> i32 {
     ((14.0 - y as f32) * 0.25).round() as i32 // semantics: allow(menu drawing)
-}
-
-fn i4(img: &[u8], x: usize, y: usize) -> (usize, u32) {
-    let at = (y / 8 * (TITLE_W / 8) + x / 8) * 32 + y % 8 * 4 + x % 8 / 2;
-    debug_assert!(at < img.len());
-    (at, if x % 2 == 0 { 4 } else { 0 })
 }
 
 /// The title's I4 texture out of the disc's; None when a letter is not where it should be (another language, a modded
@@ -809,7 +622,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
             if !(0..TITLE_W as i32).contains(&x) {
                 return 0;
             }
-            let (at, sh) = i4(&src, x as usize, y);
+            let (at, sh) = i4(TITLE_W, x as usize, y);
             src[at] >> sh & 15 // semantics: allow(sh is 0 or 4)
         };
         let ink = |c: usize| (0..TITLE_H).map(|y| px(c as i32 + slant(y), y) as u32).sum::<u32>();
@@ -820,7 +633,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
             for c in a..=b {
                 let x = (x0 + c - a) as i32 + slant(y);
                 if (0..TITLE_W as i32).contains(&x) {
-                    let (at, sh) = i4(&out, x as usize, y);
+                    let (at, sh) = i4(TITLE_W, x as usize, y);
                     out[at] |= px(c as i32 + slant(y), y) << sh; // semantics: allow(sh is 0 or 4)
                 }
             }
@@ -830,24 +643,25 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Made on the first visit and kept. Blank when the letters are not there: no title rather than a wrong one.
-unsafe fn title_image() -> *mut HSD_ImageDesc {
-    static mut IMAGE: *mut HSD_ImageDesc = null_mut();
-    if IMAGE.is_null() {
-        let texels = title_texels(|k| disc_title(k)).unwrap_or_else(|| {
-            eprintln!("nucleus page: the menu's title letters are not the disc's, the title stays blank");
-            vec![0; TITLE_BYTES]
-        });
+/// A main menu row's. Made on the first visit and kept. Blank when the disc's are not there: no title rather than a wrong one.
+unsafe fn title_image(row: i32) -> *mut HSD_ImageDesc {
+    static mut IMAGES: [*mut HSD_ImageDesc; NUCLEUS_SEL as usize + 1] = [null_mut(); NUCLEUS_SEL as usize + 1];
+    let image = &mut IMAGES[row as usize];
+    if image.is_null() {
+        let texels = if row == NUCLEUS_SEL { title_texels(|k| disc_title(85, k)) } else { disc_title(84, row as usize) };
         let p = Box::leak(Box::new(Picture::new(TITLE_W, TITLE_H, 0)));
-        p.write(&texels);
-        IMAGE = p.desc();
+        p.write(&texels.unwrap_or_else(|| {
+            eprintln!("nucleus page: the menu's titles are not the disc's, the tab stays blank");
+            vec![0; TITLE_BYTES]
+        }));
+        *image = p.desc();
     }
-    IMAGE
+    *image
 }
 
-/// Title `k` of the panel's table (joint 85's texture animation).
-unsafe fn disc_title(k: usize) -> Option<Vec<u8>> {
-    let (_, m) = desc_at(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut 85)?;
+/// Title `k` of a table of the panel's: the texture animation of joint 85, or of 84 (the main menu's rows).
+unsafe fn disc_title(mut joint: usize, k: usize) -> Option<Vec<u8>> {
+    let (_, m) = desc_at(MenMainPanel_Top.joint, MenMainPanel_Top.matanim_joint, &mut joint)?;
     if m.is_null() || (*m).matanim.is_null() || (*(*m).matanim).texanim.is_null() {
         return None;
     }
@@ -862,17 +676,9 @@ unsafe fn disc_title(k: usize) -> Option<Vec<u8>> {
     Some(core::slice::from_raw_parts((*i).image_ptr, TITLE_BYTES).to_vec())
 }
 
-/// Where each category starts on the strip, evenly spaced and clear of the count.
-fn tab_places() -> [f32; TABS.len()] {
-    let room = (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0;
-    let names: f32 = TABS.iter().map(|t| width(t.1)).sum();
-    let gap = ((room - names) / (TABS.len() - 1) as f32).min(40.0); // semantics: allow(menu drawing)
-    let mut x = 0.0;
-    TABS.map(|t| {
-        let at = x;
-        x += width(t.1) + gap;
-        at
-    })
+/// Where each category starts on the strip, clear of the count.
+fn tab_places() -> Vec<f32> {
+    places(&TABS.map(|t| t.1), (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0)
 }
 
 #[cfg(test)]
@@ -891,25 +697,14 @@ mod tests {
         assert!(end + 0.5 < COUNT_X - width("99999") * TABS_FONT, "{end}");
     }
 
-    #[test]
-    fn titles_end_clear_of_their_tags() {
-        for tag in ["Next launch", "Turning off", "Not loaded", "100"] {
-            for title in [&"W".repeat(40), &"i".repeat(40), "Sunset Battlefield 3"] {
-                let t = row_title(title, tag);
-                assert!(t.len() > 6 && ROW_X + width(&t) * ROW_FONT + TAG_GAP <= ROW_END - width(tag) * TAG_FONT + 0.01, "{t} {tag}");
-            }
-        }
-        assert_eq!(row_title("Sunset Battlefield 3", ""), "Sunset Battlefield 3");
-    }
-
     /// Every sentence is whole: two lines, hardly squeezed.
     #[test]
     fn sentences_fit_the_bar() {
-        use super::super::nucleus_page::{Row, State, Status};
+        use super::super::nucleus_page::{Row, Status};
         let mut p = Page::new(PageQuery::default());
         let mut show = |why: &'static str, st: Option<(State, &str)>| {
             let row = Row { id: 1, title: "T".into(), author: "Somebody".into(), kind: "Captain Falcon".into(), downloads: 12345, why, ..Row::default() };
-            let states = st.map(|(state, note)| (1, Status { state, note: note.into() })).into_iter().collect::<std::collections::HashMap<_, _>>();
+            let states = st.map(|(state, note)| (1, Status { state, note: note.into(), mode: false })).into_iter().collect::<std::collections::HashMap<_, _>>();
             p.take(Feed { query: Some(p.query.clone()), rows: vec![row].into(), net: Net::Ready, states: states.into() });
             let s = wrap(&p.status());
             assert!((1..=2).contains(&s.lines().count()) && s.lines().all(|l| width(l) <= LINE_W * 1.3), "{s:?} {:?}", s.lines().map(|l| width(l) / LINE_W).collect::<Vec<_>>());
@@ -918,7 +713,8 @@ mod tests {
         for s in [Waiting, Running(100), Failed, On, Offline, OnNext, Off, OffNext, Removing, Refused] {
             show("", Some((s, "")));
         }
-        show("", Some((OnNext, "Turned off Sunset Battlefield 3: it replaces the same file.")));
+        show("", Some((OnNext, "Turned off Sunset Battlefield 3: not usable with this mod.")));
+        show("", Some((OnNext, "Turned on Custom Stage Library and off Sunset Battlefield 3.")));
         show("", Some((Failed, "The game takes 256 mods. Remove one first.")));
         show("", Some((Failed, "Mods can't be changed while you are online.")));
         show("", None);
@@ -945,7 +741,7 @@ mod tests {
                     for c in *a..=*b {
                         let x = c as i32 + slant(y);
                         if (0..TITLE_W as i32).contains(&x) {
-                            let (at, sh) = i4(&t, x as usize, y);
+                            let (at, sh) = i4(TITLE_W, x as usize, y);
                             t[at] |= 15 << sh;
                         }
                     }
@@ -956,21 +752,12 @@ mod tests {
         let out = title_texels(plate).expect("title");
         assert_eq!(out.len(), TITLE_BYTES);
         // seven bars with gaps between them on the middle row
-        let row: Vec<bool> = (0..TITLE_W).map(|x| { let (at, sh) = i4(&out, x, 14); out[at] >> sh & 15 != 0 }).collect();
+        let row: Vec<bool> = (0..TITLE_W).map(|x| { let (at, sh) = i4(TITLE_W, x, 14); out[at] >> sh & 15 != 0 }).collect();
         assert_eq!(row.windows(2).filter(|w| !w[0] && w[1]).count(), 7);
         assert!(!row[0] && !row[TITLE_W - 1]);
         // solid plates have no gap to cut in, blank ones no letters, and a missing one is no title
         assert!(title_texels(|_| Some(vec![0xff; TITLE_BYTES])).is_none());
         assert!(title_texels(|_| Some(vec![0; TITLE_BYTES])).is_none());
         assert!(title_texels(|_| None).is_none());
-    }
-
-    #[test]
-    fn meshes_fill_their_boxes() {
-        let floats = |dl: &[u8], at: usize| f32::from_be_bytes(dl[at..at + 4].try_into().unwrap());
-        let t = table_list(TABLE);
-        assert_eq!((t[0], t[2] as usize, t.len()), (0x80, 12, 3 + 12 * 20));
-        assert_eq!((floats(&t, 3), floats(&t, 3 + 9 * 20)), (TABLE[0], TABLE[2]));
-        assert_eq!(tint_list([0.0, 0.0, 1.0, 1.0], HILITE_COLOR).len(), 3 + 4 * 16);
     }
 }

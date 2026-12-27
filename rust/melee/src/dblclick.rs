@@ -2,9 +2,11 @@
 //!
 //! The same as `play --slp auto --slippi-menus on --iso <disc>`, with widescreen, borderless fullscreen, replays in a
 //! `Replays` folder and the log in `melee.log`, both next to the exe. Every default applies only where its environment
-//! variable is not already set, so launchers and agents that set them keep working unchanged. The disc image comes from
+//! variable is not already set, so launchers and agents that set them keep working unchanged, and those of the game's own
+//! settings only where the player saved nothing there ([`settings_env`]). The disc image comes from
 //! `iso-path.txt` next to the exe, else a native "open file" dialog (the choice is saved there). Nothing here runs when
 //! the command line has any argument. The Slippi login file is only checked for existence, never read.
+use crate::setup_window::ROWS;
 use std::path::{Path, PathBuf};
 
 pub const ISO_FILE: &str = "iso-path.txt";
@@ -28,10 +30,19 @@ const CAPTION: &str = "Melee (Rust engine)";
 /// A log bigger than this is moved aside to `melee.old.log` at the start of a double-click session.
 const LOG_ROLL_BYTES: u64 = 20 * 1024 * 1024;
 
+/// settings.txt's pairs for the environment, then a first start's (the first of a name counts). The rows the game's own
+/// settings have are only defaults: what the player saved there wins (melee_data settings.rs).
+pub fn settings_env(text: &str) -> Vec<(String, String)> {
+    let row = |k: &str| ROWS.contains(&k);
+    let first = crate::setup_window::Settings::default().to_env().into_iter().filter(|(k, _)| row(k)).filter_map(|(k, v)| Some((k.into(), v?)));
+    // without an older setup window's MELEE_WIDESCREEN: settings.cfg's Aspect ratio holds it now (setup_window.rs KEYS)
+    let all = parse_settings(text).into_iter().chain(first).filter(|(k, _)| k != "MELEE_WIDESCREEN");
+    all.map(|(k, v)| (if row(&k) { k.replacen("MELEE_", "MELEE_DEFAULT_", 1) } else { k }, v)).collect()
+}
+
 /// The environment defaults of a double-click, as (name, value) pairs; the caller applies only the unset ones.
 pub fn env_defaults(exe_dir: &Path, login: Option<&Path>) -> Vec<(&'static str, String)> {
     let mut v = vec![
-        ("MELEE_FULLSCREEN", "borderless".to_string()),
         ("MELEE_SLP_DIR", exe_dir.join("Replays").display().to_string()),
         ("MELEE_LOG_FILE", exe_dir.join(LOG_FILE).display().to_string()),
         // the netplay port: never the Slippi spectator feed's 51441 (live_out::NETPLAY_PORT_DEFAULT)
@@ -158,27 +169,24 @@ fn detach_own_console() {}
 /// Everything a double-click needs before the game starts. Call only when the command line is empty.
 pub fn prepare() -> Outcome {
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
+    let exe = exe.join(std::env::var_os("MELEE_SETUP_DIR").unwrap_or_default()); // tests
     let _ = std::env::set_current_dir(&exe); // saves and settings land beside the exe, wherever it was started from
     // roll a huge log before the redirect opens it
     let log = exe.join(LOG_FILE);
     if std::fs::metadata(&log).is_ok_and(|m| m.len() > LOG_ROLL_BYTES) {
         let _ = std::fs::rename(&log, exe.join("melee.old.log"));
     }
-    // the setup window (setup_window.rs): shows the choices, writes them to settings.txt / iso-path.txt below
+    // settings.txt first (it never overrides the real environment)
+    for (k, v) in settings_env(&std::fs::read_to_string(exe.join(SETTINGS_FILE)).unwrap_or_default()) {
+        if std::env::var_os(&k).is_none() {
+            std::env::set_var(k, v);
+        }
+    }
+    // then where the player's settings.cfg is: the setup window reads and writes it
+    crate::data_home::apply(&["play".to_string()]);
+    // the setup window (setup_window.rs): shows the choices, keeps them there and in settings.txt / iso-path.txt
     if let Some(stop) = crate::setup_window::choose(&exe) {
         return stop;
-    }
-    // settings.txt first (it never overrides the real environment), then the defaults for what is still unset
-    if let Ok(t) = std::fs::read_to_string(exe.join(SETTINGS_FILE)) {
-        for (k, v) in parse_settings(&t) {
-            // an older setup window's MELEE_WIDESCREEN: settings.cfg's Aspect ratio holds it now (setup_window.rs KEYS)
-            if k == "MELEE_WIDESCREEN" {
-                continue;
-            }
-            if std::env::var_os(&k).is_none() {
-                std::env::set_var(k, v);
-            }
-        }
     }
     // the Slippi Launcher's login where the Launcher keeps it on this OS (data_home.rs): after settings.txt, so an agent
     // marker there counts; never in a portable install (agy rv53 #6) or an agent run. An empty override is no override.
@@ -190,10 +198,7 @@ pub fn prepare() -> Outcome {
     apply_defaults(&defaults, &|k| std::env::var_os(k).is_some(), &mut |k, v| std::env::set_var(k, v));
     // the renderer's low-spec defaults (integrated GPUs) apply on this path only, and never to what the player chose
     std::env::set_var("MELEE_DBLCLICK", "1");
-    if std::env::var_os("MELEE_MSAA").is_some() {
-        std::env::set_var("MELEE_MSAA_EXPLICIT", "1");
-    }
-    if std::env::var_os("MELEE_ANISOTROPY").is_some() {
+    if crate::cfg::text("anisotropy").is_some() {
         std::env::set_var("MELEE_ANISO_EXPLICIT", "1");
     }
     detach_own_console();
@@ -290,25 +295,94 @@ mod tests {
     fn defaults_never_override_set_variables() {
         let d = env_defaults(Path::new("C:\\Friend Folder"), Some(Path::new("C:\\Users\\x\\AppData\\Roaming\\Slippi Launcher\\netplay\\User\\Slippi\\user.json")));
         let names: Vec<_> = d.iter().map(|(k, _)| *k).collect();
-        // no MELEE_WIDESCREEN default: 16:9 is the game's own default now (display.rs resolve_aspect), and an
-        // environment value would override the Aspect ratio row's saved choice at every launch
-        assert!(!names.contains(&"MELEE_WIDESCREEN"));
-        for k in ["MELEE_FULLSCREEN", "MELEE_SLP_DIR", "MELEE_LOG_FILE", "YOUGAME_SLIPPI_USER_JSON", "YOUGAME_SLIPPI_UDP_PORT", "MELEE_SLIPPI_MENUS"] {
+        for k in ["MELEE_SLP_DIR", "MELEE_LOG_FILE", "YOUGAME_SLIPPI_USER_JSON", "YOUGAME_SLIPPI_UDP_PORT", "MELEE_SLIPPI_MENUS"] {
             assert!(names.contains(&k), "{k}");
         }
         let get = |k: &str| d.iter().find(|(n, _)| *n == k).unwrap().1.clone();
         assert!(get("MELEE_LOG_FILE").ends_with("melee.log") && get("MELEE_LOG_FILE").contains("Friend Folder"));
         assert!(get("MELEE_SLP_DIR").ends_with("Replays"));
         assert!(get("YOUGAME_SLIPPI_USER_JSON").ends_with("user.json") && get("YOUGAME_SLIPPI_USER_JSON").contains("Slippi Launcher"));
-        // MELEE_FULLSCREEN and the log are already set: only the rest are applied
+        // MELEE_SLP_DIR and the log are already set: only the rest are applied
         let mut applied = Vec::new();
-        let done = apply_defaults(&d, &|k| k == "MELEE_FULLSCREEN" || k == "MELEE_LOG_FILE", &mut |k, v| applied.push((k.to_string(), v.to_string())));
+        let done = apply_defaults(&d, &|k| k == "MELEE_SLP_DIR" || k == "MELEE_LOG_FILE", &mut |k, v| applied.push((k.to_string(), v.to_string())));
         assert_eq!(done.len(), d.len() - 2);
-        assert!(!applied.iter().any(|(k, _)| k == "MELEE_FULLSCREEN" || k == "MELEE_LOG_FILE"));
+        assert!(!applied.iter().any(|(k, _)| k == "MELEE_SLP_DIR" || k == "MELEE_LOG_FILE"));
         // nothing set: everything is applied; no login found: no login default
         assert_eq!(apply_defaults(&d, &|_| false, &mut |_, _| {}).len(), d.len());
         assert!(!env_defaults(Path::new("x"), None).iter().any(|(k, _)| *k == "YOUGAME_SLIPPI_USER_JSON"));
     }
+
+    /// Borderless at a first start; what the player saved in the game holds, over settings.txt too; a flag wins.
+    #[test]
+    fn a_double_click_keeps_what_the_game_saved() {
+        use melee_platform::FullscreenMode::*;
+        let mode = |txt: &str, saved: Option<&str>, args: &[&str]| {
+            let pairs = settings_env(txt);
+            let env = |k: &str| pairs.iter().find(|p| p.0 == format!("MELEE_{}", k.to_ascii_uppercase())).map(|p| p.1.clone());
+            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            let mut file = |k: &str| saved.filter(|_| k == "fullscreen").map(str::to_string);
+            crate::display::Display::resolve_env(&args, &mut file, &env).unwrap().fullscreen
+        };
+        assert_eq!(mode("", None, &[]), Borderless);
+        assert_eq!(mode("", Some("off"), &[]), Off);
+        assert_eq!(mode("", Some("off"), &["--fullscreen"]), Borderless);
+        assert_eq!(mode("MELEE_FULLSCREEN=exclusive\n", None, &[]), Exclusive);
+        assert_eq!(mode("MELEE_FULLSCREEN=exclusive\n", Some("off"), &[]), Off);
+        // the other lines are the player's own variables
+        let env = settings_env("MELEE_WIDESCREEN=0\nMELEE_VRR=off\n");
+        let want = [("MELEE_VRR", "off"), ("MELEE_DEFAULT_FULLSCREEN", "borderless"), ("MELEE_DEFAULT_VOLUME", "30")];
+        assert_eq!(env, want.map(|(k, v)| (k.to_string(), v.to_string())));
+    }
+
+    /// settings.txt, then the player's settings.cfg, then the setup window (skipped) on both, in processes of their own:
+    /// a start sets its environment.
+    #[test]
+    fn a_start_reads_its_files_in_order() {
+        const CHILD: &str = "DBLCLICK_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            prepare();
+            return;
+        }
+        let d = tmp("start");
+        let home = d.join(if cfg!(target_os = "macos") { "Library/Application Support/melee-rs" } else { "melee-rs" });
+        std::fs::create_dir_all(&home).unwrap();
+        // a disc by its header only
+        let mut disc = b"GALE01\0\x02".to_vec();
+        disc.resize(0x0020_0000, 0);
+        disc[0x1C..0x20].copy_from_slice(&[0xC2, 0x33, 0x9F, 0x3D]);
+        std::fs::write(d.join("fake.iso"), disc).unwrap();
+        write_iso_path(&d.join(ISO_FILE), &d.join("fake.iso")).unwrap();
+        let (txt, cfg) = (d.join(SETTINGS_FILE), home.join("settings.cfg"));
+        let start = |typed: &[(&str, &str)], shows: &str| {
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+            for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("MELEE_")) {
+                c.env_remove(k);
+            }
+            for k in ["APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "HOME"] {
+                c.env(k, &d);
+            }
+            // AUTOPLAY: a window that should not be there closes itself
+            c.env(CHILD, "1").env("MELEE_SETUP_DIR", &d).env("MELEE_AUDIO_CFG", d.join("audio.cfg")).env("MELEE_NO_DIALOG", "1").env("MELEE_SETUP_AUTOPLAY", "1");
+            let out = c.envs(typed.iter().copied()).args(["--exact", "dblclick::tests::a_start_reads_its_files_in_order", "--nocapture"]).output().unwrap();
+            let log = String::from_utf8_lossy(&out.stderr);
+            assert!(log.contains(&format!("setup: play: display {shows}")), "{log}");
+        };
+        // an older window's Low, and 4x MSAA picked in the game since: both are kept, and nothing typed is saved
+        let low = "MELEE_RENDER_SCALE=1\nMELEE_MSAA=1\nMELEE_VOLUME=55\n";
+        std::fs::write(&txt, format!("{low}MELEE_SETUP_SKIP=1\n")).unwrap();
+        std::fs::write(&cfg, "fullscreen=off\nmsaa=4\n").unwrap();
+        for _ in 0..2 {
+            start(&[("MELEE_WIDESCREEN", "0")], "Window widescreen false quality Custom volume 55");
+        }
+        assert!(std::fs::read_to_string(&txt).unwrap().starts_with(low));
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "fullscreen=off\nmsaa=4\n");
+        // an older window's 4:3 moves to settings.cfg; a settings.cfg that settings.txt names is the player's
+        std::fs::write(&txt, "MELEE_SETUP_SKIP=1\nMELEE_WIDESCREEN=0\nMELEE_SETTINGS_CFG=other.cfg\n").unwrap();
+        start(&[], "Borderless widescreen false quality Auto volume 30");
+        assert!(std::fs::read_to_string(d.join("other.cfg")).unwrap().contains("widescreen=0"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn no_login_plays_offline_with_the_normal_menus() {
         assert!(!has_login(None));

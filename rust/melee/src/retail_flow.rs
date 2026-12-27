@@ -14,6 +14,7 @@ thread_local! {
     static LADDER_NOTICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
+use crate::settings_overlay::Opens;
 use melee_platform::gfx::{write_png, Presenter};
 use melee_platform::pad::*;
 use melee_platform::{Game, PadSystem};
@@ -197,22 +198,6 @@ struct WaitScreen {
 /// The FPS / ping readout's settings keys (see `perf_prefs`).
 const PERF_KEY_ONLINE: &str = "perf_overlay_online";
 const PERF_KEY_OFFLINE: &str = "perf_overlay_offline";
-
-/// Hand a readout preference to the one writer thread, which stores it in settings.cfg in the order given (the key
-/// press only updates the cached choice; the file I/O never lands inside a tick).
-fn persist_perf_pref(key: &'static str, value: i32) {
-    static TX: std::sync::OnceLock<std::sync::mpsc::Sender<(&'static str, i32)>> = std::sync::OnceLock::new();
-    let tx = TX.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<(&'static str, i32)>();
-        let _ = std::thread::Builder::new().name("perf-pref".into()).spawn(move || {
-            for (k, v) in rx {
-                crate::cfg::open().set_int(k, v);
-            }
-        });
-        tx
-    });
-    let _ = tx.send((key, value));
-}
 
 const WAIT_SHOW: std::time::Duration = std::time::Duration::from_millis(250);
 /// The wait screen's lines (the box fits the longest), text role, box padding (canvas units) and box colour (~69% black).
@@ -423,6 +408,48 @@ pub struct RetailPlay {
     frame_scene: u8,
 }
 
+/// `MELEE_TEST_TYPE=<tick>:<text>`: what the real keyboard types on that tick, if the search has it (a line end is Enter).
+/// Test only; compiled out of real-net builds.
+#[cfg(not(feature = "real-net"))]
+fn test_type(tick: u64, q: &mut Vec<u32>) {
+    let Ok(v) = std::env::var("MELEE_TEST_TYPE") else { return };
+    if let Some((_, text)) = v.split_once(':').filter(|(at, _)| at.parse() == Ok(tick)) {
+        q.extend(text.chars().map(|c| if c == '\n' { 1 << 24 | 1 } else { 3 << 24 | c as u32 }));
+    }
+}
+
+/// The game's settings pages are up: a real keyboard's keys press port 1's buttons there, except keys that are a pad's.
+fn page_keys(pads: &PadSystem, port: &mut melee_types::PADStatus) {
+    use winit::keyboard::KeyCode::*;
+    let keys = [(Enter, PAD_BUTTON_A), (Escape, PAD_BUTTON_B), (Tab, PAD_TRIGGER_R), (ArrowUp, PAD_BUTTON_UP), (ArrowDown, PAD_BUTTON_DOWN), (ArrowLeft, PAD_BUTTON_LEFT), (ArrowRight, PAD_BUTTON_RIGHT)];
+    for (_, b) in keys.into_iter().filter(|&(k, _)| pads.keys_down.contains(&k) && !pads.key_bound(k)) {
+        (port.button, port.err) = (port.button | b, PAD_ERR_NONE);
+    }
+}
+
+/// F1 is down. While a UI holds the keyboard the key goes there: to the search, or to what is `open`, where it stays
+/// noted, or its repeat would open that again.
+fn f1_down(pads: &mut PadSystem, open: bool, searching: bool) -> bool {
+    use winit::keyboard::KeyCode::F1;
+    (pads.focused && pads.keys_down.contains(&F1))
+        || pads.ui_keys.is_some() && (open && pads.ui_key_pressed == Some(F1) || searching && pads.ui_key_pressed.take_if(|k| *k == F1).is_some())
+}
+
+/// The overlay has the keyboard; `opened` now, and a key a mod got before is no press in it.
+fn take_keyboard(pads: &mut PadSystem, opened: bool) {
+    // not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it
+    pads.hold_keyboard(true, Some(winit::keyboard::KeyCode::F1));
+    if opened {
+        pads.ui_key_pressed = None;
+    }
+}
+
+/// What F1 and the combo open in `scene`. `menu`: it is one made of plates; that value outlives the menus, so the scene
+/// comes first.
+fn opens(scene: u32, menu: impl Fn() -> bool) -> Opens {
+    if scene == melee_types::GS_MENU && menu() { Opens::Page } else { Opens::List }
+}
+
 impl RetailPlay {
     /// The FPS / ping readout's choices: online matches on unless turned off, offline off unless turned on (Ctrl+F,
     /// settings.cfg `perf_overlay_online` / `perf_overlay_offline`, MELEE_PERF_OVERLAY_ONLINE / _OFFLINE).
@@ -440,7 +467,7 @@ impl RetailPlay {
     }
 
     pub fn new(iso: String, mods_dir: Option<String>, presets: Presets, headless: bool, shot_dir: Option<PathBuf>, shot_ages: Vec<u32>, quit_after: Option<u32>, max_frames: Option<u64>) -> RetailPlay {
-        if !headless && crate::cfg::flag("settings_overlay", true) {
+        if !headless {
             crate::settings_overlay::prefetch_devices(); // off the match's first tick (the overlay is built there)
         }
         RetailPlay {
@@ -713,7 +740,7 @@ impl RetailPlay {
                             let mode = melee_modes::tu::slippi_css::with(|o| o.mode).to_string();
                             if self.slippi_back_inprocess(("MELEE_SLIPPI_BACK", &mode), std::env::var("MELEE_SLIPPI_BACK_PAD_SCRIPT").ok()) {
                                 notice("DISCONNECTED", melee_platform::overlay::BAD, self.tick_no as u64 + 240);
-                                self.ui_status(1, "DISCONNECTED: the online match ended");
+                                log("DISCONNECTED: the online match ended");
                                 return false;
                             }
                         }
@@ -1180,6 +1207,9 @@ impl RetailPlay {
         let link_owns = self.link_owns_pads();
         self.link_input(pads, &live_pads, &mut four);
         let overlay_keys = self.settings_input(pads, &live_pads, &mut four);
+        if self.feed.is_none() && !link_owns && !overlay_keys && pads.focused && melee_modes::tu::mnsettings::up() {
+            page_keys(pads, &mut four[0]);
+        }
         let overlay_mask = self.settings.as_ref().map_or([0; 4], |o| o.masked);
         let mut chat_taken = [false; 4];
         // text chat (chat.rs): a controller typing reaches the game neutral, before the UI captures and the rollback
@@ -1190,6 +1220,9 @@ impl RetailPlay {
             crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
             chat_taken = crate::chat::filter_pads(&mut four);
         }
+        // the keyboard's owners, in order: a link's prompt (it reads the pads' keys), the settings overlay, a UI mod's
+        // capture, the Nucleus page's search
+        let searching = !link_owns && unsafe { melee_modes::tu::mnnucleus_search::active() };
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
             u.set_session(pres_frame.session);
@@ -1203,8 +1236,8 @@ impl RetailPlay {
                 (true, None) => pads.ui_keys = Some(Vec::with_capacity(256)),
                 (false, _) => {
                     u.push_keys(&[]);
-                    if !overlay_keys {
-                        pads.ui_keys = None;
+                    if !overlay_keys && !searching {
+                        pads.hold_keyboard(false, None);
                     }
                 }
             }
@@ -1231,6 +1264,15 @@ impl RetailPlay {
         } else {
             // no UI host: nothing captures, nothing held from one (a stale capture would fake a release later)
             (self.ui_capture, self.ui_swallow, self.ui_guard) = ([0; 4], [0; 4], [0; 4]);
+        }
+        if self.feed.is_none() && !overlay_keys && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
+            pads.hold_keyboard(searching, None);
+            if let Some(q) = pads.ui_keys.as_mut() {
+                #[cfg(not(feature = "real-net"))]
+                test_type(self.tick_no, q);
+                melee_modes::tu::name_keyboard::keys(q);
+                q.clear();
+            }
         }
         // the masks reach what holds input read before them (input_delay::compose_masks): the early-input sampler (its
         // hints carry what the confirmed input will, never a menu's presses) and the offline input delay's queue (a
@@ -1406,8 +1448,6 @@ impl RetailPlay {
         if let Some(u) = self.ui.as_mut() {
             // the native layers into the mods' batch: the set flow (MENU), then the settings overlay (MODAL)
             let (sf, ov) = (&mut self.setflow, self.settings.as_mut());
-            // Z is the Nucleus menu page's while that is up: the browser mod must not open over its keyboard
-            u.withhold_z(melee_modes::tu::mnnucleus::up());
             u.present_with(&pres_frame, |b, a| {
                 // the layer's art cache grows on first use: the system heap, never the arena (a rollback run)
                 let _h = SysHeap::enter();
@@ -1649,22 +1689,8 @@ impl RetailPlay {
     fn settings_input_sys(&mut self, pads: &mut PadSystem, live: &[melee_types::PADStatus; 4], four: &mut [melee_types::PADStatus; 4]) -> bool {
         if self.settings.is_none() {
             log(&format!("settings overlay: ready (F1, or hold D-pad Down + Start){}", if melee_engine::arena::active() { " [arena!]" } else { "" }));
-            if !crate::cfg::flag("settings_overlay", true) {
-                return false;
-            }
             let vol = self.audio.as_mut().map_or_else(melee_audio::output::load_volume, |a| a.volume());
-            let mut o = crate::settings_overlay::Overlay::new(vol);
-            if let Some(pr) = self.practice.as_ref() {
-                o.set_value("input_display", pr.opts.input_display);
-                o.set_value("lcancel_indicator", pr.opts.lcancel_indicator);
-                o.set_value("no_screen_shake", pr.opts.no_screen_shake);
-            }
-            if let Some(sh) = crate::cosmetics::booted() {
-                for (slot, v) in sh.lock().unwrap().verdict.iter() {
-                    o.set_note(&format!("skin_{slot}"), match v { Ok(n) => format!("mounted: {n} joints match"), Err(e) => format!("refused: {e}") });
-                }
-            }
-            self.settings = Some(o);
+            self.settings = Some(crate::settings_overlay::Overlay::new(vol));
         }
         // the ladder's rows and strip (ladder_client.rs: reads its thread's view without waiting; nothing but the
         // match flag while a fight is on)
@@ -1680,8 +1706,15 @@ impl RetailPlay {
         // a rollback run whose GX decode is on its thread cannot switch interpolation on: its row saves for the next
         // launch instead of applying (rv45)
         crate::play_net::sync_interp_row(o, crate::play_net::interp_locked());
-        if o.open {
+        if o.active() {
             o.sync_voice_players();
+            o.set_note("check_updates_now", crate::updater::status_line());
+            if let Some(pr) = self.practice.as_ref() {
+                // F5, F6 and F7 switch them too
+                o.set_value("input_display", pr.opts.input_display);
+                o.set_value("lcancel_indicator", pr.opts.lcancel_indicator);
+                o.set_value("no_screen_shake", pr.opts.no_screen_shake);
+            }
         }
         o.voice_notice = crate::voice_host::notice();
         // the ladder's own select shows its state in Slippi's panel; elsewhere on a select the ticker sits low (the
@@ -1690,21 +1723,22 @@ impl RetailPlay {
             o.ticker = None;
         }
         o.ticker_low = self.cur.1 as u32 == melee_types::GS_CSS;
+        let (was_open, searching) = (o.open, unsafe { melee_modes::tu::mnnucleus_search::active() });
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
-        let f1 = (pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::F1)) || melee_platform::yougame::take_menu_request();
-        let keys: Vec<u32> = if o.open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
+        let f1 = f1_down(pads, was_open, searching) || melee_platform::yougame::take_menu_request();
+        let keys: Vec<u32> = if was_open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
+        o.opens = opens(self.cur.1 as u32, melee_modes::tu::mnsettings::takes_f1);
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
-        if held && pads.ui_keys.is_none() {
-            pads.ui_keys = Some(Vec::with_capacity(64));
-            // the overlay takes the keyboard: every key the pads hold is let go (as chat does), so a key held before F1
-            // never keeps driving the keyboard's port (nor the sampler's copy) while the menu holds the keyboard
-            // (not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it)
-            for k in pads.keys_down.clone().into_iter().filter(|&k| k != winit::keyboard::KeyCode::F1) {
-                pads.key_event(k, false);
+        if held {
+            take_keyboard(pads, !was_open);
+        } else if searching {
+            if was_open {
+                pads.ui_key_pressed = None; // the key that closed the overlay does not repeat into the search
             }
-        } else if !held && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
-            pads.ui_keys = None;
+        } else if self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
+            pads.hold_keyboard(false, None);
         }
+        crate::settings_page_host::tick(o);
         let changes = o.take_changes();
         // the CONTROLS page: its rows, its changes to the pads and its files (controls_page.rs)
         crate::controls_page::tick(o, pads, live, &changes);
@@ -1721,7 +1755,7 @@ impl RetailPlay {
                         a.set_volume(v);
                     }
                     if std::env::var_os("MELEE_VOLUME").is_none() {
-                        let _ = melee_audio::output::save_volume(v);
+                        crate::cfg::later(move |_| if let Err(e) = melee_audio::output::save_volume(v) { eprintln!("settings: audio.cfg could not be written: {e}") });
                     }
                 }
                 "music" | "sfx" => {
@@ -1765,7 +1799,7 @@ impl RetailPlay {
                             self.video.push((c.key.clone(), c.value.clone()));
                         }
                         "fps_cap" => p.fps_cap = Some(c.value.parse().unwrap_or(0.0)),
-                        _ => p.interp = Some(c.value == "on"),
+                        _ => p.interp = Some(on),
                     }
                 }
                 "interp_mode" | "render_scale" | "anisotropy" => self.video.push((c.key.clone(), c.value.clone())),
@@ -1786,28 +1820,6 @@ impl RetailPlay {
                     let r = crate::cosmetics_import::apply_pictures(&mut |f| disc.read_vanilla(f).ok());
                     log(&format!("cosmetics: {k} = {} ({r})", c.value));
                     self.settings.as_mut().unwrap().set_note(k, r);
-                }
-                k if k.starts_with("skin_") => {
-                    let slot = k[5..].to_string();
-                    let o = self.settings.as_mut().unwrap();
-                    // live only offline and only when the boot mounted the cosmetics overlay (it answers the slots)
-                    let Some(sh) = crate::cosmetics::booted().filter(|_| offline) else {
-                        o.set_note(k, "saved: applies at the next launch".into());
-                        continue;
-                    };
-                    let path = if c.value == "none" { None } else { crate::cosmetics::list(&crate::cosmetics::dir()).into_iter().find(|s| s.slot == slot && s.name == c.value).map(|s| s.path) };
-                    let disc = &mut melee_engine::host::Host::get().disc;
-                    let r = crate::cosmetics::mount(&sh, &mut |f| disc.read_vanilla(f).ok(), &slot, path.as_deref());
-                    disc.forget_replaced(&crate::cosmetics::slot_file(&slot));
-                    let note = match (&r, path.is_some()) {
-                        (_, false) => "vanilla from the next match".to_string(),
-                        (Ok(n), _) => format!("mounted ({n} joints match): next match"),
-                        (Err(e), _) => format!("refused: {e}"),
-                    };
-                    log(&format!("cosmetics: {} -> {} ({note})", crate::cosmetics::slot_file(&slot), c.value));
-                    let pr = crate::cosmetics_import::apply_pictures(&mut |f| disc.read_vanilla(f).ok());
-                    log(&format!("cosmetics: pictures: {pr}"));
-                    o.set_note(k, note);
                 }
                 _ => {}
             }
@@ -2481,7 +2493,7 @@ impl Game for RetailPlay {
             p.hud = Some(l);
         }
         // "Window size" is offered in windowed mode only (Alt+Enter can change that while the overlay is open)
-        if let Some(o) = self.settings.as_mut().filter(|o| o.open) {
+        if let Some(o) = self.settings.as_mut().filter(|o| o.active()) {
             o.show_window_row(window.fullscreen().is_none());
         }
         self.present_inner(window, alpha);
@@ -2529,8 +2541,12 @@ impl Game for RetailPlay {
         !melee_engine::asset::boot_hints_busy()
     }
 
-    fn take_hud_request(&mut self) -> Option<bool> {
-        self.hud_request.take()
+    fn take_hud_request(&mut self, on: bool) -> Option<bool> {
+        let r = self.hud_request.take();
+        if let Some(o) = self.settings.as_mut().filter(|o| o.active() && r.is_none()) {
+            o.set_value("overlay", on);
+        }
+        r
     }
 
     fn perf_toggle(&mut self) {
@@ -2539,8 +2555,7 @@ impl Game for RetailPlay {
         let (key, now) = if online { (PERF_KEY_ONLINE, !on) } else { (PERF_KEY_OFFLINE, !off) };
         self.perf = Some(if online { (now, off) } else { (on, now) });
         // kept for the next run (settings.cfg beside the exe; MELEE_PERF_OVERLAY_* still wins when set)
-        // written off the frame path (settings.cfg is read, rewritten and flushed): one worker keeps the order
-        persist_perf_pref(key, now as i32);
+        crate::cfg::save(key, if now { "1" } else { "0" });
         log(&format!("perf overlay: Ctrl+F: {} {}", if online { "online" } else { "offline" }, if now { "on" } else { "off" }));
     }
 
@@ -2847,6 +2862,58 @@ pub fn frame_dump() -> Option<(PathBuf, u32)> {
         Some((PathBuf::from(dir), every))
     })
     .clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menus_last_value_does_not_count_in_a_match() {
+        assert_eq!(opens(melee_types::GS_MENU, || true), Opens::Page);
+        assert_eq!(opens(melee_types::GS_MENU, || false), Opens::List, "a page of ours, the name entry");
+        assert_eq!(opens(melee_types::GS_CSS, || panic!("asked outside the menus")), Opens::List);
+    }
+
+    /// F1 closes what it opened, though the keyboard is held then. Held on, it does not count again.
+    #[test]
+    fn f1_closes_on_a_keyboard_that_is_held() {
+        use winit::keyboard::KeyCode::F1;
+        let mut pads = PadSystem::build(melee_platform::pad_read::InputMode::Devices, None, melee_platform::pad_read::GamepadSource::Fixed(Default::default()), None);
+        pads.key_event(F1, true);
+        assert!(f1_down(&mut pads, false, false));
+        take_keyboard(&mut pads, true);
+        pads.key_event_while_ui_holds(F1, false, false, "");
+        assert!(!f1_down(&mut pads, true, false));
+        pads.key_event_while_ui_holds(F1, true, false, "");
+        assert!(f1_down(&mut pads, true, false));
+        pads.hold_keyboard(false, None);
+        assert!(!f1_down(&mut pads, false, false) && pads.ui_key_pressed == Some(F1), "main_loop.rs drops its repeats");
+        // F1 while a mod has the keyboard, then a pad opens the list
+        pads.hold_keyboard(true, None);
+        pads.key_event_while_ui_holds(F1, true, false, "");
+        take_keyboard(&mut pads, true);
+        assert!(!f1_down(&mut pads, true, false));
+    }
+
+    #[test]
+    fn keys_that_are_no_pads_press_port_one() {
+        use winit::keyboard::KeyCode;
+        let mut pads = PadSystem::build(melee_platform::pad_read::InputMode::Devices, None, melee_platform::pad_read::GamepadSource::Fixed(Default::default()), None);
+        pads.keyboard[0] = melee_platform::aurora::KeyboardBindings::preset_default();
+        let mut press = |k| {
+            pads.key_event(k, true);
+            let mut port = melee_types::PADStatus { err: PAD_ERR_NO_CONTROLLER, ..melee_types::PADStatus::zeroed() };
+            page_keys(&pads, &mut port);
+            pads.key_event(k, false);
+            (port.button, port.err)
+        };
+        assert_eq!(press(KeyCode::Escape), (PAD_BUTTON_B, PAD_ERR_NONE));
+        assert_eq!(press(KeyCode::Tab), (PAD_TRIGGER_R, PAD_ERR_NONE));
+        // that preset's Start, and its D-pad
+        assert_eq!(press(KeyCode::Enter), (0, PAD_ERR_NO_CONTROLLER));
+        assert_eq!(press(KeyCode::ArrowUp), (0, PAD_ERR_NO_CONTROLLER));
+    }
 }
 
 #[cfg(test)]

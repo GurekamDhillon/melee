@@ -1,6 +1,5 @@
 //! First-party mods (security audit M4). A mod's capabilities used to be whatever its manifest declared, so any
-//! `.wasm` in the mods folder could claim UI_HOST (relaunch into netplay or spectate any address, toggle other mods,
-//! start Nucleus installs), keyboard capture or input injection. Those are now granted only to a first-party mod:
+//! `.wasm` in the mods folder could claim keyboard capture or input injection. Those are now granted only to a first-party mod:
 //! one carrying the first-party signature (tools/rust-port/modhost/sign_mod.py, run by build_mods.sh). Any other mod
 //! loads with the safe capabilities ([`SENSITIVE`] removed, no keyboard capture).
 //!
@@ -11,11 +10,10 @@
 //! Without the `signed-only` feature (which the game's `real-net` turns on: every owner, candidate and player build)
 //! an unsigned mod counts as first-party too, so agent and development builds keep loading a lane's own unsigned mod
 //! builds as before; those builds never reach a real network or a player.
-use crate::pres::{FEATURE_LAB_INPUT, FEATURE_UI_HOST, FEATURE_UI_SIM_INPUT};
+use crate::pres::{FEATURE_LAB_INPUT, FEATURE_UI_SIM_INPUT};
 
-/// Features only a first-party mod keeps: UI_HOST (host requests: netplay join / spectate, mod toggles, Nucleus),
-/// UI_SIM_INPUT and LAB_INPUT (input injection). Keyboard capture (`CAP_KEYBOARD`) is checked separately.
-pub const SENSITIVE: u32 = FEATURE_UI_HOST | FEATURE_UI_SIM_INPUT | FEATURE_LAB_INPUT;
+/// Features only a first-party mod keeps: UI_SIM_INPUT and LAB_INPUT (input injection). Keyboard capture (`CAP_KEYBOARD`) is checked separately.
+pub const SENSITIVE: u32 = FEATURE_UI_SIM_INPUT | FEATURE_LAB_INPUT;
 
 /// A host-only bit in a loaded mod's feature word: the mod is first-party. Never declarable (manifests are masked to
 /// the UI / Lab bits first).

@@ -5,34 +5,56 @@ It browses them, installs them, turns them on and off and removes them.
 
 ## The switch
 
-Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the retail one: five rows, no host work.
+A player's game has our rows (`menu_rows::PLAYER`, set by the host before the menus). Every other run has the disc's menus and does no
+work for ours: headless, agent and test runs, playback, spectating, clips. `MELEE_NUCLEUS_PAGE=1` or `=0` decides for any run.
 
 | Variable | Use |
 |---|---|
-| `MELEE_NUCLEUS_PAGE=1` | the row and the page |
+| `MELEE_NUCLEUS_PAGE` | `1`: our rows on the menus, and the pages behind them; `0`: the disc's |
 | `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address (`tools/rust-port/nucleus/fixture.py` is a made-up site) and a fresh folder, never the real site |
 | `MELEE_NUCLEUS_PERF=1` | pump and frame times in the log, every 600 frames |
+| `MELEE_TEST_TYPE=<tick>:<text>` | types into the open search on that tick, a line end is Enter; not in real-net builds |
 
 ## How it fits together
 
-- `melee_modes/src/tu/mnnucleus.rs`: the list. `mnnucleus_options.rs`: Sort and filter (Y). `mnnucleus_search.rs` and
-  `name_keyboard.rs`: Search (Z), the retail name-entry keyboard. `menu_rows.rs`: the main menu's row.
+- `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
+- `melee_modes/src/tu/menu_list.rs`: the list's table: rows with a title and a tag, the highlight, the scroll arrows.
+- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time, or nine in that table.
+  A `Screen` says what its rows read and do: `mnnucleus_options.rs` for Sort and filter (Y), `mnreplays.rs` for the saved
+  matches, which a worker in `melee/src/replays.rs` reads.
+- `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
+- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (Nucleus, LAB, Game Settings, Replays), and what a row asks the
+  host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
+  into the plate's own label picture, in the letters of the disc's text font (`labels`).
+- A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
+  nor a mod's capture has the keyboard. Keys bound to a pad move nothing meanwhile (`PadSystem::hold_keyboard`). The
+  Slippi connect code is entered with the pad only: a player whose keyboard is their pad would lose A there.
+  `--record` keeps pads only, so a typed search is not in a recording.
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
 - `melee_modes/src/tu/menu_parts.rs`: what every menu screen of ours draws with, and the list's cursor.
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine
   is busy the page keeps what it has and asks again next frame.
+- `melee/src/nucleus/picture.rs`: PNG, JPEG, WebP and GIF, told by their bytes, at most 4096 a side and 9 million pixels.
+  Decoders panic on some broken pictures and a release build aborts on a panic, so each picture has its own thread, and
+  a panic hook parks that thread instead.
 - `melee/src/nucleus/installed.rs`: what is in the mods folder, and each mod's state. `Engine::act` takes the page's A and X.
 - The page never calls `HSD_Rand`, so replays keep their hashes.
-- Every close logs `nucleus <page|options|search>: closed, gobjs 0, texts 0`. Any other number is a leak.
+- Every close logs `<nucleus page|nucleus options|nucleus mode|keyboard|replays|settings page>: closed, gobjs 0, texts 0`. Any other number is a leak.
 - Look joints up with `lb_80011E24` directly, not through the slice helper: that one allocates on every call.
-- The main menu's preview hides its own parts from its animation. Hiding it for the NUCLEUS row must remember which
-  joints it hid (`preview_hide`, `preview_show`); clearing the flag everywhere draws every picture at once.
+- The panel at the right of a menu ("Next Screen") is one animation with every picture in it. A row of ours names the frame of one of the
+  disc's (`Extra::panel`).
 
 ## Installing
 
 A installs; on a mod that waits or loads it cancels; on an installed one it turns it off or on. X twice removes.
 
+- A mod goes on with all it needs, and off with all that needs it. What replaces the same files as one that goes on goes
+  off, unless it needs that one; of several turned on together that replace the same files, only the first goes on
+  (`installed::turn`, one edit of `enabled.txt`). The mod's row names the others.
+- A mod of the kind `mode`, `gamemode` or `game_mode` adds a mode (`Mod::mode`; to the mount it is a misc mod). A on it
+  opens a page of two rows (`CHOICE`), on the second: Start turns it on and restarts the game with the same options, "Use
+  this mod" turns it on or off for the next launch.
 - The page says "Installed" only for what the running game has: a folder it mounted when it started, a skin the registry
   took (`skins_host::verdicts`), or a mod that needs no launch (below). Everything else is "Next launch", "Turning off" or "Not loaded".
 - Files are written into `.staging-*` and renamed into place under `mods/.write-lock`, an OS file lock that covers every
@@ -46,6 +68,9 @@ A installs; on a mod that waits or loads it cancels; on an installed one it turn
 - `enabled.txt` is the player's: its comments stay, and one that cannot be read is an error, not "every mod is on".
 - Nothing starts or changes while online; a running install goes back in line.
 - A post that failed, or went in only in part, is downloaded again on the next try.
+- A post with several versions of the same file gets a folder for each: `nucleus-<post>-stage-grnba`, `-stage-grnba-2`, ... Each has the
+  author's word for it in its name (from the file's or its folder's name, without what all of them say, else a number). Stage looks are all on and take turns; of two
+  versions that replace the same mounted or single file only the first goes on. The page's row is for all of them together.
 
 ## Without a restart
 
@@ -69,10 +94,57 @@ and mods with a file the game keeps from its boot on (`.ssm`, `EfCoData`, `EfMnD
 - `tools/rust-port/stages/looks_proof.py`: real looks against the disc's file, frame by frame. Run it after a change to the
   check or to how stages load; it needs an exe with the `pad-bot` feature and a folder of looks.
 
+**What still waits for a launch, and why:** `.ssm` sounds (their banks have rooms of fixed size), `EfCoData`, `EfMnData` and
+`IfAll` (they stay in a heap that outlives the scenes, and other code keeps pointers into them), and every mod that has one.
+
+## The lists on the select screens
+
+A on a portrait of the character select opens the list, with the pages Skins, Effects and Stages on L and R. Y on the stage
+select opens the page of the stage under the cursor. `looks.rs` decides (pure, unit tested), `mnlooks.rs` draws,
+`mncharsel_looks.rs` and `mnstagesel_looks.rs` are the two screens' sides. The stage select loads the character select's file for
+the plate, at the first Y.
+
+- **Stages:** one setting for the machine. A tick is the mod's line in `enabled.txt`; the disc's look is in `.looks/stages.json`.
+- **Effects:** a look per part of a fighter, port and fighter, in `.looks/parts.json` (`"1 Fx 0": "nucleus-7-looks/Fx-0-70.dat"`).
+  The port is the door, which is the player's place in the match, whichever controller it has. `part_choice.rs` gives the choices to
+  `part_looks::set` between matches: every port's offline; online the first port's, in the port the player has there, and no
+  other; nobody's in replays, hosted runs and when spectating. A look is read by the worker, which compares its bones with the
+  disc's again. One that is not read yet is the disc's.
+- An effects file is one mod for every player, and only offline: its particles draw from the match's random numbers.
+- Off where both machines run the same select (`--np-css`).
+- `stage_check::STAGE_RULE` numbers the check. Raise it with every change of the rule: `.looks/stage-checks.json` then starts afresh.
+- The proof that a part's look changes nothing was made with made-up looks for every part (`MELEE_PART_TEST`), which are gone:
+  `rust/melee_engine/src/part_looks/made.rs` in 28f33496d.
+
+## Old skins
+
+Skins of the older system, in `Cosmetics/skins/<slot>/`, are no longer put over a colour. At a launch each one becomes a skin of its own
+(`mods/skins-local-<sha16>`), once, and the one that was chosen for a colour stays that colour's pick: X and Y stop on it instead
+(`cosmetics_convert.rs`). Nothing in `Cosmetics/` and no setting is changed or deleted.
+
+- `mods/.skins/converted.json` has one line per file: the skin it became, or why it could not. Such a file is listed with its
+  reason under the fighter's skins. A skin the player removes is not made again.
+- Undo: `melee cosmetics unconvert` moves the made skins to `mods/.removed/`. Older versions of the game still use `Cosmetics/` as before.
+- Only the wearer sees such a skin: online the other player gets the colour. It is no longer on everyone who has that colour.
+- Not converted: with `--mods DIR`, with `mods=0`, and in runs that are not a player's.
+
+## Where the player's choices are
+
+| File in the mods folder | What |
+|---|---|
+| `enabled.txt` | which mods are on, stage looks included |
+| `.looks/stages.json`, `.looks/parts.json` | the disc's stages that are ticked and the shuffle; the look of each fighter's parts, by port |
+| `.skins/converted.json` | old skins and their picks |
+| `.removed/` | what was removed. Move a folder back to have it again |
+
+**Only a player's game changes the mods folder.** A headless, agent or test run, `clip`, `spectate-follow` and the tools read the player's
+and write nothing in it, unless they were given one (`--mods`, `MELEE_MODS_DIR`): `data_home::settle_mods`, asked by every
+writer through `may_write`. In such a run the page's engine does not start. `page_check.sh hidden` checks it.
+
 ## The check
 
 ```
-EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [rounds|frames|match|norand]
+EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash tools/rust-port/nucleus/page_check.sh [check...|visit NAME]
 ```
 
 `GW_ISO_VANILLA` must be set. It starts its own made-up site on 127.0.0.1 and stops it by PID. It prints
@@ -84,6 +156,12 @@ EXE=<melee.exe> CARD=<folder with USA/Card A> OUT=<folder outside the repo> bash
   interval p99 within 16.7 ms plus the plain menu's own jitter in the same run plus 0.5 ms (`SLACK_MS`);
 - a match after a visit loads and runs 600 frames;
 - no `HSD_Rand` in the page's files.
+
+The other checks are for the lists; the script's head says what each one does and which folders it needs. `looks_check.py` has the
+ones for looks in running games.
+
+`visit NAME` is for one screen at a time and only runs when asked for: it plays `NAME_pad.txt` and looks for that file's
+`# want:` lines in the log.
 
 Use a release build for `frames`, on a PC that is not busy. Screenshots cost about 190 ms each, so take none while timing.
 The frames check compares p99, so it does not catch one long frame.
@@ -97,8 +175,6 @@ does it too. A fix belongs in the arena: do not take the lock when there is noth
 
 ## What step 2 still owes
 
-- WebP and JPEG pictures;
-- typing a search on a real keyboard;
 - shader pipelines: the first visit on a new PC builds 4, which can leave the table and card out for a moment. Releases
   warm up by a first-run pass (`warm_pass.rs`) that visits no menus, so it needs a visit to this page.
   `tools/rust-port/perf/pipe_seed.sh` visits it, but what it makes is a local, untracked cache.

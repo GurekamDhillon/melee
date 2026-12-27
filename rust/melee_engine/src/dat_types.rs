@@ -55,7 +55,7 @@ pub fn type_of(name: &str) -> Option<RootType> {
     if name == "pnlsce" { return Some(rt("SceneDesc")); }
     if name == "flmsce" { return Some(rt("SceneDesc")); }
     if name == "MemCardIconData" { return Some(RootType::Custom("rawptrs")); }
-    if name == "MemSnapIconData" { return Some(RootType::Raw); }
+    if name == "MemSnapIconData" { return Some(RootType::Custom("rawptrs")); }
     if name == "sqEventInitDataLevelTbl" { return Some(RootType::Custom("eventlevels")); }
     if name == "tyModelFileTbl" { return Some(rt("ToyModelFile[]")); }
     if name == "tyModelFileUsTbl" { return Some(rt("ToyModelFile[]")); }

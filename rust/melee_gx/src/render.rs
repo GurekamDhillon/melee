@@ -709,7 +709,7 @@ pub struct Renderer {
     /// MSAA sample count of the EFB pass (`MELEE_MSAA`, 1 = off). `color` is always the single-sample (resolved)
     /// target that the EFB copies, the blit and the readback read.
     pub samples: u32,
-    /// Anisotropic filtering of the game's textures (`MELEE_ANISO`, 1 = off; [`Renderer::set_anisotropy`] changes it
+    /// Anisotropic filtering of the game's textures (`MELEE_ANISOTROPY`, 1 = off; [`Renderer::set_anisotropy`] changes it
     /// live). Applied to samplers whose min, mag and mip filters are all linear (wgpu allows it only there).
     pub aniso: u32,
     /// The largest anisotropy this renderer uses ([`aniso_limit`]: the device's, 1 in low-spec mode).
@@ -2016,12 +2016,12 @@ impl Renderer {
 
     /// `MELEE_RENDER_SCALE` (1..=8), when set to a number (`auto` or unset: follow the window).
     pub fn env_scale() -> Option<u32> {
-        std::env::var("MELEE_RENDER_SCALE").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|&s| s > 0).map(|s| s.clamp(1, Self::MAX_SCALE))
+        crate::run_setting("RENDER_SCALE").and_then(|v| v.trim().parse::<u32>().ok()).filter(|&s| s > 0).map(|s| s.clamp(1, Self::MAX_SCALE))
     }
 
-    /// `MELEE_MSAA` (1, 2, 4 or 8, an optional trailing `x`; other counts round down to one of them), default 1 (off).
+    /// `MELEE_MSAA`: 1, 2, 4 or 8, an optional trailing `x`; other counts round down to one of them. Default 1 (off).
     pub fn env_msaa() -> u32 {
-        let n = std::env::var("MELEE_MSAA").ok().and_then(|v| v.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok()).unwrap_or(1);
+        let n = crate::run_setting("MSAA").and_then(|v| v.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok()).unwrap_or(1);
         match n {
             0 | 1 => 1,
             2 | 3 => 2,
@@ -2030,10 +2030,10 @@ impl Renderer {
         }
     }
 
-    /// `MELEE_ANISO` (1, 2, 4, 8 or 16, an optional trailing `x`; other values round down to one of them), default 1
-    /// (off: the headless tests and tools keep their pixels; `melee play` exports the player's setting, display.rs).
+    /// `MELEE_ANISOTROPY` (1, 2, 4, 8 or 16, an optional trailing `x`; other values round down to one of them), default 1
+    /// (off: the headless tests and tools keep their pixels; `melee play` always names one, display.rs).
     pub fn env_aniso() -> u32 {
-        let n = std::env::var("MELEE_ANISO").ok().and_then(|v| v.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok()).unwrap_or(1);
+        let n = crate::run_setting("ANISOTROPY").and_then(|v| v.trim().trim_end_matches(['x', 'X']).parse::<u32>().ok()).unwrap_or(1);
         clamp_aniso(n, 16)
     }
 
@@ -2177,17 +2177,15 @@ impl Renderer {
         // MSAA: the largest count not above the request that every EFB attachment format supports on this device
         // (without TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES the device validates against WebGPU's guaranteed counts,
         // not the adapter's: an adapter-reported 8x then fails texture creation, "Sample count 8 is not supported").
-        // low-spec: MSAA stays off unless the player asked for it (MELEE_MSAA_EXPLICIT, set by the double-click start when
-        // MELEE_MSAA / settings.txt named a count)
         // silhouette mode: no MSAA (a resolved edge pixel would be a blend of the key and a fighter colour)
-        let want = if crate::silhouette::Silhouette::on() || (lowspec && std::env::var_os("MELEE_MSAA_EXPLICIT").is_none()) { 1 } else { Self::env_msaa() };
+        let want = if crate::silhouette::Silhouette::on() { 1 } else { Self::env_msaa() };
         let mask = supported_msaa_mask(&adapter, device.features());
         SUPPORTED_MSAA.store(mask, std::sync::atomic::Ordering::Relaxed);
         let samples = clamp_msaa(want, mask);
         if samples != want {
             eprintln!("gx: MSAA {want}x not supported by {} for the EFB formats ({COLOR_FORMAT:?} / {DEPTH_FORMAT:?}): using {samples}x", adapter_info.name);
         }
-        // low-spec: filtering stays off unless the player asked for it (MELEE_ANISO_EXPLICIT, as MSAA's)
+        // low-spec: filtering stays off unless the player asked for it (MELEE_ANISO_EXPLICIT, the double-click start's)
         let device_aniso = adapter.get_downlevel_capabilities().flags.contains(wgpu::DownlevelFlags::ANISOTROPIC_FILTERING);
         let aniso_max = aniso_limit(device_aniso, lowspec, std::env::var_os("MELEE_ANISO_EXPLICIT").is_some());
         SUPPORTED_ANISO.store(aniso_max, std::sync::atomic::Ordering::Relaxed);

@@ -8,12 +8,6 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
 
-/// `MELEE_LOOKS=1` (off by default; read once).
-pub fn enabled() -> bool {
-    static V: OnceLock<bool> = OnceLock::new();
-    *V.get_or_init(|| std::env::var("MELEE_LOOKS").is_ok_and(|v| v == "1"))
-}
-
 /// Rows on screen.
 pub const LINES: usize = 5;
 
@@ -123,7 +117,7 @@ pub fn looks(fighter: u8, worn: u8, have: &[Have], posts: &[nucleus_page::Row], 
         })
         .collect();
     let here = |id: &i64| have.iter().any(|h| h.post > 0 && h.files.contains(id));
-    for p in posts.iter().filter(|p| p.fighters & 1 << fighter != 0) {
+    for p in posts.iter().filter(|p| p.fighters & 1 << fighter != 0) { // semantics: allow(below 28)
         let n = p.files.iter().filter(|id| here(id)).count();
         let state = match site_state(states.get(&p.id)) {
             State::Doing(s) => State::Doing(s),
@@ -534,9 +528,9 @@ impl Page {
             l.pic = posts.iter().find(|p| p.id == l.post).map_or(0, |p| p.pic);
         }
         let has = |p: &nucleus_page::Row| match w.of {
-            Of::Stage(kind) => p.stages & 1 << kind != 0,
-            Of::Part(fighter, Part::Bank) => p.banks & 1 << fighter != 0,
-            Of::Part(fighter, _) => p.parts & 1 << fighter != 0,
+            Of::Stage(kind) => p.stages & 1 << kind != 0, // semantics: allow(below 64)
+            Of::Part(fighter, Part::Bank) => p.banks & 1 << fighter != 0, // semantics: allow(below 28)
+            Of::Part(fighter, _) => p.parts & 1 << fighter != 0, // semantics: allow(below 28)
         };
         let here = |s: &&Status| matches!(s.state, nucleus_page::State::On | nucleus_page::State::Offline | nucleus_page::State::OnNext | nucleus_page::State::OffNext);
         let state = |id| match (w.of, states.get(&id).filter(here)) {
@@ -639,7 +633,8 @@ impl Page {
             (Page::Skins(was), Page::Skins(now)) => was.get(i).and_then(|w| now.iter().position(|l| w.is(l) && l.costume() == w.costume()).or_else(|| now.iter().position(|l| w.is(l)))),
             (Page::One(was, _), Page::One(now, _)) if i < was.looks.len() => now.looks.iter().position(|l| l.id == was.looks[i].id),
             (Page::One(was, more), Page::One(now, left)) => more.get(i - was.looks.len()).and_then(|w| {
-                let here = now.looks.iter().position(|l| l.post == w.post);
+                let at = |on: bool| now.looks.iter().position(|l| l.post == w.post && (l.on || !on));
+                let here = at(true).or(at(false));
                 here.or_else(|| left.iter().position(|l| w.is(l)).map(|at| at + now.looks.len()))
             }),
             _ => None,
@@ -772,7 +767,7 @@ mod tests {
         Row { id, title: format!("Post {id}"), author: "Ann".into(), pic: id as u32, fighters: fighters.iter().map(|f| 1 << f).sum(), files: files.into(), ..Row::default() }
     }
     fn doing(id: i64, state: S) -> HashMap<i64, Status> {
-        HashMap::from([(id, Status { state, note: String::new() })])
+        HashMap::from([(id, Status { state, note: String::new(), mode: false })])
     }
     fn states(l: &[Look]) -> Vec<(i64, State)> {
         l.iter().map(|l| (l.post, l.state.clone())).collect()
@@ -808,7 +803,7 @@ mod tests {
         for (there, n) in [(&[][..], 1), (&[have(FOX, 4, 1, [10, 0])], 2)] {
             for s in [S::Waiting, S::Running(40), S::Failed] {
                 let l = looks(FOX, 0, there, &[post(1, &[FOX], &[10, 11])], &doing(1, s), &[]);
-                assert_eq!((l.len(), &l[n - 1].state), (n, &State::Doing(Status { state: s, note: String::new() })));
+                assert_eq!((l.len(), &l[n - 1].state), (n, &State::Doing(Status { state: s, note: String::new(), mode: false })));
             }
         }
         // on the disk but off, or refused by the game
@@ -949,7 +944,7 @@ mod tests {
         Look { post: 1, name: "Neon".into(), colour: "Red", by: "Ann".into(), state, safe: true, pic: 0 }
     }
     fn busy(state: S) -> State {
-        State::Doing(Status { state, note: String::new() })
+        State::Doing(Status { state, note: String::new(), mode: false })
     }
 
     #[test]

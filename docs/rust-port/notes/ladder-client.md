@@ -62,7 +62,7 @@ Rejected:
 
 ## 2. Queue in the game
 
-- A **LADDER page in the settings overlay** (F1, or hold D-pad Down + Start). Rows: `Sign in` / `Sign out`,
+- A **Ladder page in Game Settings** (Options, or F1, or hold D-pad Down + Start). Rows: `Sign in` / `Sign out`,
   `Queue` / `Leave queue`, and a status row whose value shows `Searching`, `Matched`, the opponent's name and code,
   the set's score, `Cooldown`. The overlay is the in-game menu every scene already has; the Slippi online submenu's
   rows come from Slippi's menu files and are not ours to add to.
@@ -83,7 +83,7 @@ three rows); polling from the menu code (would block a frame).
 
 ## 2b. The ladder is Slippi's Ranked row (Dec 6, supersedes the Queue row above)
 
-The owner moved the queue into Slippi's own Online menu. The F1 LADDER page keeps account things only: `Sign in` /
+The owner moved the queue into Slippi's own Online menu. The Ladder page of Game Settings keeps account things only: `Sign in` /
 `Sign out` and a `Status` row (no Queue row any more).
 
 Dec 12 (connected moments): a third row, `Save my replays` (toggle, default On, settings.cfg `save_my_replays`), with
@@ -91,12 +91,11 @@ the owner-approved line "Saved replays improve rankings and highlights. Names an
 change while signed in sends `POST /ladder/api/me/save-replays {"save_replays":bool}` (`Cmd::SaveReplays`); signed out
 nothing is sent and the account keeps its own value.
 
-- **The row.** Slippi's Ranked row is our ladder (`melee_modes/src/tu/slippi_online.rs`). Its label in Slippi's
-  MnMaAll art is redrawn in memory at menu build (`ranked_label`, painter in `melee/src/ladder_label.rs`): `Ladder`
-  rasterized at run time from our bundled Inter Bold, sized and centred from the loaded strip's own text box and
-  outline width, written back into the IA4 texture. The file on disk is untouched and no art is committed. Builds
-  without the ladder keep the greyed, locked Ranked row. Nothing calls Slippi's ranked matchmaking: `take_pick`
-  refuses Ranked, and picking it goes to `ladder_ranked.rs` only.
+- **The row.** Slippi's Ranked row is our ladder (`melee_modes/src/tu/slippi_online.rs`). Its plate shows a label of
+  ours in place of the one in Slippi's MnMaAll art (`menu_rows.rs`, `labels`): `Ladder`, painted at run time in the
+  letters of the disc's text font. Slippi's art is untouched and no art is committed. Builds without the ladder keep
+  the greyed, locked Ranked row. Nothing calls Slippi's ranked matchmaking: `take_pick` refuses Ranked, and picking it
+  goes to `ladder_ranked.rs` only.
 - **Picking it.** Signed out: the browser sign-in, then the queue (`Cmd::SignInJoin`). Signed in: the ladder's select
   (Slippi's CSS in Ranked mode, our panel text). Start with a fighter chosen joins the queue, Z leaves. A ready bracket
   set (or any pending pairing) opens the select straight away.
@@ -128,8 +127,8 @@ nothing is sent and the account keeps its own value.
   a ruleset Direct cannot play, membership); signed in, the check only (10 s cap in the game, N01). Ok: menu sound 1,
   `Signed in as`, the select. A set ready: straight into the found moment. A fault: the online menu rebuilt on the
   Ladder row with Melee's error sound and the fault's reason in the row's description bar (`mnmain.rs` `line_sis`).
-  B: A01 and the browser wait ends (`Cmd::CancelSignIn`); A again on F1 Sign in while signing in does the same.
-- **Faults** (`ladder_client.rs` `faults!`, A01-T01 as proposed): the code goes to the F1 Status (`Idle  A08`) and the
+  B: A01 and the browser wait ends (`Cmd::CancelSignIn`); A again on that page's Sign in while signing in does the same.
+- **Faults** (`ladder_client.rs` `faults!`, A01-T01 as proposed): the code goes to that page's Status (`Idle  A08`) and the
   log, the reason to the screens and the strip. A refusal of Start on the select shows Slippi's error panel with the
   reason; Z clears it.
 - **One select for the set.** The select does not queue on entry: Start queues, B leaves the search, Z leaves. The

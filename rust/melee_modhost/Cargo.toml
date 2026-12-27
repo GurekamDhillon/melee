@@ -24,7 +24,7 @@ wasmi = { version = "2.0.5", default-features = false, features = ["std", "valid
 ring = "0.17"
 
 [features]
-# Only a signed (first-party) mod gets UI_HOST, sim/Lab input and the keyboard (trust.rs). The game's `real-net` turns it
+# Only a signed (first-party) mod gets sim/Lab input and the keyboard (trust.rs). The game's `real-net` turns it
 # on; without it an unsigned mod counts as first-party (agent and development builds).
 signed-only = []
 

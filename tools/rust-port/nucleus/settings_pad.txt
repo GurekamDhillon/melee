@@ -1,0 +1,118 @@
+# page_check.sh visit settings: Game Settings by its row and by the combo (D-pad Down + Start), its seven pages, a step on
+# some rows, and a press-to-bind that the other player ends with L + R + Start (settings_pad2.txt).
+# want: relaunch (dry run) for mode lab
+# want: settings overlay: aspect = 4:3 (live)
+# want: settings overlay: music = 95 (live)
+# want: controls: xinput profile ->
+# want: settings overlay: ctl_bind_0 waits for a press
+# want: settings page: closed, gobjs 0, texts 0
+# Lines: frames buttons x y.
+until 1 1000 3 40
+200 0000 0 0
+# 1-P Mode: the combo opens the page, and closes it
+3 1004 0 0
+90 0000 0 0
+3 1004 0 0
+90 0000 0 0
+# still on 1-P Mode: up in there is LAB
+3 0100 0 0
+90 0000 0 0
+3 0008 0 0
+30 0000 0 0
+3 0100 0 0
+30 0000 0 0
+3 0200 0 0
+90 0000 0 0
+# Options, Game Settings, B, and in again
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0100 0 0
+90 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0100 0 0
+90 0000 0 0
+3 0200 0 0
+90 0000 0 0
+3 0100 0 0
+90 0000 0 0
+# Video: Aspect ratio. Audio: Music. All the pages, and back to Controls
+3 0002 0 0
+12 0000 0 0
+3 0020 0 0
+30 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0001 0 0
+12 0000 0 0
+3 0020 0 0
+30 0000 0 0
+3 0020 0 0
+30 0000 0 0
+3 0020 0 0
+30 0000 0 0
+3 0020 0 0
+30 0000 0 0
+3 0020 0 0
+30 0000 0 0
+3 0040 0 0
+30 0000 0 0
+3 0040 0 0
+30 0000 0 0
+# Controls: Device to Xbox, its A to the next button, Device back to Keyboard
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0002 0 0
+12 0000 0 0
+3 0002 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0002 0 0
+12 0000 0 0
+3 0008 0 0
+12 0000 0 0
+3 0008 0 0
+12 0000 0 0
+3 0008 0 0
+12 0000 0 0
+3 0008 0 0
+12 0000 0 0
+3 0001 0 0
+12 0000 0 0
+3 0001 0 0
+12 0000 0 0
+# A on the key for A. While it waits, port 2 leaves
+3 0004 0 0
+12 0000 0 0
+3 0004 0 0
+12 0000 0 0
+3 0100 0 0
+60 0000 0 0
+300 0000 0 0

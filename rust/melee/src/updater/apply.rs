@@ -43,8 +43,7 @@ impl State {
     pub fn save(&self, dir: &Path) {
         let bad = self.bad.map_or("null".to_string(), |v| format!("\"{v}\""));
         let t = format!("{{\"seen_stable\":{},\"seen_test\":{},\"bad\":{bad}}}\n", self.seen_stable, self.seen_test);
-        let _ = std::fs::create_dir_all(upd(dir));
-        write_atomic(&upd(dir).join("state.json"), t.as_bytes());
+        let _ = melee_core::files::replace(&upd(dir).join("state.json"), t.as_bytes(), true);
     }
     pub fn seen(&self, channel: &str) -> u64 {
         if channel == "test" { self.seen_test } else { self.seen_stable }
@@ -52,13 +51,6 @@ impl State {
     pub fn see(&mut self, channel: &str, seq: u64) {
         let s = if channel == "test" { &mut self.seen_test } else { &mut self.seen_stable };
         *s = (*s).max(seq);
-    }
-}
-
-fn write_atomic(p: &Path, d: &[u8]) {
-    let tmp = p.with_extension("tmp");
-    if std::fs::write(&tmp, d).is_ok() {
-        let _ = std::fs::rename(&tmp, p);
     }
 }
 
@@ -94,7 +86,7 @@ pub fn staged_version(dir: &Path) -> Option<Version> {
 }
 
 pub fn mark_staged(dir: &Path, v: Version) {
-    write_atomic(&staged_dir(dir).join("staged.txt"), v.to_string().as_bytes());
+    let _ = melee_core::files::replace(&staged_dir(dir).join("staged.txt"), v.to_string().as_bytes(), true);
 }
 
 // ---- journal ----
@@ -119,7 +111,7 @@ impl Journal {
     }
     pub fn save(&self, dir: &Path) {
         let t = format!("{{\"state\":\"{}\",\"from\":\"{}\",\"to\":\"{}\",\"old\":[{}],\"new\":[{}]}}\n", self.state, self.from, self.to, jlist(&self.old), jlist(&self.new));
-        write_atomic(&Self::path(dir), t.as_bytes());
+        let _ = melee_core::files::replace(&Self::path(dir), t.as_bytes(), true);
     }
     pub fn load(dir: &Path) -> Option<Journal> {
         let j = melee_net::slippi_mm::Json::parse(&std::fs::read_to_string(Self::path(dir)).ok()?)?;

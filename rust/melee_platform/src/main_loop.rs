@@ -61,8 +61,8 @@ pub trait Game {
     }
     /// The HUD overlay's lines to draw from now on (None: off); a game with a Presenter puts them in `Presenter::hud`.
     fn set_hud(&mut self, _lines: Option<Vec<crate::overlay::Line>>) {}
-    /// A request to switch the HUD overlay on / off (the game's settings overlay), taken once.
-    fn take_hud_request(&mut self) -> Option<bool> {
+    /// A request to switch the HUD overlay on / off (the game's settings overlay), taken once; it is `_on` now.
+    fn take_hud_request(&mut self, _on: bool) -> Option<bool> {
         None
     }
     /// Ctrl+F: the FPS / ping readout (Dolphin's top-left "FPS" and netplay ping) on or off for the current context;
@@ -576,8 +576,16 @@ pub fn interp_switch(set: impl FnOnce(bool) -> bool, cur: bool, want: bool) -> (
 }
 
 fn env_bool(k: &str) -> Option<bool> {
-    let v = std::env::var(k).ok()?.to_ascii_lowercase();
-    Some(!matches!(v.as_str(), "" | "0" | "off" | "false" | "no"))
+    std::env::var(k).ok().map(is_on)
+}
+
+fn is_on(v: String) -> bool {
+    !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no")
+}
+
+/// Render interpolation as this run starts with it.
+pub fn interp_from_env() -> bool {
+    melee_gx::run_setting("INTERP").is_some_and(is_on)
 }
 
 impl<G: Game> App<G> {
@@ -807,7 +815,7 @@ impl<G: Game> App<G> {
             let t = Instant::now();
             let cpu0 = self.trace_cpu.as_ref().and_then(|c| c.now_ns());
             self.game.tick(&mut self.pads);
-            if let Some(on) = self.game.take_hud_request() {
+            if let Some(on) = self.game.take_hud_request(self.hud_on) {
                 if on != self.hud_on {
                     self.hud_toggle();
                 }
@@ -1182,40 +1190,16 @@ impl<G: Game> ApplicationHandler for App<G> {
                             }
                         }
                     }
-                    if let Some(q) = self.pads.ui_keys.as_mut() {
-                        // a UI mod holds the keyboard: its events, never the pads (melee_modhost::ui KEY_*)
-                        let down = event.state == ElementState::Pressed;
-                        if down && !event.repeat {
-                            // the settings overlay's press-to-bind reads the key itself
-                            self.pads.ui_key_pressed = Some(k);
-                        }
-                        let code = match k {
-                            KeyCode::Enter | KeyCode::NumpadEnter => 1,
-                            KeyCode::Escape => 2,
-                            KeyCode::Backspace => 3,
-                            KeyCode::ArrowUp => 4,
-                            KeyCode::ArrowDown => 5,
-                            KeyCode::ArrowLeft => 6,
-                            KeyCode::ArrowRight => 7,
-                            KeyCode::Tab => 8,
-                            _ => 0,
-                        };
-                        if code != 0 && q.len() < 256 {
-                            q.push((if down { 1 } else { 2 }) << 24 | code);
-                        }
-                        if down {
-                            for ch in event.text.as_deref().unwrap_or("").chars().filter(|c| !c.is_control()) {
-                                if q.len() < 256 {
-                                    q.push(3 << 24 | (ch as u32 & 0xFF_FFFF));
-                                }
-                            }
-                        }
-                        // a release still reaches the pads: a key held when the UI took the keyboard and let go while it
-                        // held it stayed down in keys_down (stuck) once the UI let go
-                        self.pads.key_event_while_ui_holds(k, down);
+                    let down = event.state == ElementState::Pressed;
+                    if self.pads.ui_keys.is_some() {
+                        // a UI holds the keyboard: its events, never the pads
+                        self.pads.key_event_while_ui_holds(k, down, event.repeat, event.text.as_deref().unwrap_or(""));
                         return;
                     }
-                    self.pads.key_event(k, event.state == ElementState::Pressed);
+                    if event.repeat && self.pads.ui_key_pressed == Some(k) {
+                        return; // the key that closed a UI, still held: Enter confirms a search and is Start on the pads
+                    }
+                    self.pads.key_event(k, down);
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -1519,9 +1503,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         // MELEE_RENDER_DECOUPLED=0 restores the old once-per-tick redraw.
         // Default: one present per sim tick (no interpolation). MELEE_INTERP=1 (or MELEE_RENDER_DECOUPLED=1)
         // brings back rendering at the display rate.
-        decoupled: env_bool("MELEE_RENDER_DECOUPLED").unwrap_or(env_bool("MELEE_INTERP") == Some(true)),
+        decoupled: env_bool("MELEE_RENDER_DECOUPLED").unwrap_or(interp_from_env()),
         presented_tick: u64::MAX,
-        interp_env: env_bool("MELEE_INTERP") == Some(true),
+        interp_env: interp_from_env(),
         interp: false,
         show_fps: env_bool("MELEE_SHOW_FPS").unwrap_or(false),
         fps_t0: None,
@@ -1550,9 +1534,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         perf_now: false,
         perf_n: 0,
         hidden: window_hidden(),
-        fps_cap: std::env::var("MELEE_FPS_CAP").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
+        fps_cap: melee_gx::run_setting("FPS_CAP").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
         vsync: crate::gfx::vsync_from_env(),
-        vrr_mode: std::env::var("MELEE_VRR").ok().and_then(|v| VrrMode::parse(&v)).unwrap_or(VrrMode::Auto),
+        vrr_mode: melee_gx::run_setting("VRR").and_then(|v| VrrMode::parse(&v)).unwrap_or(VrrMode::Auto),
         vrr: None,
         refresh_hz: 0.0,
         next_present: None,

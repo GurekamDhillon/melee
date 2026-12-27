@@ -11,7 +11,8 @@
 //! - a portable install: `portable.txt` next to the exe, or `MELEE_PORTABLE=1`;
 //! - the YouGame sandbox (its data folder is the app's);
 //! - agent and test runs (`MELEE_INPUT=n`, a hidden window, a pad script, `--headless`): never the owner's card,
-//!   settings or Slippi login.
+//!   settings or Slippi login; and a player's settings.cfg beside the exe and mods folder are read, never changed
+//!   ([`may_save_settings`], [`settle_mods`]).
 //!
 //! Nothing is moved or copied: an existing card or settings file next to an exe stays where it is.
 use std::path::{Path, PathBuf};
@@ -195,6 +196,33 @@ pub fn agent_run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> bool 
     input_none || marker || args.iter().any(|a| a == "--headless" || a == "--max-frames")
 }
 
+/// Whether a run may change its mods folder. A player's game may (`game`: tools, checks and what runs unattended are none), and
+/// any run its own: one it was given, by `--mods` or `MELEE_MODS_DIR`.
+fn may_change_mods(args: &[String], env: &dyn Fn(&str) -> Option<String>, game: bool) -> bool {
+    args.iter().any(|a| a == "--mods") || env("MELEE_MODS_DIR").is_some_and(|v| !v.is_empty()) || game && !agent_run(args, env)
+}
+
+/// The player's mods folder in a run that may not change it.
+static READ_ONLY: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+/// Settle that for this run and its mods folder. The first call counts: a start comes before anything mounts.
+pub fn settle_mods(mods: &Path, args: &[String], game: bool) {
+    READ_ONLY.get_or_init(|| (!may_change_mods(args, &|k| std::env::var(k).ok(), game)).then(|| mods.to_path_buf()));
+}
+
+/// For the log.
+pub const READS_ONLY: &str = "this run only reads the mods folder (MELEE_MODS_DIR gives it one of its own)";
+
+pub fn may_write(p: &Path) -> bool {
+    !matches!(READ_ONLY.get(), Some(Some(d)) if p.starts_with(d))
+}
+
+/// Whether this run may save settings: a player's may, any other one only into a file it was given.
+pub fn may_save_settings() -> bool {
+    let env = |k: &str| std::env::var(k).ok();
+    cfg!(test) || env("MELEE_SETTINGS_CFG").is_some_and(|v| !v.is_empty()) || !agent_run(&std::env::args().skip(1).collect::<Vec<_>>(), &env)
+}
+
 /// The defaults for a run under `home` (`login`: the Slippi Launcher's user.json when it exists), as (name, value).
 pub fn defaults(home: &Path, login: Option<&Path>) -> Vec<(&'static str, String)> {
     let mut v = vec![
@@ -239,11 +267,13 @@ pub fn apply(args: &[String]) {
     };
     let mut set = Vec::new();
     for (k, v) in defaults(&home, login.as_deref()) {
-        if std::env::var_os(k).is_some_and(|x| !x.is_empty()) {
-            continue;
+        if !std::env::var_os(k).is_some_and(|x| !x.is_empty()) {
+            std::env::set_var(k, &v);
         }
-        std::env::set_var(k, v);
-        set.push(k);
+        // now, or before the log was open (dblclick.rs)
+        if std::env::var(k).is_ok_and(|x| x == v) {
+            set.push(k);
+        }
     }
     // the folder is the player's own config dir: logged as such, never the full path (it carries the user name)
     eprintln!("data home: the per-user melee-rs folder ({}){}", if set.is_empty() { "nothing to set: all given".to_string() } else { set.join(", ") }, note);
@@ -255,6 +285,26 @@ mod tests {
 
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn who_may_change_the_mods_folder() {
+        let none = |_: &str| None::<String>;
+        let given = |k: &str| (k == "MELEE_MODS_DIR").then(|| "x".to_string());
+        let empty = |k: &str| (k == "MELEE_MODS_DIR").then(String::new);
+        let script = |k: &str| (k == "MELEE_PAD_SCRIPT").then(|| "p.txt".to_string());
+        for (args, env, game, may) in [
+            (&["play"][..], &none as &dyn Fn(&str) -> Option<String>, true, true),
+            (&["play", "--headless"], &none, true, false),
+            (&["play"], &script, true, false),
+            (&["golden"], &none, false, false),
+            (&["clip"], &none, false, false),
+            (&["play", "--headless"], &empty, true, false),
+            (&["play", "--headless"], &given, true, true),
+            (&["golden", "--mods", "x"], &none, false, true),
+        ] {
+            assert_eq!(may_change_mods(&a(args), env, game), may, "{args:?}");
+        }
     }
 
     #[test]

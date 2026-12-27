@@ -1985,6 +1985,8 @@ pub fn play(args: &[String]) -> ExitCode {
         if net.as_ref().is_some_and(|n| n.host) && (get("--np-spectate").is_some() || get("--np-spectate-relay").is_some() || live_out) {
             let port: u16 = get("--np-spectate").and_then(|v| v.parse().ok()).unwrap_or(0);
             let bind = get("--np-spectate-bind").unwrap_or_else(|| "127.0.0.1".into());
+            // all interfaces: of those, the match's own where --np-bind names one
+            let bind = get("--np-bind").filter(|_| bind == "0.0.0.0").unwrap_or(bind);
             let mods = crate::play_net::mods_identity(args).map(|m| m.0).unwrap_or(0);
             match crate::spectate::SpecServer::open(&bind, port, get("--np-spectate-relay").as_deref(), get("--np-spectate-code").as_deref(), crate::play_net::build_hash(), mods) {
                 Ok(s) => {
@@ -1997,6 +1999,7 @@ pub fn play(args: &[String]) -> ExitCode {
                     }
                     rp.spec_server = Some(s)
                 }
+                Err(e) if !live_out => eprintln!("play: {e}"), // the match goes on, unwatched
                 Err(e) => {
                     eprintln!("play: {e}");
                     return ExitCode::FAILURE;

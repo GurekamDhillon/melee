@@ -1,4 +1,4 @@
-//! port: the looks lists of the character select (`MELEE_LOOKS=1`): A on a portrait opens the list of that door's skins above
+//! port: the looks lists of the character select: A on a portrait opens the list of that door's skins above
 //! the door (`mnlooks.rs` draws it, `looks.rs` decides), with pages for its effects and the stages. The door's portrait previews the row
 //! under the cursor.
 use super::super::looks::{self, Act, Door, Have, Of, Page, Press, Preview, Room, Tab, Wearer};
@@ -137,7 +137,7 @@ unsafe fn portrait_box(d: usize) -> [f32; 4] {
     ext::lb_8000B1CC(j, null_mut(), &mut at);
     // the mesh of the VS doors and of the one-door selects
     let [x, bottom, top] = if one_door() { [16.4, -21.7, 0.0] } else { [14.2, -22.1, -3.1] };
-    [at.x, at.y + bottom, at.x + x, (at.y + top).min(-5.8)]
+    [at.x, at.y + bottom, at.x + x, (at.y + top).min(-5.8)] // semantics: allow(menu drawing)
 }
 
 /// A of hand `hand`, after every spot of the select's own had its turn (`taken`: one of them took it). True: a list opened.
@@ -155,7 +155,7 @@ pub(super) unsafe fn press(hand: usize, taken: bool) -> bool {
         return false;
     }
     open(port, d);
-    nd_swallow(port);
+    swallow_pad(port);
     true
 }
 
@@ -257,7 +257,7 @@ pub(super) unsafe fn exit() {
 }
 
 /// Every frame of the select, before anything else reads the pads.
-pub(super) unsafe fn frame() {
+pub(super) unsafe fn css_frame() {
     AGE = AGE.saturating_add(1);
     if mnCharSel_804D6CF6 != 0 {
         return close_all("the select ends");
@@ -273,12 +273,12 @@ pub(super) unsafe fn frame() {
         PREV[p] = button;
         HOLD[p] &= button != 0;
         if let Some(l) = LISTS[p].as_mut() {
-            if let Some(why) = l.frame(p, button, trigger) {
+            if let Some(why) = l.step(p, button, trigger) {
                 close(p, why);
             }
         }
         if LISTS[p].is_some() || HOLD[p] {
-            nd_swallow(p);
+            swallow_pad(p);
             busy |= 1 << p; // semantics: allow(below 4)
         }
     }
@@ -374,7 +374,7 @@ unsafe fn pictures() {
 
 impl Open {
     /// Why the list is to close, if it is.
-    unsafe fn frame(&mut self, port: usize, button: u32, trigger: u32) -> Option<&'static str> {
+    unsafe fn step(&mut self, port: usize, button: u32, trigger: u32) -> Option<&'static str> {
         if (*pad(port)).err != 0 {
             return Some("no pad");
         }

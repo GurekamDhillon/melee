@@ -1,6 +1,6 @@
 //! The update notice on the main menu (design: _research/melee-rs-download-and-updater-2026-12-10.md §1 #21).
 //!
-//! Two lines of SIS text in the disc's own font (as the NUCLEUS row's label, mnmain.rs `nucleus_text_make`), drawn on the
+//! Two lines of SIS text in the disc's own font (as the menu's descriptions), drawn on the
 //! menu's text canvas at the top right, only on the top-level main menu (so never in a match). X picks "Update now",
 //! Y "Later" (the main menu has no use for X or Y). The host (melee/src/updater) fills [`set`] from its worker thread
 //! and reads [`take_pick`]; the menu side only does a `try_lock` per frame, so a busy worker never holds a frame.

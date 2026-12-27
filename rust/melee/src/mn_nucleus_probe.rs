@@ -69,8 +69,8 @@ fn vault_layout() -> Vec<Label> {
 }
 
 fn css_layout() -> Vec<Label> {
-    let mut v = vec![lb("FOX - QUICK VAULT", 1.9, 1.1, 0.020, WHITE)];
-    // The drawer lists the fighter's installed skins first, in the X / Y cycle order (FOX_SKINS), then Nucleus
+    let mut v = vec![lb("FOX", 1.9, 1.1, 0.020, WHITE)];
+    // The list has the fighter's installed skins first, in the X / Y cycle order (FOX_SKINS), then Nucleus
     // entries; installed rows carry cyan numbers. A equips (an installed row: the door jumps to that costume).
     list(&mut v, 1.9, 2.1, 0.85, 0.016, 1.2, GOLD);
     for (i, s) in FOX_SKINS.iter().enumerate() {
@@ -148,10 +148,8 @@ fn open_fox_door(sa: &mut StageAnim, c: usize) {
     sa.set_hidden_all(2, 0, true);
 }
 
-/// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark. Under the door,
-/// the drawer's button hint (approved, Dec 12).
+/// Door 1's name plate: the fighter name, or for a skin its own name with a small online-safe mark.
 fn door_labels(out: &mut Vec<Label>, c: usize) {
-    out.push(lb("R: Quick Vault", -12.6, 9.55, 0.012, DIM));
     match fox_skin(c) {
         None => out.push(lb("FOX", -11.9, 7.0, 0.030, WHITE)),
         Some(s) => {
@@ -303,9 +301,9 @@ fn capture(args: &[String]) -> Result<(), String> {
     if !matches!(view.as_str(), "vault" | "css" | "cycle") {
         return Err("--view must be vault, css or cycle".into());
     }
-    // css: the quick-vault drawer open over the CSS; cycle: the CSS after `--step` X presses on door 1.
+    // css: a list of skins open over the CSS; cycle: the CSS after `--step` X presses on door 1.
     let css = view != "vault";
-    let drawer = view == "css";
+    let with_list = view == "css";
     let step: usize = get("--step")
         .as_deref()
         .map_or(Ok(fox_vanilla()), str::parse)
@@ -342,8 +340,8 @@ fn capture(args: &[String]) -> Result<(), String> {
     }
     let capsule = entries.len() as u32;
     entries.extend(retail::clone_model(&mut dat, &a, "MenMainConEv_Top", 1)?);
-    if drawer {
-        // The quick-vault drawer plate: the same clean-room bevel in opaque navy, behind the list.
+    if with_list {
+        // The list's plate: the same clean-room bevel in opaque navy, behind the list.
         entries.push(preview_card(&mut dat, PLATE_COLORS));
     }
     entries.push(preview_card(&mut dat, CARD_COLORS));
@@ -365,8 +363,8 @@ fn capture(args: &[String]) -> Result<(), String> {
         sa.anim_all_at(id, 0);
     }
     let card = sa.groups.len() as u32 - 1;
-    if drawer {
-        // Drawer slid in from the right edge over the lower-right door slots; the character grid stays clear.
+    if with_list {
+        // The list, slid in from the right edge over the lower-right door slots; the character grid stays clear.
         sa.set_translate(card - 1, 0, vec3(7.88, -5.2, TEXT_Z - 0.5));
         sa.set_scale(card - 1, 0, vec3(0.722, 0.73, 0.2));
         // The plate faces the camera square; only the card keeps its angled tilt (a tilted plate this wide
@@ -419,9 +417,9 @@ fn capture(args: &[String]) -> Result<(), String> {
             sa.req_joint(id, 0, 0.0);
             sa.anim_all_at(id, 0);
         }
-        // Door 1 as a human player on Fox: the drawer view before an equip (colour 0), the cycle view
+        // Door 1 as a human player on Fox: the list view before an equip (colour 0), the cycle view
         // after `step` X presses.
-        open_fox_door(&mut sa, if drawer { 0 } else { step % fox_total() });
+        open_fox_door(&mut sa, if with_list { 0 } else { step % fox_total() });
         Some(Layer {
             dat,
             sa,
@@ -456,12 +454,12 @@ fn capture(args: &[String]) -> Result<(), String> {
     // Freeze the capsule at the list. Runtime-only transforms keep this isolated from retail menus.
     front.sa.set_scale(capsule, 0, vec3(0.62, 0.6, 1.0));
     front.sa.set_translate(capsule, 0, vec3(-10.03, -0.15, 16.0));
-    // After the animation (its visibility tracks would show them again): the CSS drawer has no capsule; the
+    // After the animation (its visibility tracks would show them again): the CSS list has no capsule; the
     // vault keeps MenMainConEv's highlight and scroll arrows and hides its Event Match furniture, the
     // record-time box (j9) and the SELECT CHARACTER button (j4).
     if css {
         front.sa.set_hidden_all(capsule, 0, true);
-        if !drawer {
+        if !with_list {
             front.sa.set_hidden_all(card, 0, true);
         }
     } else {
@@ -474,7 +472,7 @@ fn capture(args: &[String]) -> Result<(), String> {
         _ => vault_layout(),
     };
     if css {
-        door_labels(&mut layout, if drawer { 0 } else { step % fox_total() });
+        door_labels(&mut layout, if with_list { 0 } else { step % fox_total() });
     }
     let atlas =
         disc.dol_bytes(retail::sis::ATLAS_ADDR, retail::sis::ATLAS_BYTES)?;

@@ -8,7 +8,7 @@
 //! Mapping (our settings.cfg key / value -> his key / value), the reverse of `launcher_compat::map_settings`:
 //! `widescreen` 0/1 -> `widescreen` (and `truewidescreen 0` when turned off), `fullscreen` off|borderless|exclusive ->
 //! `fullscreen` + `exclusivefullscreen`, `vsync` 0/1, `render_scale` auto|N -> `scale` 0|N, `msaa` N, `volume`,
-//! `music`. Our other rows (overlays, game, customize) live in settings.cfg only.
+//! `music`. Our other rows (overlays, game) live in settings.cfg only.
 use std::path::Path;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -52,9 +52,7 @@ impl PortIni {
 
     /// Write through a temporary file beside it, so a crash mid-write never leaves half a file.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let tmp = path.with_extension("ini.tmp");
-        std::fs::write(&tmp, self.render())?;
-        std::fs::rename(&tmp, path)
+        melee_core::files::replace(path, self.render().as_bytes(), false)
     }
 
     /// The last value of `key` (the reader takes the last one too).
@@ -126,28 +124,6 @@ pub fn to_port(key: &str, value: &str, ini: &PortIni) -> Vec<(&'static str, Stri
     }
 }
 
-/// His file's values as our settings.cfg keys and values (from `launcher_compat::map_settings`). `volume` is ours in
-/// audio.cfg, returned here as `volume` too; the caller saves it there.
-pub fn from_port(ini: &PortIni) -> Vec<(String, String)> {
-    crate::launcher_compat::map_settings(&ini.pairs())
-        .into_iter()
-        .filter_map(|(k, v)| {
-            let key = match k.as_str() {
-                "MELEE_FULLSCREEN" => "fullscreen",
-                "MELEE_WIDESCREEN" => "widescreen",
-                "MELEE_RENDER_SCALE" => "render_scale",
-                "MELEE_MSAA" => "msaa",
-                "MELEE_VSYNC" => return Some(("vsync".into(), if v == "on" { "1".into() } else { "0".into() })),
-                "MELEE_VOLUME" => "volume",
-                "MELEE_MUSIC" => "music",
-                "MELEE_WINDOW" => "window",
-                _ => return None,
-            };
-            Some((key.to_string(), v))
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,15 +174,10 @@ dlss_mode quality\n; hand note\nkey_A 88\npad1_A 4096\ngc1_A 256\nds41_Cross 1\n
         assert_eq!(d.get("fullscreen").as_deref(), Some("1"));
         assert_eq!(d.get("exclusivefullscreen").as_deref(), Some("1"));
         assert_eq!(d.get("scale").as_deref(), Some("0"));
-        let back = from_port(&d);
-        let get = |k: &str| back.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
-        assert_eq!(get("fullscreen").as_deref(), Some("exclusive"));
-        assert_eq!(get("widescreen").as_deref(), Some("1"));
-        assert_eq!(get("render_scale").as_deref(), Some("auto"));
-        assert_eq!(get("msaa").as_deref(), Some("4"));
-        assert_eq!(get("vsync").as_deref(), Some("0"));
-        assert_eq!(get("music").as_deref(), Some("40"));
-        assert_eq!(get("volume").as_deref(), Some("70"));
+        let back = crate::launcher_compat::map_settings(&d.pairs());
+        for (k, v) in [("FULLSCREEN", "exclusive"), ("WIDESCREEN", "1"), ("RENDER_SCALE", "auto"), ("MSAA", "4"), ("VSYNC", "off"), ("MUSIC", "40"), ("VOLUME", "70")] {
+            assert!(back.contains(&(format!("MELEE_DEFAULT_{k}"), v.to_string())), "{k}: {back:?}");
+        }
         // widescreen off also clears true widescreen when the file has it
         let d2 = PortIni::parse("truewidescreen 1\n");
         assert_eq!(to_port("widescreen", "0", &d2), vec![("widescreen", "0".to_string()), ("truewidescreen", "0".to_string())]);

@@ -40,7 +40,7 @@ pub mod ext {
     fn CARDProbeEx(a0: i32, a1: *mut i32, a2: *mut i32) -> i32;
     fn CARDRenameAsync(a0: i32, a1: *const i8, a2: *const i8, a3: Option<unsafe extern "C" fn(i32, i32)>) -> i32;
     fn CARDUnmount(a0: i32) -> i32;
-    fn DVDGetCurrentDiskID() -> *mut DVDDiskID;
+    fn DVDGetCurrentDiskID() -> *mut DVDDiskID = (&raw const DISK_ID).cast_mut();
     fn HSD_Free(a0: *mut c_void) = crate::tu::memory::HSD_Free(a0);
     fn HSD_MemAlloc(a0: i32) -> *mut c_void = crate::tu::memory::HSD_MemAlloc(a0);
     fn OSDisableInterrupts() -> i32;
@@ -66,6 +66,18 @@ pub mod ext {
     // Data defined in other TUs (the tests set them).
 }
 // END GENERATED EXT
+
+/// port: the answer of `DVDGetCurrentDiskID` for every disc, an m-ex one too: the id on the memory card's files
+/// (`CardSystem::init`, melee_data/src/card.rs).
+static DISK_ID: DVDDiskID = DVDDiskID {
+    gameName: [b'G' as i8, b'A' as i8, b'L' as i8, b'E' as i8],
+    company: [b'0' as i8, b'1' as i8],
+    diskNumber: 0,
+    gameVersion: 2,
+    streaming: 0,
+    streamingBufSize: 0,
+    padding: [0; 22],
+};
 
 pub const LbCardResult_Ready: u32 = 0;
 pub const LbCardResult_2: u32 = 2;

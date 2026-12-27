@@ -68,7 +68,6 @@ impl Record {
             format!("{{\"sha\": {}, \"file\": {}, \"{k}\": {}, \"pick\": {}}}", q(&i.sha), q(&i.file), q(v), i.pick)
         };
         let text = format!("{{\"items\": [\n{}\n]}}\n", r.items.iter().map(line).collect::<Vec<_>>().join(",\n"));
-        std::fs::create_dir_all(mods.join(".skins"))?;
         queue::write_atomic(&Record::path(mods), text.as_bytes())
     }
 }
@@ -240,15 +239,10 @@ impl Old<'_> {
 /// The mods folder and its record, for the select: no disk on the game thread.
 static MEM: melee_engine::arena::SysStatic<(PathBuf, Record)> = melee_engine::arena::SysStatic::new(Default::default);
 
-/// The looks list replaces the old mounts (`MELEE_LOOKS=1`).
-pub fn looks() -> bool {
-    std::env::var("MELEE_LOOKS").is_ok_and(|v| v == "1")
-}
-
 /// Once a run, on a thread of its own, after the game has built its skin registry and never during netplay.
 pub fn start_at_launch(mods: PathBuf, iso: Option<String>) {
     static STARTED: std::sync::Once = std::sync::Once::new();
-    if !looks() || !crate::cfg::flag("cosmetics", true) {
+    if !crate::cfg::flag("cosmetics", true) {
         return;
     }
     STARTED.call_once(move || {
@@ -290,7 +284,7 @@ pub fn start_at_launch(mods: PathBuf, iso: Option<String>) {
 
 /// The rows of `ck` by the key of the mod each came from ([`install_key`]): a pick is by hash, whoever made the slot.
 fn rows(ck: i32) -> Vec<(String, u8)> {
-    skins_host::DrawerRowsCK(ck).iter().filter_map(|r| Some((install_key(&r.source?), r.costume))).collect()
+    skins_host::SkinRowsCK(ck).iter().filter_map(|r| Some((install_key(&r.source?), r.costume))).collect()
 }
 
 fn is_mod(i: &Item, key: &str) -> bool {
@@ -498,21 +492,16 @@ mod tests {
 
     #[test]
     fn pairs() {
-        let t = Setup::new("pairs", &[("plppnr", "Pick", 1), ("plppnr", "Same", 2), ("plppgr", "Same", 3), ("plnnnr", "Other", 4), ("plnnnr", "Same", 5), ("plnnaq", "Same", 6)]);
+        let mut t = Setup::new("pairs", &[("plppnr", "Pick", 1), ("plppnr", "Same", 2), ("plppgr", "Same", 3), ("plnnnr", "Other", 4), ("plnnnr", "Same", 5), ("plnnaq", "Same", 6)]);
+        t.disc = false;
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (2, 1), "half a pair without the disc's file: later");
+        t.disc = true;
+        std::fs::remove_dir_all(t.mods()).unwrap();
+        std::fs::create_dir_all(t.mods()).unwrap();
         let r = t.convert(&[("plppnr", "Pick"), ("plnnnr", "Other")]);
         let want = [("plppnr", 1, "plnnnr", 4), ("plppnr", 2, "plnnnr", 5), ("plppgr", 3, "plnnye", 200), ("plppor", 200, "plnnaq", 6)];
         assert_eq!(t.pairs(), want.map(|w| (sha(w.0, w.1), Some(sha(w.2, w.3)))).into());
         assert!(r.items.len() == 6 && r.items.iter().all(|i| i.made.is_ok()));
-    }
-
-    #[test]
-    fn half_a_pair_uses_the_disc() {
-        let mut t = Setup::new("half", &[("plsknr", "Night", 1)]);
-        t.disc = false;
-        assert!(t.convert(&[]).items.is_empty() && t.slots().is_empty(), "no disc file: later");
-        t.disc = true;
-        t.convert(&[]);
-        assert_eq!(t.pairs(), [(sha("plzdnr", 200), Some(sha("plsknr", 1)))].into());
     }
 
     #[test]
@@ -551,22 +540,13 @@ mod tests {
     }
 
     #[test]
-    fn stopped_half_way() {
-        let t = Setup::new("stop", &[("plfxnr", "A", 1), ("plfxnr", "B", 2), ("plfxnr", "C", 3)]);
-        // a disk that takes no more: nothing is recorded, the rest go on
-        let staging = t.mods().join(format!(".staging-{}", mod_id(&SkinSource::local(sha("plfxnr", 1), None))));
+    fn a_full_disk_leaves_the_rest_for_later() {
+        let t = Setup::new("full-disk", &[("plfxnr", "A", 1), ("plfxnr", "B", 2)]);
+        let staging = t.mods().join(format!(".staging-new-{}", mod_id(&SkinSource::local(sha("plfxnr", 1), None))));
         std::fs::write(&staging, b"").unwrap();
-        let mut n = 0;
-        let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            t.run(&[], &mut |_| {
-                n += 1;
-                assert!(n < 2, "stopped");
-            })
-        }));
-        assert!(stop.is_err());
-        assert_eq!(Record::load(&t.mods()).unwrap().items.len(), 2);
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1), "not recorded, and the others go on");
         std::fs::remove_file(&staging).unwrap();
-        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (3, 3));
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (2, 2));
     }
 
     #[test]
@@ -574,8 +554,6 @@ mod tests {
         let t = Setup::new("go", &[("plfxnr", "A", 1), ("plfxnr", "B", 2)]);
         // both are read, one is made
         t.go.set(3);
-        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1));
-        t.go.set(0);
         assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1));
     }
 
@@ -673,10 +651,6 @@ mod tests {
         is(ROY, &[(1, 6), (2, 8)]);
         is(ZELDA, &[(0, 5)]);
         drop_pick(ROY, 6);
-        is(ROY, &[(2, 8)]);
-        // saved on its own thread
-        soon(|| Record::load(&t.mods()).unwrap().items.iter().filter(|i| i.pick).count() == 2);
-        MEM.with(|m| m.1 = Record::load(&t.mods()).unwrap());
         is(ROY, &[(2, 8)]);
         soon(|| broken(ROY).iter().any(|b| b.0 == "Bad" && !b.1.is_empty()));
         skins_host::install_for_test(None);

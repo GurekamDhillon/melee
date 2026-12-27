@@ -74,8 +74,8 @@
 | melee_data | saves, settings.cfg, mods, replays, crash logs |
 | melee_script | Lua 5.4 `gd.*` host, Geno registry, LAB mod loader |
 | melee_modhost | wasm mod host (mod-c-v1, hooks-v1) and the gd-ui-v1 / gd-lab-v1 presentation host |
-| melee (bin) | `melee play` (retail flow), golden / diff / slpcheck / synctest / netplay, launcher compat, settings overlay, cosmetics, browser host |
-| rust/mods/* | wasm mods: `lab` (LAB HUD and menus), `browser` (in-game browser), demos |
+| melee (bin) | `melee play` (retail flow), golden / diff / slpcheck / synctest / netplay, launcher compat, settings, cosmetics, the Nucleus engine |
+| rust/mods/* | wasm mods: `lab` (LAB HUD and menus), demos |
 | tools/mex-import | m-ex mod packer (outside `rust/`) |
 
 ## Commands
@@ -91,10 +91,10 @@ Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run f
 - Replay oracle: `melee slpcheck --slp F` (notes/slpcheck.md).
 - Engine debugging: `MELEE_RAND_TRACE=<file>`, `MELEE_PS_TRACE=1`, `MELEE_GUARD_ALLOC[=bytes]`, `MELEE_LEAK_ALLOC=1`; C draws: `tools/rust-port/trace/rand_resolve.py`, `rand_draws.py`.
 - Resume mid-match: `melee golden --from-snapshot FILE.snap --start N` (notes/snapshots.md).
-- Play: `melee play` (title to results, scripts in `tools/rust-port/play/`; settings overlay: F1, or hold D-pad Down
-  and press Start; browser: Z on the main menu; notes/play.md), `melee view-golden --scenario <scn>`.
+- Play: `melee play` (title to results, scripts in `tools/rust-port/play/`; settings: Options, Game Settings, or F1, or hold
+  D-pad Down and press Start; mods: Nucleus on the main menu; notes/play.md, notes/nucleus-page.md), `melee view-golden --scenario <scn>`.
 - Netplay / rollback: `melee synctest`, `melee netplay` (notes/net.md, notes/spectate-replay.md). Record goldens from C: `tools/rust-port/golden/record.sh`.
-- Cosmetics: `melee cosmetics import|list|select|portrait|check` (module doc of `rust/melee/src/cosmetics.rs`).
+- Cosmetics: `melee cosmetics import|list|portrait|check|unconvert` (module doc of `rust/melee/src/cosmetics.rs`).
 
 ## Consolidation status (re-checked 2026-11-04)
 - Steps 1-22 done; 23 (TU-to-TU dedupe) in progress; 24 (lint enforcing, empty baseline) not started.
@@ -102,15 +102,15 @@ Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run f
 - Gate: `tools/rust-port/gate.sh` (four goldens from `engine_progress.tsv`, diff baseline, lint).
 
 ## Recent features (`git log 2a7bdd9c0..5138e0ba5`)
-- In-game settings overlay (`rust/melee/src/settings_overlay.rs`): pages VIDEO, AUDIO, OVERLAYS, GAME, CUSTOMIZE;
-  writes settings.cfg; rows marked LIVE apply at once (volume, vsync, frame cap, interpolation, overlays, theme,
+- In-game settings (`rust/melee/src/settings_overlay.rs`; the pages: `mnsettings.rs`): VIDEO, AUDIO, OVERLAYS, GAMEPLAY, CONTROLS, CHAT, LADDER;
+  writes settings.cfg; rows marked LIVE apply at once (volume, vsync, frame cap, interpolation, overlays,
   skins offline), the rest at next launch (MSAA among them).
 - Display (`rust/melee/src/display.rs`): fps cap above 60, render-only frame interpolation / extrapolation,
   renderer-side widescreen; the sim stays at 60 Hz.
-- Cosmetics: costume skins, mounted only when the skeleton equals the vanilla costume's (hash-neutral); importers for
+- Cosmetics: old costume skins, each turned into a skin of its own (`cosmetics_convert.rs`, notes/nucleus-page.md); importers for
   costume .dat / .usd, mod ZIP, Nucleus vault ZIP, portrait / stock PNG (`cosmetics.rs`, `cosmetics_import.rs`,
   melee_gx `tex_override.rs`).
-- In-game browser (`rust/mods/browser`, host side `rust/melee/src/browser.rs`): Modes, Mods, Replays, Skins, Online.
+- Mods, replays, skins and looks on the game's own menus (notes/nucleus-page.md).
 - LAB as a wasm mod (`rust/mods/lab`): HUD presets, freeze / step / scrubber, save / load slots, START-hold menu (M3),
   radial quick menu and command bar (M9), online lab commands (notes/lab-ui-spec.md).
 - UI fonts: Inter and JetBrains Mono as SDF glyphs (melee_gx `ui_font.rs`).
@@ -227,7 +227,7 @@ Licensing (user decision, 2026-11-02): implement the codes from Slippi's own pub
 - notes/data.md: DAT reader, mex-import, saves/mods/replays.   notes/integration.md: integration nights, recounts, merges.
 - notes/render.md, notes/audio.md, notes/net.md, notes/script.md, notes/play.md, notes/platform.md, notes/menus.md.
 - notes/consolidation.md: plan to run matches on the real loop + tu/ dedupe.   notes/slpcheck.md: `melee slpcheck`, a .slp replay as a direct oracle (results over 125 tournament replays).
-- notes/settings, cosmetics, browser: module docs plus notes/play.md.   notes/lab-ui-spec.md, notes/wasm-ui-lab-api.md: LAB / UI mods.   notes/launcher-seam.md, notes/bench-unlocked.md: Melee Unlocked launcher and benchmark.   notes/efficiency.md: instructions per fight tick (effguard.sh gate), per-step-slot costs, hotspots, allocations per tick.   notes/geno.md, notes/mex.md, notes/modhost.md, notes/display.md, notes/controllers.md, notes/spectate-replay.md, notes/gameplay-codes.md.
+- notes/settings, cosmetics: module docs plus notes/play.md. notes/nucleus-page.md.   notes/lab-ui-spec.md, notes/wasm-ui-lab-api.md: LAB / UI mods.   notes/launcher-seam.md, notes/bench-unlocked.md: Melee Unlocked launcher and benchmark.   notes/efficiency.md: instructions per fight tick (effguard.sh gate), per-step-slot costs, hotspots, allocations per tick.   notes/geno.md, notes/mex.md, notes/modhost.md, notes/display.md, notes/controllers.md, notes/spectate-replay.md, notes/gameplay-codes.md.
 - notes/traps.md: index of traps.   Other: docs/rust-port/inventory.md, neutral-hash.md, group-*.md, tools/rust-port/snap/README.md.
 
 

@@ -1,16 +1,15 @@
-//! The SSBM Nucleus mod browser's engine (port of pc/platform/gw_nucleus_engine.inc): worker threads, the catalog and
-//! its cache, the download queue, pictures and installs, and the catalogs the in-game browser reads (browser.rs fills
-//! the gd-ui lists from [`Engine::view`] and passes its requests here).
+//! The SSBM Nucleus mod page's engine (port of pc/platform/gw_nucleus_engine.inc): worker threads, the catalog and its
+//! cache, the download queue, pictures and installs. `nucleus_page_host.rs` asks it and shows what [`Engine::view`] gives.
 //!
 //! NO NETWORK OR DISK WORK RUNS ON THE GAME THREAD, AND NONE STARTS DURING A NETPLAY SESSION. (The skin fetches outside
 //! this engine, skin_exchange.rs and skin_seed.rs, keep the same rule: their threads wait while a rollback game is alive.) The game thread only
-//! `try_lock`s the shared state (a worker holding it costs the browser one stale frame, never a wait), copies small
-//! finished records out, and sets flags. Threads, started the first time the Nucleus view opens, kept for the process:
+//! `try_lock`s the shared state (a worker holding it costs the page one stale frame, never a wait), copies
+//! finished lists out, and sets flags. Threads, started the first time the Nucleus view opens, kept for the process:
 //!   catalog : the sync (`catalog::sync_run`: a full keyset page-through once, then `updated_since` + the removed feed,
 //!             at most one poll per 10 minutes, back-off on 429 / 5xx / offline), and the cache saves;
 //!   files   : the DOWNLOAD QUEUE (one install after another, never online) and the queue saves;
-//!   view    : the search (filter + sort over the catalog) into the records the browser shows; the menu page's on, off
-//!             and remove, and the look at the mods folder after each change;
+//!   view    : the search (filter + sort over the catalog) into the rows the page shows; its on, off and remove, and the
+//!             look at the mods folder after each change;
 //!   pictures: two threads that fetch, cache and decode the pictures of the rows in view.
 //! Nothing here is a static or lives in the arena: the engine is a field of the play flow (`browser::State`), its
 //! threads allocate on the system heap (`mark_foreign_thread`), so no rollback or savestate can touch it (the statics
@@ -27,6 +26,7 @@ pub mod http;
 pub mod install;
 pub mod installed;
 pub mod parts;
+pub mod picture;
 pub mod queue;
 
 use catalog::{Catalog, NcMod, Query, SyncState};
@@ -47,8 +47,6 @@ const PICS: usize = 64;
 const WANT_TICKS: u64 = 180;
 const DL_CAP: u64 = 400 << 20;
 const ONLINE: &str = "Mods can't be changed while you are online.";
-/// Records the browser can hold of a search (its list is 64 rows of 256 bytes).
-pub const VIEW_MAX: usize = 60;
 
 #[derive(Default)]
 struct Pic {
@@ -66,23 +64,14 @@ struct Inner {
     sync: SyncState,
     loaded: bool,
     cache_stale: bool,
-    sync_want: u8,
+    sync_want: bool,
     syncing: bool,
     /// The site did not answer the last list request, or the last sync failed; a sync that was skipped or stopped keeps it.
     sync_failed: bool,
-    sync_ok: bool,
-    sync_what: String,
-    sync_done: usize,
-    sync_total: i64,
-    sync_msg: String,
     dq: Queue,
     dq_dirty: bool,
     cur_id: i64,
     interrupt: bool,
-    job: String,
-    job_bad: bool,
-    restart: bool,
-    installed: u64,
     /// The mods folder, and what the running game uses of it.
     mods: Vec<Installed>,
     loaded_mods: Loaded,
@@ -94,16 +83,16 @@ struct Inner {
     acts: Vec<Act>,
     /// What the last press or install led to, where that needs saying, on that post's row. The next one replaces it.
     note: Option<(i64, String)>,
+    /// A mod's mode is to start: it is on now, and the game has to restart.
+    start: bool,
     states: Arc<HashMap<i64, Status>>,
     query: Query,
     query_ver: u64,
     view_built: (ViewKey, u64),
-    view: Vec<Vec<u8>>,
-    /// The question `view` and `all` answer.
+    /// The question `all` answers.
     view_query: Query,
     all: Arc<Vec<Row>>,
-    /// The catalog places of `all`'s rows, and what both were built from.
-    idx: Vec<usize>,
+    /// What it was built from.
     list_built: ViewKey,
     /// Replaced lists the game thread may still hold: the view thread frees them.
     old: Vec<Arc<Vec<Row>>>,
@@ -141,7 +130,7 @@ struct Shared {
 }
 
 impl Inner {
-    /// What the panel's records and the page's states depend on.
+    /// What the rows and their states depend on.
     fn view_key(&self) -> (ViewKey, u64) {
         ((self.query_ver, self.cat.version, self.mods_ver), self.dq.ver)
     }
@@ -198,7 +187,7 @@ impl Shared {
         } else if let (Act::Press(_) | Act::Get(_), Some(at)) = (a, g.cat.find(id)) {
             let m = &g.cat.m[at];
             if catalog::why_not(m).is_empty() {
-                g.dq.toggle(id, &m.title, &m.author, catalog::now());
+                g.dq.add(id, &m.title, &m.author, catalog::now());
                 g.dq.processing = true;
             }
         }
@@ -212,15 +201,11 @@ impl Shared {
     }
 }
 
-/// What the browser shows, copied out under the lock (the game thread).
+/// What the page shows, copied out under the lock (the game thread).
 pub struct View {
-    pub results: Vec<Vec<u8>>,
-    pub queue: Vec<Vec<u8>>,
-    pub state: Vec<u8>,
-    pub installed: u64,
-    /// What `results` and `all` answer.
+    /// What `all` answers.
     pub query: Query,
-    /// Every match, for the menu page.
+    /// Every match.
     pub all: Arc<Vec<Row>>,
     /// The page's word on every mod that is installed or on its way.
     pub states: Arc<HashMap<i64, Status>>,
@@ -235,20 +220,6 @@ pub struct Engine {
     sh: Arc<Shared>,
     network: bool,
     seen_ver: u64,
-    seen_installed: u64,
-}
-
-fn rec(f: &[&str]) -> Vec<u8> {
-    let mut v = f.join("\0").into_bytes();
-    if v.len() > 255 {
-        // the browser's record buffer is 256 bytes: cut the last field (the description) at a character boundary
-        let mut n = 255;
-        while n > 0 && (v[n] & 0xC0) == 0x80 {
-            n -= 1;
-        }
-        v.truncate(n);
-    }
-    v
 }
 
 pub fn fnv32(s: &str) -> u32 {
@@ -277,7 +248,7 @@ impl Engine {
         let sh = Arc::new(Shared { st: Mutex::new(Inner::default()), wake: Condvar::new(), get: Box::new(|_, u, c, p| http::get(u, c, p)), sleep: sleep_unless, ver: AtomicU64::new(1), quit: AtomicBool::new(false), online: AtomicBool::new(false), cancel: AtomicBool::new(false), scan: Mutex::new(()), dir, mods, iso, api, cache_cap });
         // known before a saved queue starts
         sh.lock().loaded_mods.boot = melee_engine::geno_host::boot_mods().to_vec();
-        Engine { sh, network: false, seen_ver: 0, seen_installed: 0 }
+        Engine { sh, network: false, seen_ver: 0 }
     }
 
     /// The Nucleus view opened (the game thread): start the threads once and ask for a sync (it keeps the 10-minute rule).
@@ -286,6 +257,10 @@ impl Engine {
         if !self.network {
             self.network = true;
             let sh = self.sh.clone();
+            if !crate::data_home::may_write(&sh.mods) {
+                sh.log(format!("not started: {}", crate::data_home::READS_ONLY));
+                return true;
+            }
             sh.log(format!("browser started; cache {}, api {}, user agent {}", sh.dir.display(), sh.api, http::user_agent()));
             for (name, f) in [("nucleus-sync", sync_thread as fn(Arc<Shared>)), ("nucleus-files", files_thread), ("nucleus-view", view_thread), ("nucleus-pic0", pic_thread), ("nucleus-pic1", pic_thread)] {
                 let s = sh.clone();
@@ -307,9 +282,7 @@ impl Engine {
             return true;
         }
         let Ok(mut g) = self.sh.st.try_lock() else { return false };
-        if g.sync_want == 0 && !g.syncing {
-            g.sync_want = 1;
-        }
+        g.sync_want |= !g.syncing;
         true
     }
 
@@ -329,7 +302,7 @@ impl Engine {
         }
     }
 
-    /// The records when something changed since the last call (None: unchanged, or a worker holds the lock).
+    /// The rows when something changed since the last call (None: unchanged, or a worker holds the lock).
     pub fn view(&mut self) -> Option<View> {
         let v = self.sh.ver.load(Relaxed);
         if v == self.seen_ver {
@@ -341,47 +314,16 @@ impl Engine {
             Err(TryLockError::Poisoned(e)) => e.into_inner(),
         };
         self.seen_ver = v;
-        let queue = g.dq.it.iter().map(|t| rec(&[&t.id.to_string(), t.state.name(), &t.pct.to_string(), &t.title, &t.reason])).collect();
-        let sync = if g.syncing {
-            if g.sync_total > 0 { format!("{} {}/{}", g.sync_what, g.sync_done, g.sync_total) } else { format!("{}...", g.sync_what) }
-        } else if !g.sync_msg.is_empty() {
-            g.sync_msg.clone()
-        } else if !g.loaded {
-            "Loading the saved catalog...".into()
-        } else if g.sync_ok || g.sync.full {
-            format!("{} mods from SSBM Nucleus", g.cat.m.len())
-        } else {
-            "Contacting SSBM Nucleus...".into()
-        };
-        let state = rec(&[
-            &sync,
-            &g.cat.m.len().to_string(),
-            if g.dq.processing { "1" } else { "0" },
-            &g.dq.pending().to_string(),
-            &g.job,
-            if g.restart { "1" } else { "0" },
-            if self.sh.online.load(Relaxed) { "1" } else { "0" },
-            if g.job_bad { "1" } else { "0" },
-            catalog::SITE,
-        ]);
-        let installed = g.installed;
         // a list not built yet from what was loaded is not an empty catalog
         let loaded = g.loaded && !(g.all.is_empty() && g.list_built != g.list_key());
         // a saved failure is told with the saved list, not before it
-        let (syncing, sync_failed) = (g.syncing || g.sync_want != 0, g.sync_failed && loaded);
-        Some(View { results: g.view.clone(), queue, state, installed, query: g.view_query.clone(), all: g.all.clone(), states: g.states.clone(), loaded, syncing, sync_failed })
+        let (syncing, sync_failed) = (g.syncing || g.sync_want, g.sync_failed && loaded);
+        Some(View { query: g.view_query.clone(), all: g.all.clone(), states: g.states.clone(), loaded, syncing, sync_failed })
     }
 
-    /// The next `view` hands the records out even if nothing changed: a browser that asked again needs its answer.
+    /// The next `view` hands the rows out even if nothing changed: a page that asked again needs its answer.
     pub fn resend(&mut self) {
         self.seen_ver = 0;
-    }
-
-    /// True once after an install finished (the browser reloads the mods and skins lists).
-    pub fn take_installed(&mut self, v: &View) -> bool {
-        let ch = v.installed != self.seen_installed;
-        self.seen_installed = v.installed;
-        ch
     }
 
     /// False: a worker holds the lock, call again.
@@ -411,49 +353,12 @@ impl Engine {
         self.sh.act(a)
     }
 
-    /// A on a mod: queue it, or take it out again.
-    pub fn toggle(&mut self, id: i64) -> String {
-        if self.sh.online.load(Relaxed) {
-            return "Mods cannot be installed while you are online.".into();
-        }
-        let mut g = self.sh.lock();
-        let (title, author, why) = match g.cat.find(id) {
-            Some(at) => (g.cat.m[at].title.clone(), g.cat.m[at].author.clone(), catalog::why_not(&g.cat.m[at])),
-            None => (String::new(), String::new(), ""),
-        };
-        if !why.is_empty() && g.dq.find(id).is_none() {
-            return why.to_string();
-        }
-        let r = g.dq.toggle(id, &title, &author, catalog::now());
-        g.dq_dirty = true;
-        drop(g);
-        self.sh.bump();
-        match r {
-            1 => format!("Queued {title}. Start installs the queue."),
-            -1 => format!("Took {title} out of the queue."),
-            _ => "That mod is being installed right now.".into(),
-        }
+    /// The game is to restart, for a mod's mode; said once.
+    pub fn take_start(&self) -> bool {
+        self.sh.st.try_lock().is_ok_and(|mut g| std::mem::take(&mut g.start))
     }
 
-    pub fn set_processing(&mut self, on: bool) -> String {
-        let mut g = self.sh.lock();
-        g.dq.processing = on && g.dq.pending() > 0;
-        g.dq.ver += 1;
-        g.dq_dirty = true;
-        let msg = if !on { "Paused the queue.".into() } else if g.dq.processing { format!("Installing {} queued mod(s)...", g.dq.pending()) } else { "The queue is empty.".into() };
-        drop(g);
-        self.sh.bump();
-        msg
-    }
-
-    pub fn refresh(&mut self) {
-        let mut g = self.sh.lock();
-        if !g.syncing {
-            g.sync_want = 2;
-        }
-    }
-
-    /// The browser wants these pictures (keys from the records): renewed every frame a row is on screen.
+    /// The page wants these pictures (keys from the rows): renewed every frame a row is on screen.
     pub fn want_pics(&mut self, keys: &[u32]) {
         if keys.is_empty() {
             return;
@@ -462,7 +367,6 @@ impl Engine {
         let (t, now) = (g.tick, catalog::now());
         for &k in keys {
             if !g.pics.contains_key(&k) {
-                // a row past the first VIEW_MAX, or a picture dropped since
                 let Some(url) = g.pic_urls.get(&k).cloned() else { continue };
                 g.pics.insert(k, Pic { url, state: 4, ..Default::default() });
             }
@@ -589,14 +493,6 @@ impl catalog::SyncIo for Io<'_> {
     fn stop(&self) -> bool {
         self.0.stopped()
     }
-    fn progress(&self, what: &str, done: usize, total: i64) {
-        let mut g = self.0.lock();
-        g.sync_what = what.into();
-        g.sync_done = done;
-        g.sync_total = total;
-        drop(g);
-        self.0.bump();
-    }
     fn checkpoint(&self, s: &SyncState) {
         self.0.lock().sync = s.clone();
         save_catalog(self.0);
@@ -642,33 +538,26 @@ fn sync_thread(sh: Arc<Shared>) {
     while !sh.quit.load(Relaxed) {
         let want = {
             let mut g = sh.lock();
-            let w = if sh.online.load(Relaxed) { 0 } else { std::mem::take(&mut g.sync_want) };
-            if w > 0 {
-                g.syncing = true;
-                g.sync_msg.clear();
-                g.sync_what = "Contacting SSBM Nucleus".into();
-                g.sync_done = 0;
-                g.sync_total = 0;
-            }
+            let w = !sh.online.load(Relaxed) && std::mem::take(&mut g.sync_want);
+            g.syncing |= w;
             w
         };
-        if want > 0 {
-            sync_once(&sh, want == 2);
+        if want {
+            sync_once(&sh);
         }
         std::thread::sleep(std::time::Duration::from_millis(150));
     }
 }
 
-fn sync_once(sh: &Shared, force: bool) {
+fn sync_once(sh: &Shared) {
     sh.bump();
     let mut s = sh.lock().sync.clone();
-    let rc = catalog::sync_run(&mut s, &Io(sh), &sh.api, force);
+    let rc = catalog::sync_run(&mut s, &Io(sh), &sh.api);
     let n = {
         let mut g = sh.lock();
         g.syncing = false;
-        g.sync_msg = if rc == Ok(true) { String::new() } else { s.msg.clone() };
         match rc {
-            Ok(true) => (g.sync_ok, g.sync_failed) = (true, false),
+            Ok(true) => g.sync_failed = false,
             Err(()) if !s.stopped => g.sync_failed = true,
             _ => {} // skipped or stopped: the last outcome stands
         }
@@ -740,13 +629,16 @@ fn run_acts(sh: &Shared) {
         let r = match a {
             _ if sh.online.load(Relaxed) => Err(ONLINE.into()),
             Act::Remove(_) => installed::mark_removed(&sh.mods, &m.ids).map(|_| String::new()),
+            Act::Start(_) => installed::set_on(&sh.mods, &m.ids, true),
             _ if m.removing => installed::take_back(&sh.mods, &m.ids),
             // one that is in use but blocked from the next launch reads "A: keep on."
             _ => installed::set_on(&sh.mods, &m.ids, !m.on || (m.now && m.refused.is_some())),
         };
         rescan(sh);
-        let (Ok(note) | Err(note)) = r;
         let mut g = sh.lock();
+        // not for a mod the game would refuse, nor for one that another press has turned off again
+        g.start = matches!(a, Act::Start(_)) && r.is_ok() && g.mods.iter().any(|m| m.post == id && m.on && m.refused.is_none());
+        let (Ok(note) | Err(note)) = r;
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
     }
@@ -762,12 +654,12 @@ fn states_of(g: &Inner) -> HashMap<i64, Status> {
         }
     }
     if let Some((id, note)) = &g.note {
-        all.entry(*id).or_insert(Status { state: State::Failed, note: String::new() }).note = note.clone();
+        all.entry(*id).or_insert(Status { state: State::Failed, note: String::new(), mode: false }).note = note.clone();
     }
     all
 }
 
-/// Filter, sort and write out the list if the question or the catalog changed, and the panel's records if the queue did.
+/// Filter, sort and write out the list if the question or the catalog changed, and the states if the queue did.
 fn build_view(sh: &Shared) -> bool {
     let _freed: Vec<_>; // dropped after the lock
     // under the lock (the game thread only try_locks: it skips a frame, never waits)
@@ -781,27 +673,13 @@ fn build_view(sh: &Shared) -> bool {
     if g.list_built != g.list_key() {
         build_list(g);
     }
-    let mut recs = Vec::new();
-    for (r, &i) in g.all.iter().zip(&g.idx).take(VIEW_MAX) {
-        let m = &g.cat.m[i];
-        let (qs, pct) = match g.dq.find(m.id) {
-            Some(a) => (g.dq.it[a].state.name(), g.dq.it[a].pct),
-            None => ("", 0),
-        };
-        let why = catalog::why_not(m);
-        recs.push(rec(&[&m.id.to_string(), &m.title, &m.author, &r.kind, qs, &pct.to_string(), &r.pic.to_string(), if why.is_empty() { "1" } else { "0" }, why, &m.downloads.to_string(), &m.desc]));
-    }
-    if g.idx.len() > VIEW_MAX {
-        recs.push(rec(&["0", &format!("... {} more: type more words to narrow it", g.idx.len() - VIEW_MAX), "", "", "", "0", "0", "0", "", "0", ""]));
-    }
-    g.view = recs;
     g.states = Arc::new(states_of(g));
     g.view_built = key;
     sh.bump();
     true
 }
 
-/// Every match, and the pictures of the first ones.
+/// Every match, and where its pictures are.
 fn build_list(g: &mut Inner) {
     if g.query.tab == Some(catalog::TAB_INSTALLED) {
         return build_installed(g);
@@ -809,18 +687,15 @@ fn build_list(g: &mut Inner) {
     let idx = g.cat.filter(&g.query);
     let mut all = Vec::with_capacity(idx.len());
     let mut urls = HashMap::with_capacity(idx.len());
-    for (n, &i) in idx.iter().enumerate() {
+    for i in idx {
         let (r, url) = row_of(&g.cat.m[i]);
         let pic = r.pic;
         if pic != 0 {
-            if n < VIEW_MAX {
-                g.pics.entry(pic).or_insert_with(|| Pic { url: url.clone(), state: 4, ..Default::default() });
-            }
             urls.insert(pic, url);
         }
         all.push(r);
     }
-    set_list(g, all, idx, urls);
+    set_list(g, all, urls);
 }
 
 /// A post's row, and the address of its picture.
@@ -858,15 +733,14 @@ fn build_installed(g: &mut Inner) {
     }
     all.sort_by_key(|r| (r.title.to_ascii_lowercase(), r.id));
     urls.remove(&0);
-    set_list(g, all, Vec::new(), urls);
+    set_list(g, all, urls);
 }
 
-fn set_list(g: &mut Inner, all: Vec<Row>, idx: Vec<usize>, urls: HashMap<u32, String>) {
+fn set_list(g: &mut Inner, all: Vec<Row>, urls: HashMap<u32, String>) {
     // the same rows again (a sync that brought nothing new) stay the same list
     if all != *g.all {
         g.old.push(std::mem::replace(&mut g.all, Arc::new(all)));
     }
-    g.idx = idx;
     g.pic_urls = urls;
     g.view_query = g.query.clone();
     g.list_built = g.list_key();
@@ -880,30 +754,9 @@ fn fit(src: &[u8], w: u32, h: u32) -> Vec<u8> {
     let (dw, dh) = (((w as f32 * s) as u32).clamp(1, PIC_W), ((h as f32 * s) as u32).clamp(1, PIC_H));
     let (ox, oy) = ((PIC_W - dw) / 2, (PIC_H - dh) / 2);
     let mut out = vec![0u8; (PIC_W * PIC_H * 4) as usize];
-    for y in 0..dh {
-        let (y0, y1) = (y * h / dh, ((y + 1) * h / dh).max(y * h / dh + 1).min(h));
-        for x in 0..dw {
-            let (x0, x1) = (x * w / dw, ((x + 1) * w / dw).max(x * w / dw + 1).min(w));
-            let mut acc = [0u32; 4];
-            for sy in y0..y1 {
-                for sx in x0..x1 {
-                    let o = ((sy * w + sx) * 4) as usize;
-                    let a = src[o + 3] as u32;
-                    for c in 0..3 {
-                        acc[c] += src[o + c] as u32 * a;
-                    }
-                    acc[3] += a;
-                }
-            }
-            let n = (y1 - y0) * (x1 - x0);
-            let o = (((y + oy) * PIC_W + x + ox) * 4) as usize;
-            if acc[3] > 0 {
-                for c in 0..3 {
-                    out[o + c] = (acc[c] / acc[3]) as u8;
-                }
-            }
-            out[o + 3] = (acc[3] / n) as u8;
-        }
+    for (y, row) in crate::skin_art::fit(w, h, src, dw, dh).chunks(dw as usize * 4).enumerate() {
+        let at = ((y as u32 + oy) * PIC_W + ox) as usize * 4;
+        out[at..at + row.len()].copy_from_slice(row);
     }
     out
 }
@@ -946,21 +799,22 @@ fn pic_thread(sh: Arc<Shared>) {
                 ((r.status == 200 && r.body.len() >= 16).then_some(r.body), false, r.status)
             }
         };
-        let decoded = bytes.as_ref().map(|b| crate::cosmetics_import::decode_png_up_to(b, 4096));
-        let had = decoded.is_some();
-        let mut g = sh.lock();
-        let ok = match decoded {
-            Some(Ok(p)) => {
-                if !from_disk {
-                    let _ = queue::write_atomic(&path, bytes.as_deref().unwrap_or_default());
-                }
-                Some(Arc::new(fit(&p.rgba, p.w, p.h)))
+        let card = bytes.as_ref().map(|b| picture::card(b));
+        match (&card, from_disk) {
+            (Some(Ok(_)), false) => {
+                let _ = queue::write_atomic(&path, bytes.as_deref().unwrap_or_default());
             }
+            (Some(Err(_)), true) => {
+                let _ = std::fs::remove_file(&path);
+            }
+            _ => {}
+        }
+        let had = card.is_some();
+        let mut g = sh.lock();
+        let ok = match card {
+            Some(Ok(px)) => Some(Arc::new(px)),
             Some(Err(e)) => {
                 g.logq.push(format!("picture {url}: {e}"));
-                if from_disk {
-                    let _ = std::fs::remove_file(&path);
-                }
                 None
             }
             None => None,
@@ -1166,20 +1020,26 @@ fn queue_step(sh: &Shared, disc: &mut Option<melee_engine::gcm::Gcm>) -> bool {
     if ok {
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
-        g.restart |= msg.contains("Restart");
-        g.installed += 1;
     }
     if g.dq.next().is_none() {
         g.dq.processing = false; // the run is over (failed entries stay for a retry)
     }
     g.dq_dirty = true;
-    g.job = if ok { format!("{title}: {msg}") } else { format!("{title} failed: {msg}") };
-    g.job_bad = !ok;
     g.logq.push(format!("queue: {id} ({title}) {}: {msg}", if ok { "installed" } else { "failed" }));
     drop(g);
     sh.bump();
     save_queue(sh, false);
     true
+}
+
+/// Which entry of a post's zip is the file `name`: by its path; else by its name, the k-th version when the site lists it for the
+/// k-th time (`before`: the files listed before it).
+fn in_zip(entries: &[&str], before: &[&str], name: &str) -> Option<usize> {
+    let same = |n: &&str| catalog::basename(n) == catalog::basename(name);
+    let nth = before.iter().filter(|n| same(n)).count();
+    let by_path = entries.iter().position(|e| *e == name).filter(|_| nth == 0 || name.contains('/'));
+    let all: Vec<usize> = (0..entries.len()).filter(|&i| same(&entries[i])).collect();
+    by_path.or(all.get(nth).copied()).or(all.first().copied())
 }
 
 fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>) -> Result<install::Done, String> {
@@ -1194,7 +1054,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
         _ if sh.lock().loaded_mods.boot.iter().any(|b| b.eq_ignore_ascii_case(id)) => Err("The game is using it. Turn it off and restart first.".into()),
         _ => Ok(()),
     };
-    let post = install::Post { id: m.id, title: &m.title, author: &m.author, page: &m.page, updated: &m.updated, installed_at: catalog::iso(catalog::now()) };
+    let mut post = install::Post { whole: true, id: m.id, title: &m.title, author: &m.author, page: &m.page, updated: &m.updated, installed_at: catalog::iso(catalog::now()) };
     let mut log = |s: String| sh.log(s);
     let paused = || Err("Paused.".into());
     let mut zip: Option<crate::cosmetics_import::Zip> = None;
@@ -1262,7 +1122,9 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
                 continue;
             }
             let z = zip.as_ref().unwrap();
-            match z.entries.iter().find(|e| e.name == f.filename || catalog::basename(&e.name) == catalog::basename(&f.filename)) {
+            let names: Vec<&str> = z.entries.iter().map(|e| e.name.as_str()).collect();
+            let before: Vec<&str> = usable[..k].iter().map(|o| o.filename.as_str()).collect();
+            match in_zip(&names, &before, &f.filename).map(|at| &z.entries[at]) {
                 Some(e) => match z.read(e) {
                     Ok(b) => data = Some(b),
                     Err(e) if first_err.is_empty() => first_err = format!("Could not unpack the post's zip: {e}."),
@@ -1281,6 +1143,7 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
     }
     item_pct(sh, 90);
     let missing = total as usize - got.len();
+    post.whole = missing == 0;
     if got.is_empty() {
         return Err(if first_err.is_empty() { "Nothing in this post could be downloaded.".into() } else { first_err });
     }
@@ -1358,7 +1221,7 @@ impl Engine {
             api: String::new(),
             cache_cap: 0,
         };
-        let e = Engine { sh: Arc::new(sh), network: true, seen_ver: 0, seen_installed: 0 };
+        let e = Engine { sh: Arc::new(sh), network: true, seen_ver: 0 };
         e.add_mods(mods);
         e
     }
@@ -1397,17 +1260,19 @@ mod tests {
 
     const FOX: &str = r#"{"id":1,"filename":"PlFxNr.dat","file_type":"character_dat","character":"Fox"}"#;
 
-    fn fields(r: &[u8]) -> Vec<String> {
-        r.split(|&b| b == 0).map(|f| String::from_utf8(f.to_vec()).unwrap()).collect()
+    #[test]
+    fn the_right_file_of_a_zip() {
+        let zip = ["GrNBa.dat", "v2/GrNBa.dat", "readme.txt"];
+        assert_eq!(in_zip(&zip, &[], "v2/GrNBa.dat"), Some(1));
+        assert_eq!(in_zip(&zip, &["GrNBa.dat"], "GrNBa.dat"), Some(1), "listed twice without folders");
+        assert_eq!(in_zip(&zip, &["a/GrNBa.dat", "b/GrNBa.dat"], "c/GrNBa.dat"), Some(0));
+        assert_eq!(in_zip(&zip, &[], "GrOp.dat"), None);
     }
-
     #[test]
     fn rows_carry_every_match() {
         let mut e = Engine::for_test(&(1..=200).map(|i| test_mod(i, "costume", "Red Fox", FOX)).collect::<Vec<_>>());
         let v = e.view().unwrap();
         assert_eq!(v.all.len(), 200);
-        assert_eq!(v.results.len(), VIEW_MAX + 1);
-        assert!(fields(&v.results[VIEW_MAX])[1].starts_with("... 140 more"));
     }
 
     #[test]
@@ -1417,7 +1282,6 @@ mod tests {
         let r = &v.all[0];
         assert_eq!((r.id, r.title.as_str(), r.author.as_str(), r.kind.as_str(), r.downloads), (5, "Red Fox", "Ann", "Fox", 7));
         assert!(r.pic != 0);
-        assert_eq!(r.pic.to_string(), fields(&v.results[0])[6]);
     }
 
     #[test]
@@ -1511,7 +1375,7 @@ mod tests {
         assert_eq!(e.view().unwrap().all.len(), 1);
     }
 
-    /// Any match's picture can be asked for, not only the first VIEW_MAX.
+    /// Any match's picture can be asked for.
     #[test]
     fn a_late_rows_picture_is_fetched() {
         let mut e = Engine::for_test(&(1..=200).map(|i| test_mod(i, "costume", "Red Fox", FOX)).collect::<Vec<_>>());
@@ -1542,7 +1406,7 @@ mod tests {
         let mut g = e.sh.lock();
         (g.sync.last_poll, g.sync.next_ok) = (g.sync.last_poll.min(1), 0);
         drop(g);
-        sync_once(&e.sh, false);
+        sync_once(&e.sh);
         e.resend();
         e.view().unwrap().sync_failed
     }
@@ -1555,7 +1419,7 @@ mod tests {
         let n = seen.lock().unwrap().len();
         assert!(seen.lock().unwrap().iter().filter(|s| s.0.ends_with("/mods/9")).count() == 5 && seen.lock().unwrap().iter().all(|s| !s.1));
         // opened again within the ten minutes: nothing is asked, nothing changes
-        sync_once(&e.sh, false);
+        sync_once(&e.sh);
         assert_eq!((seen.lock().unwrap().len(), e.sh.lock().sync_failed), (n, false));
     }
 
@@ -1565,7 +1429,7 @@ mod tests {
         let seen = site(&mut e, |_| 0);
         assert!(sync_later(&mut e));
         assert_eq!(seen.lock().unwrap().iter().map(|s| s.1).collect::<Vec<_>>(), [false, true, true, true, true]);
-        sync_once(&e.sh, false); // too soon to ask again: still the last outcome
+        sync_once(&e.sh); // too soon to ask again: still the last outcome
         assert_eq!((seen.lock().unwrap().len(), e.sh.lock().sync_failed), (5, true));
         let seen = site(&mut e, |_| 200);
         assert!(!sync_later(&mut e));
@@ -1619,7 +1483,7 @@ mod tests {
         assert!(!sync_later(&mut e) && seen.lock().unwrap().is_empty());
         assert_eq!(after_restart(&e), (false, true));
         e.set_online(false);
-        sync_once(&e.sh, false);
+        sync_once(&e.sh);
         assert!(seen.lock().unwrap().is_empty(), "still too soon");
         // the request itself was cut short
         let mut e = Engine::for_test(&[]);
@@ -1637,17 +1501,17 @@ mod tests {
         assert_eq!(after_restart(&e), (true, true));
     }
 
-    /// A download moving on is news for the panel's records, not a new list; neither is a sync that brought the same.
+    /// A download moving on is news for the states, not a new list; neither is a sync that brought the same.
     #[test]
     fn the_same_rows_stay_the_same_list() {
         let mods = [test_mod(1, "costume", "Red Fox", FOX), test_mod(2, "costume", "Blue Fox", FOX)];
         let mut e = Engine::for_test(&mods);
         let all = e.view().unwrap().all;
-        e.toggle(1);
+        e.act(Act::Press(1));
         assert!(e.built());
         let v = e.view().unwrap();
         assert!(Arc::ptr_eq(&all, &v.all));
-        assert_eq!(fields(&v.results[0])[4], "queued");
+        assert_eq!(v.states[&1].state, State::Waiting);
         e.add_mods(&mods);
         assert!(Arc::ptr_eq(&all, &e.view().unwrap().all));
         e.add_mods(&[test_mod(1, "costume", "Redder Fox", FOX)]);
@@ -1815,8 +1679,8 @@ mod tests {
         // installed over both, then one of them turned on again, then the other
         e.act(Act::Press(1));
         queue_step(&e.sh, &mut None);
-        assert_eq!(state(&mut e, 1).unwrap(), (State::OnNext, "Turned off 2 mods that replace the same files.".into()));
-        for (m, over, note) in [("m1", 1, "Turned off Pack 1: it replaces the same file."), ("m2", id("m1"), "Turned off m1: it replaces the same file.")] {
+        assert_eq!(state(&mut e, 1).unwrap(), (State::OnNext, "Turned off 2 mods: not usable with this mod.".into()));
+        for (m, over, note) in [("m1", 1, "Turned off Pack 1: not usable with this mod."), ("m2", id("m1"), "Turned off m1: not usable with this mod.")] {
             e.act(Act::Press(id(m)));
             assert_eq!(state(&mut e, id(m)).unwrap(), (State::OnNext, note.into()));
             assert_eq!(state(&mut e, over).unwrap(), (State::Off, String::new()));
@@ -1858,6 +1722,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn start_turns_it_on_then_restarts_once() {
+        let t = Tmp::new("start-mode");
+        let (mut e, _) = installer(&t, pack());
+        t.put("mods/m/mod.json", r#"{"kind":"mode"}"#);
+        t.put("mods/n/mod.json", r#"{"kind":"mode","requires":["gone"]}"#);
+        rescan(&e.sh);
+        let id = |m| -(fnv32(m) as i64);
+        let mut start = |m| (e.act(Act::Start(id(m))), state(&mut e, id(m)).unwrap(), e.take_start(), e.take_start());
+        // a folder in its place: enabled.txt cannot be written
+        std::fs::create_dir(t.0.join("mods/enabled.txt")).unwrap();
+        assert_eq!(start("m"), (true, (State::OnNext, install::NO_WRITE.into()), false, false));
+        std::fs::remove_dir(t.0.join("mods/enabled.txt")).unwrap();
+        t.put("mods/enabled.txt", "");
+        assert_eq!(start("m"), (true, NEXT.unwrap(), true, false));
+        assert_eq!(start("n"), (true, (State::Refused, "It needs gone, not installed.".into()), false, false));
+        // turned off again before the game restarts
+        e.act(Act::Start(id("m")));
+        e.act(Act::Press(id("m")));
+        assert_eq!((state(&mut e, id("m")).unwrap().0, e.take_start()), (State::Off, false));
+    }
+
     /// A queued or restored entry never swaps a folder the game reads from.
     #[test]
     fn a_mounted_folder_is_not_replaced() {
@@ -1865,8 +1751,7 @@ mod tests {
         let (mut e, _) = installer(&t, pack());
         t.put("mods/pack1/.nucleus-bundle", "post:1");
         e.set_loaded(Loaded { boot: vec!["Pack1".into()], ..Default::default() });
-        e.toggle(1);
-        e.set_processing(true);
+        e.act(Act::Press(1));
         queue_step(&e.sh, &mut None);
         assert!(state(&mut e, 1).unwrap().1.contains("restart") && !t.0.join("mods/pack1/files").exists());
     }

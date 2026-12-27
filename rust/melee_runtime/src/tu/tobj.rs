@@ -516,8 +516,8 @@ pub unsafe extern "C" fn MakeTextureMtx(tobj: *mut HSD_TObj) {
     melee_core::ct!("MakeTextureMtx");
     let t = &mut *tobj;
     assert!(t.repeat_s != 0 && t.repeat_t != 0, "tobj.c:589 tobj->repeat_s && tobj->repeat_t");
-    let sx = if t.scale.x.abs() < f32::EPSILON { 0.0 } else { t.repeat_s as f32 / t.scale.x };
-    let sy = if t.scale.y.abs() < f32::EPSILON { 0.0 } else { t.repeat_t as f32 / t.scale.y };
+    let sx = if t.scale.x.abs() < logic::TOBJ_FLT_EPSILON { 0.0 } else { t.repeat_s as f32 / t.scale.x };
+    let sy = if t.scale.y.abs() < logic::TOBJ_FLT_EPSILON { 0.0 } else { t.repeat_t as f32 / t.scale.y };
     let sz = t.scale.z;
     let mut rot = Quaternion { x: t.rotate.x, y: t.rotate.y, z: -t.rotate.z, w: 0.0 };
     let tx = -t.translate.x;

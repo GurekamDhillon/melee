@@ -1860,6 +1860,9 @@ pub unsafe extern "C" fn mn_80229938(
     mut selection: s32,
 ) -> bool_0 {
     melee_core::ct!("mn_80229938");
+    if menu_rows::at(menu_kind as i32, selection).is_some() {
+        return true_0; // port: a row of ours
+    }
     if menu_kind as ::core::ffi::c_int == MENU_KIND_REG as ::core::ffi::c_int
         && selection == SEL_REG_ALLSTAR as ::core::ffi::c_int
     {
@@ -1923,7 +1926,7 @@ pub unsafe extern "C" fn mn_80229A04_dontinline(
     melee_core::ct!("mn_80229A04_dontinline");
     return mn_80229A04(kind, selection) as u8_0;
 }
-use super::menu_rows::{NUCLEUS_SEL, nucleus_enabled};
+use super::menu_rows::{self, NUCLEUS_SEL};
 use super::mnnucleus::panel_kind;
 pub unsafe extern "C" fn mn_80229A7C(
     mut data: *mut MainMenuData,
@@ -1953,10 +1956,10 @@ pub unsafe extern "C" fn mn_80229A7C(
         (*text).font_size.x = 0.0521f32 as f32_0;
         (*text).font_size.y = 0.0521f32 as f32_0;
         HSD_SisLib_803A6368(text, *sis_idx.offset(nucleus_anim_sel(menu_kind as ::core::ffi::c_int, selection) as isize) as s32);
-        if on_nucleus(menu_kind as ::core::ffi::c_int, selection) {
-            // port: the NUCLEUS row's own line, in the disc's font: retail's text and line header, our glyphs
-            static mut NUCLEUS_BUF: [u8; 256] = [0; 256];
-            (*text).sis_buffer = line_sis((*text).sis_buffer, b"Browse mods from SSBM Nucleus.", &raw mut NUCLEUS_BUF as *mut u8);
+        if let Some(row) = menu_rows::at(menu_kind as i32, selection) {
+            // port: our row's own line, in the disc's font: retail's text and line header, our glyphs
+            static mut ROW_BUF: [u8; 256] = [0; 256];
+            (*text).sis_buffer = line_sis((*text).sis_buffer, (row.line)().as_bytes(), &raw mut ROW_BUF as *mut u8);
         }
         // port: the ladder gate sent the player back with a reason (slippi_online.rs): it stands in the ladder row's
         // description bar while the cursor stays there (SdMenu's text ids cannot hold run-time text)
@@ -2688,12 +2691,7 @@ pub unsafe extern "C" fn mn_8022ADD8(
                 {
                     anim_loop = &raw mut mn_803EB480;
                 } else {
-                    anim_loop = anim_loop2.offset(nucleus_anim_sel((*data).menu_kind as ::core::ffi::c_int, (*data).hovered_selection as ::core::ffi::c_int) as isize)
-                        as *mut AnimLoopSettings;
-                }
-                let on_nucleus = on_nucleus((*data).menu_kind as ::core::ffi::c_int, (*data).hovered_selection as ::core::ffi::c_int);
-                if !on_nucleus {
-                    preview_show(jobj as *mut HSD_JObj); // port: before the animation sets its own flags
+                    anim_loop = menu_rows::panel((*data).menu_kind as i32, (*data).hovered_selection as i32, anim_loop2); // port: or ours
                 }
                 cur_frame = mn_8022F298(jobj as *mut HSD_JObj);
                 if selection_changed as u8_0 as ::core::ffi::c_int != false_0
@@ -2703,9 +2701,6 @@ pub unsafe extern "C" fn mn_8022ADD8(
                     HSD_JObjReqAnimAll(jobj, GetAnimStartFrame(anim_loop));
                 }
                 mn_8022ED6C(jobj as *mut HSD_JObj, anim_loop);
-                if on_nucleus {
-                    preview_hide(jobj as *mut HSD_JObj); // port: NUCLEUS hovered: the retail right-hand panel is hidden
-                }
             }
         }
         _ => {}
@@ -2911,9 +2906,6 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
                 HSD_SisLib_803A5CC4((*final_data).description);
                 (*final_data).description = ::core::ptr::null_mut::<HSD_Text>();
             }
-            if NUCLEUS_OWNER == final_data {
-                nucleus_text_free();
-            }
         }
         0 => {
             if state as s32 != false_0 {
@@ -2933,117 +2925,19 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
     if selection_changed as u8_0 as ::core::ffi::c_int != false_0 {
         (*data).hovered_selection = mn_804A04F0.hovered_selection as MenuKind8;
     }
-    if !NUCLEUS_OWNER.is_null() && NUCLEUS_OWNER == data {
-        nucleus_text_place();
-    }
+    menu_rows::labels(data); // port
 }
-/// port: the NUCLEUS row, the main menu's sixth and last (menu_rows.rs; `MELEE_NUCLEUS_PAGE=1`). Off, every helper
-/// returns the retail value.
-unsafe fn nucleus_row(kind: ::core::ffi::c_int) -> bool {
-    kind == MENU_KIND_MAIN as ::core::ffi::c_int && nucleus_enabled() && NUCLEUS_ROW_OK
-}
-unsafe fn on_nucleus(kind: ::core::ffi::c_int, sel: ::core::ffi::c_int) -> bool {
-    nucleus_row(kind) && sel == NUCLEUS_SEL
-}
-/// The menu model has a plate anchor for the row (`tree[mn_803EAE68[5]]`), checked when the menu is built; without it
-/// (a modded menu) the row is left out.
-static mut NUCLEUS_ROW_OK: bool = true;
-/// The row's label: an SIS text in the disc's font on the menu's text canvas, placed each frame on the row's face
-/// joint, part 0 (so it follows the plate's slide and the C-stick tilt). Owned by the main menu's user data `NUCLEUS_OWNER`.
-static mut NUCLEUS_TEXT: *mut HSD_Text = ::core::ptr::null_mut();
-static mut NUCLEUS_LABEL_J: *mut HSD_JObj = ::core::ptr::null_mut();
-static mut NUCLEUS_OWNER: *mut MainMenuData = ::core::ptr::null_mut();
-/// The menu camera's eye (mn_8022BA1C, with the C-stick tilt): the label is drawn on the plate's line of sight.
-static mut MENU_EYE: Option<Vec3> = None;
-const NUCLEUS_BOX_W: f32 = 400.0;
-const NUCLEUS_FONT: f32 = 0.056;
-/// Offsets from the plate face's point on the z 17 plane to the text box (menu world units), tuned on screenshots.
-const NUCLEUS_DX: f32 = 10.65;
-const NUCLEUS_DY: f32 = -0.8;
-/// NUCLEUS hovered: the retail right-hand panel is not drawn. Its root loses the bits that make the draw walk draw it
-/// and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..), so no joint's own visibility is touched.
-const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
-/// The root `preview_hide` took them from, and what it took.
-static mut PREVIEW_OFF: (*mut HSD_JObj, u32) = (::core::ptr::null_mut(), 0);
-unsafe fn preview_hide(root: *mut HSD_JObj) {
-    if root.is_null() {
-        return;
-    }
-    if PREVIEW_OFF.0 != root {
-        PREVIEW_OFF = (root, (*root).flags as u32 & DRAW_BITS);
-    }
-    (*root).flags &= !(DRAW_BITS as u32_0);
-}
-unsafe fn preview_show(root: *mut HSD_JObj) {
-    if PREVIEW_OFF.0 == root && !root.is_null() {
-        (*root).flags |= PREVIEW_OFF.1 as u32_0;
-    }
-    PREVIEW_OFF.0 = ::core::ptr::null_mut();
-}
-unsafe fn nucleus_text_forget() {
-    PREVIEW_OFF.0 = ::core::ptr::null_mut(); // the joints go with the menu
-    NUCLEUS_TEXT = ::core::ptr::null_mut();
-    NUCLEUS_LABEL_J = ::core::ptr::null_mut();
-    NUCLEUS_OWNER = ::core::ptr::null_mut();
-}
-unsafe fn nucleus_text_free() {
-    if !NUCLEUS_TEXT.is_null() {
-        HSD_SisLib_803A5CC4(NUCLEUS_TEXT);
-    }
-    nucleus_text_forget();
-}
-unsafe fn nucleus_text_make(data: *mut MainMenuData, label: *mut HSD_JObj) {
-    nucleus_text_free();
-    // a text with its own SIS buffer (803A5ACC's has none to append to)
-    let t = melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6754(0, mn_804D6BB4 as i32);
-    if t.is_null() {
-        return;
-    }
-    (*t).pos_z = 17.0;
-    (*t).box_size_x = NUCLEUS_BOX_W;
-    (*t).box_size_y = 80.0;
-    (*t).font_size.x = NUCLEUS_FONT;
-    (*t).font_size.y = NUCLEUS_FONT;
-    (*t).default_alignment = 1;
-    (*t).default_kerning = 1;
-    (*t).text_color = _GXColor { r: 0xff, g: 0xff, b: 0xff, a: 0xff };
-    melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6B98(t, 0.0, 0.0, Some("Nucleus"));
-    NUCLEUS_TEXT = t;
-    NUCLEUS_LABEL_J = label;
-    NUCLEUS_OWNER = data;
-    // placed from the next think on (setting up the plate's matrices before it is attached would freeze them)
-    (*t).hidden = 1;
-}
-unsafe fn nucleus_text_place() {
-    let t = NUCLEUS_TEXT;
-    if t.is_null() || NUCLEUS_LABEL_J.is_null() {
-        return;
-    }
-    // the plate face's world position (per frame, from the menu's think: the plate is attached by then)
-    let mut p = Vec3 { x: 0., y: 0., z: 0. };
-    lb_8000B1CC(NUCLEUS_LABEL_J, ::core::ptr::null_mut(), &raw mut p);
-    (*t).hidden = 0;
-    // the retail labels' colours: gold at rest, ink on the hovered (yellow) plate
-    let hov = mn_804A04F0.hovered_selection as ::core::ffi::c_int == NUCLEUS_SEL;
-    let c = if hov { _GXColor { r: 0x10, g: 0x10, b: 0x10, a: 0xff } } else { _GXColor { r: 0xf0, g: 0xc0, b: 0x50, a: 0xff } };
-    melee_runtime::tu::hsd_3A64::HSD_SisLib_803A74F0(t, 0, &c);
-    // the plate's own depth hides a text drawn there: pull the point toward the eye along its line of sight to the
-    // description's depth plane (z 17), so it stays on the plate under any tilt
-    let Some(e) = MENU_EYE else { return };
-    let k = if (p.z - e.z).abs() > 1e-3 { (17.0 - e.z) / (p.z - e.z) } else { 1.0 };
-    let q = Vec3 { x: e.x + (p.x - e.x) * k, y: e.y + (p.y - e.y) * k, z: 17.0 };
-    (*t).pos_x = q.x - 0.5 * NUCLEUS_BOX_W * NUCLEUS_FONT + NUCLEUS_DX;
-    (*t).pos_y = -q.y + NUCLEUS_DY;
-    (*t).pos_z = q.z;
-}
+/// port: the bits that make the draw walk draw a joint and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..).
+pub(super) const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
+/// port: a menu's rows, with ours.
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    if nucleus_row(kind) { NUCLEUS_SEL + 1 } else { mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int & 0xff }
+    menu_rows::count(kind, mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int)
 }
-/// The anim-loop / description index for a selection: NUCLEUS borrows Vs. Mode's (its panel is hidden).
+/// port: the description index for a selection: a row of ours borrows its menu's second, and puts its own line in.
 #[inline]
 unsafe fn nucleus_anim_sel(kind: ::core::ffi::c_int, sel: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    if on_nucleus(kind, sel) { 1 } else { sel }
+    if menu_rows::at(kind, sel).is_some() { 1 } else { sel }
 }
 #[inline]
 pub unsafe extern "C" fn GetSelectionFrameOffset(
@@ -3167,12 +3061,6 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
                 as *mut *mut HSD_JObj, &[(idx) as usize, (-(1 as ::core::ffi::c_int)) as usize]);
         idx += 1;
     }
-    // port: the NUCLEUS row needs the model's sixth plate anchor
-    if nucleus_enabled() {
-        NUCLEUS_ROW_OK = !(*user_data).tree[mn_803EAE68[NUCLEUS_SEL as usize] as usize].is_null();
-        option_count = sel_count(cur_menu as ::core::ffi::c_int) as u8_0;
-        unlocked_count = CountUnlockedSelections(cur_menu as MenuKind) as u32_0;
-    }
     if (*user_data).state as ::core::ffi::c_int != MENU_STATE_IDLE as ::core::ffi::c_int
     {
         match (*user_data).state as ::core::ffi::c_int {
@@ -3254,10 +3142,6 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0x12 as u8_0, TOBJ_MASK);
             mn_8022F3D8(jobj.value as *mut HSD_JObj, 0x13 as u8_0, TOBJ_MASK);
             HSD_JObjAnim(jobj.value);
-            // port: the Slippi online menu's Ranked row is our ladder: its label art reads Ladder (slippi_online.rs)
-            if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int && i == super::slippi_online::row_of(super::slippi_online::MODE_RANKED) as ::core::ffi::c_int {
-                super::slippi_online::ranked_label(jobj.value);
-            }
             if i == hovered_selection as ::core::ffi::c_int {
                 HSD_JObjReqAnimAll(
                     cursor_parts[2 as ::core::ffi::c_int as usize],
@@ -3292,12 +3176,6 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
                     JOBJ_HIDDEN as u32_0,
                 );
             }
-            if on_nucleus(cur_menu as ::core::ffi::c_int, i) {
-                // port: the row keeps the disc's plate and loses its label strip (part 1; no retail label for this
-                // selection): an SIS text is drawn on it
-                HSD_JObjSetFlagsAll(cursor_parts[1], JOBJ_HIDDEN as u32_0);
-                nucleus_text_make(user_data, cursor_parts[0]);
-            }
             HSD_JObjAddChild(option_jobjs[unlocked_index as usize], cursor_jobj);
         }
         i += 1;
@@ -3318,8 +3196,7 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
     {
         hover_anim = &raw mut mn_803EB480;
     } else {
-        hover_anim = anim_loop.offset(nucleus_anim_sel((*user_data).menu_kind as ::core::ffi::c_int, (*user_data).hovered_selection as ::core::ffi::c_int) as isize)
-            as *mut AnimLoopSettings;
+        hover_anim = menu_rows::panel((*user_data).menu_kind as i32, (*user_data).hovered_selection as i32, anim_loop); // port: or ours
     }
     HSD_JObjReqAnimAll(hover_jobj, (*hover_anim).start_frame);
     HSD_JObjAnimAll(hover_jobj);
@@ -3328,6 +3205,7 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
         (*user_data).menu_kind as MenuKind,
         (*user_data).hovered_selection as ::core::ffi::c_int,
     );
+    menu_rows::labels(user_data); // port
     return gobj as *mut HSD_GObj;
 }
 pub static mut mn_803B8500: Vec3 = Vec3 {
@@ -3409,9 +3287,6 @@ pub unsafe extern "C" fn mn_8022BA1C(mut gp: *mut HSD_GObj) {
     PSVECScale(&raw mut sp48, &raw mut sp48, HSD_CObjGetEyeDistance(cobj));
     PSVECSubtract(&raw mut sp18, &raw mut sp48, &raw mut sp24);
     HSD_CObjSetEyePosition(cobj, &raw mut sp24);
-    if nucleus_row(MENU_KIND_MAIN as ::core::ffi::c_int) {
-        MENU_EYE = Some(sp24); // port
-    }
 }
 pub unsafe extern "C" fn fn_8022BCD4(
     mut gobj: *mut HSD_GObj,
@@ -3595,9 +3470,10 @@ pub unsafe extern "C" fn mn_8022C010(
     if menu_kind == MENU_KIND_MAIN as ::core::ffi::c_int {
         return selection;
     }
+    if let Some(row) = super::mnnucleus::light(menu_kind as u8) {
+        return row; // port: a page of ours has the light of the row it is behind
+    }
     match menu_kind {
-        // port: the Nucleus page and its two pages keep its row's light
-        10 | 11 | 18 if super::mnnucleus::lights(menu_kind as u8) => return NUCLEUS_SEL,
         1 | 6 | 7 | 8 | 9 | 10 | 33 => return 0 as ::core::ffi::c_int,
         2 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 => return 1 as ::core::ffi::c_int,
         3 => return 2 as ::core::ffi::c_int,
@@ -3831,6 +3707,7 @@ pub unsafe extern "C" fn mn_8022C4F4(mut gp: *mut HSD_GObj) {
     let mut buttons: u32_0 = mn_80229624(4 as u32_0);
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_SPECIAL as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         mn_804A04F0.entering_menu = 1 as u8_0;
@@ -3958,6 +3835,7 @@ pub unsafe extern "C" fn mn_8022C7CC(mut gp: *mut HSD_GObj) {
     let mut buttons: u32_0 = mn_80229624(4 as u32_0);
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_STADIUM as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         mn_804A04F0.entering_menu = 1 as u8_0;
@@ -4024,6 +3902,7 @@ pub unsafe extern "C" fn mn_8022CA54(mut gp: *mut HSD_GObj) {
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     buttons = mn_80229624(4 as u32_0);
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_RECORDS as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         mn_804A04F0.entering_menu = 1 as u8_0;
@@ -4101,6 +3980,7 @@ pub unsafe extern "C" fn mn_8022CC28(mut gp: *mut HSD_GObj) {
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     buttons = mn_80229624(4 as u32_0);
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_REG as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         mn_804A04F0.entering_menu = 1 as u8_0;
@@ -4201,6 +4081,7 @@ pub unsafe extern "C" fn mn_8022CE6C(mut gp: *mut HSD_GObj) {
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     buttons = mn_80229624(4 as u32_0);
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_DATA as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804A04F0.entering_menu = 1 as u8_0;
         match mn_804A04F0.hovered_selection as DataMenuSelection as ::core::ffi::c_int {
@@ -4276,7 +4157,7 @@ pub unsafe extern "C" fn mn_8022CE6C(mut gp: *mut HSD_GObj) {
                     .hovered_selection
                     .wrapping_sub(1);
             } else {
-                mn_804A04F0.hovered_selection = SEL_DATA_SPECIAL as u16_0;
+                mn_804A04F0.hovered_selection = (sel_count(MENU_KIND_DATA as i32) - 1) as u16_0; // port
             }
             if !(mn_80229938(MENU_KIND_DATA, mn_804A04F0.hovered_selection as s32)
                 == 0 as ::core::ffi::c_int)
@@ -4288,7 +4169,7 @@ pub unsafe extern "C" fn mn_8022CE6C(mut gp: *mut HSD_GObj) {
         sfxMove();
         loop {
             if mn_804A04F0.hovered_selection as DataMenuSelection as ::core::ffi::c_int
-                == SEL_DATA_SPECIAL as ::core::ffi::c_int
+                == sel_count(MENU_KIND_DATA as i32) - 1 // port
             {
                 mn_804A04F0.hovered_selection = SEL_DATA_SNAP as u16_0;
             } else {
@@ -4311,10 +4192,10 @@ pub unsafe extern "C" fn mn_8022D104(mut gp: *mut HSD_GObj) {
     let mut temp_r3_2: *mut HSD_GObjProc = ::core::ptr::null_mut::<HSD_GObjProc>();
     let mut temp_r28: Option<unsafe extern "C" fn(*mut HSD_GObj) -> ()> = None;
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
-    selection_count = mn_803EB6B0[MENU_KIND_SETTINGS as ::core::ffi::c_int as usize]
-        .selection_count as ::core::ffi::c_int & 0xff as ::core::ffi::c_int;
+    selection_count = sel_count(MENU_KIND_SETTINGS as i32); // port
     buttons = mn_80229624(4 as u32_0);
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_SETTINGS as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         mn_804A04F0.entering_menu = 1 as u8_0;
@@ -4416,6 +4297,7 @@ pub unsafe extern "C" fn mn_8022D34C(mut gp: *mut HSD_GObj) {
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     buttons = mn_80229624(4 as u32_0);
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_TOY as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         mn_804A04F0.entering_menu = 1 as u8_0;
@@ -4516,6 +4398,7 @@ pub unsafe extern "C" fn mn_8022D594(mut gp: *mut HSD_GObj) {
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     buttons = mn_80229624(4 as u32_0);
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_VS as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         mn_804A04F0.entering_menu = 1 as u8_0;
@@ -4619,10 +4502,10 @@ pub unsafe extern "C" fn mn_8022D7F4(mut gp: *mut HSD_GObj) {
     let mut temp_r27: Option<unsafe extern "C" fn(*mut HSD_GObj) -> ()> = None;
     let mut data: *mut MenuExitData = ::core::ptr::null_mut::<MenuExitData>();
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
-    selection_count = mn_803EB6B0[MENU_KIND_1P as ::core::ffi::c_int as usize]
-        .selection_count as ::core::ffi::c_int & 0xff as ::core::ffi::c_int;
+    selection_count = sel_count(MENU_KIND_1P as i32); // port
     buttons = mn_80229624(4 as u32_0);
     mn_804A04F0.buttons = buttons as u64_0;
+    if menu_rows::take(gp, MENU_KIND_1P as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804A04F0.entering_menu = 1 as u8_0;
         gm_801677E8(mn_8022C7CC_inline() as s8);
@@ -4758,18 +4641,10 @@ pub unsafe extern "C" fn mn_8022DB10(mut gp: *mut HSD_GObj) {
     let mut selection_ptr: *mut u16_0 = ::core::ptr::null_mut::<u16_0>();
     let mut buttons: u32_0 = 0;
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
-    selection_count = sel_count(MENU_KIND_MAIN as ::core::ffi::c_int); // port: with the NUCLEUS row
+    selection_count = sel_count(MENU_KIND_MAIN as ::core::ffi::c_int); // port
     buttons = mn_80229624(4 as u32_0);
     (*mf).buttons = buttons as u64_0;
-    if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0
-        && on_nucleus(MENU_KIND_MAIN as ::core::ffi::c_int, (*mf).hovered_selection as ::core::ffi::c_int)
-    {
-        // port: the Nucleus page
-        sfxForward();
-        super::mnnucleus::open();
-        HSD_GObjFree(gp);
-        return;
-    }
+    if menu_rows::take(gp, MENU_KIND_MAIN as i32, buttons) { return; } // port
     if buttons & MenuInput_Confirm as ::core::ffi::c_int as u32_0 != 0 {
         mn_804D6BC8.cooldown = 5 as u16_0;
         (*mf).entering_menu = 1 as u8_0;
@@ -5218,10 +5093,6 @@ pub unsafe extern "C" fn mn_8022EAE0(mut gobj: *mut HSD_GObj) {
 pub unsafe extern "C" fn mn_8022EB04(mut user_data: *mut ::core::ffi::c_void) {
     core::hint::black_box(0x9D8D26A0u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("mn_8022EB04");
-    // port: the NUCLEUS label dies with the scene's texts (freed in-scene at the menu's exit: fn_8022AFEC)
-    if user_data as *mut MainMenuData == NUCLEUS_OWNER {
-        nucleus_text_forget();
-    }
     HSD_Free(user_data);
 }
 pub unsafe extern "C" fn mn_GetDigitAt(mut arg0: s32, mut arg1: s32) -> s32 {

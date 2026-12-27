@@ -49,7 +49,6 @@ mod skin_art;
 mod skin_share;
 mod stage_check;
 mod skin_guard;
-mod skin_drawer;
 mod skin_store;
 mod card_import;
 mod nucleus;
@@ -58,6 +57,7 @@ mod live_mods;
 mod part_choice;
 mod stage_looks;
 mod settings_overlay;
+mod settings_page_host;
 mod setflow;
 mod settings_window;
 mod setup_window;
@@ -71,7 +71,6 @@ mod ladder_client;
 mod ladder_proc;
 mod ladder_pick;
 mod ladder_stage;
-mod ladder_label;
 mod ladder_live;
 mod ladder_relay;
 mod links;
@@ -664,6 +663,7 @@ fn main() -> ExitCode {
     pin_malloc_threshold();
     melee_core::effprof::init(); // `--features effprof` + MELEE_EFFPROF=<report>: before any game scope (notes/efficiency.md)
     let code = main_inner();
+    crate::cfg::flush();
     melee_core::heap24::finish(); // MELEE_HEAP24's per-heap summary (a no-op when it is off)
     if std::env::args().len() == 1 {
         dblclick::after(&code);
@@ -787,19 +787,18 @@ fn main_inner() -> ExitCode {
     // one data home for every build (data_home.rs): the card, settings.cfg, the ladder account and the Slippi login,
     // after the launcher's and YouGame's own choices (each default only where its variable is unset)
     data_home::apply(&args);
-    // the CSS quick-vault drawer, the player's skin UI (on unless MELEE_QUICK_VAULT=0): initialized after settings.txt
-    // and data_home so any user mods_dir configuration applies
-    if matches!(args.first().map(String::as_str), Some("play" | "spectate" | "clip" | "spectate-follow")) {
-        nucleus::installed::start(&args);
+    // after settings.cfg and data_home, which may name the mods folder
+    match args.first().map(String::as_str) {
+        Some("play" | "spectate") => nucleus::installed::start(&args, true),
+        Some("clip" | "spectate-follow") => nucleus::installed::start(&args, false),
+        _ => {}
     }
-    crate::skin_drawer::init();
-    crate::nucleus_page_host::init();
-    if melee_modes::tu::nucleus_drawer::enabled() || melee_modes::tu::looks::enabled() {
-        unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
-    }
+    nucleus_page_host::init();
+    settings_page_host::init();
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
     // the disc's menus unless they ask (their goldens and determinism pairs are of those)
     slippi_menus::set_play_run(args.first().map(String::as_str) == Some("play") && !data_home::agent_run(&args, &|k| std::env::var(k).ok()));
+    melee_modes::tu::menu_rows::PLAYER.store(slippi_menus::our_rows(&args), std::sync::atomic::Ordering::Relaxed);
     if args.windows(2).any(|w| w[0] == "--engine" && w[1] == "legacy") {
         eprintln!("melee: --engine legacy was removed with the vs_match model (consolidation step 19); the engine is the only game loop");
         return ExitCode::from(2);
@@ -1115,18 +1114,14 @@ fn skin_override_test_env() {
 /// `--mods DIR [--enable id,id]` (else `MELEE_MODS_DIR` / settings): the gdmods mounted over the disc, as a `Gcm` overlay.
 pub(crate) fn engine_mods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Overlay>, String> {
     let under = engine_gdmods_overlay(args)?;
-    // costume skins over the gdmods (cosmetics.rs: only skeleton-identical skins mount, so no hash can change)
     let iso = iso_path(args).ok();
-    let sh = if crate::cfg::flag("cosmetics", true) { iso.as_deref().and_then(cosmetics::boot) } else { None };
-    cosmetics::set_booted(sh.clone());
-    let o = match sh {
-        Some(sh) => Some(cosmetics::overlay(sh, under)),
-        None => under,
-    };
+    if let (true, Some(mut disc)) = (crate::cfg::flag("cosmetics", true), iso.as_deref().and_then(|i| melee_engine::gcm::Gcm::open(i).ok())) {
+        cosmetics_import::apply_pictures(&mut |f| disc.read(f).ok());
+    }
     // `--slippi-menus on`: Slippi's menu files over everything (all or nothing; off leaves the boot unchanged)
     Ok(match slippi_menus::load(args, iso.as_deref()) {
-        Some(s) => Some(slippi_menus::wrap(s, o)),
-        None => o,
+        Some(s) => Some(slippi_menus::wrap(s, under)),
+        None => under,
     })
 }
 
@@ -1139,10 +1134,23 @@ pub(crate) fn iso_path(args: &[String]) -> Result<String, String> {
 /// The skins a launch adds, each once a process on its own thread: the old Cosmetics skins (cosmetics_convert.rs; into
 /// the player's own mods folder, not a `--mods` one) and the site's approved seeds (skin_seed.rs).
 fn start_skins(mods: std::path::PathBuf, args: &[String]) {
+    if !data_home::may_write(&mods) {
+        return;
+    }
     if !args.iter().any(|a| a == "--mods") {
         cosmetics_convert::start_at_launch(mods.clone(), iso_path(args).ok());
     }
     skin_seed::start_at_launch(Some(mods));
+}
+
+/// Point the skin registry's judges at the disc: whose skeleton passes (skin_share.rs: every sourced skin, judged when the
+/// registry is built) and what can be drawn without the retail halt (skin_guard.rs); with their verdicts of each file.
+fn judge_skins(mods: &std::path::Path, args: &[String]) {
+    data_home::settle_mods(mods, args, false);
+    skin_share::install(mods, iso_path(args).ok());
+    skin_guard::install(iso_path(args).ok());
+    let cache = Some(mods.join(".skins").join("checks.txt")).filter(|p| data_home::may_write(p));
+    melee_engine::skins_host::set_check_cache(cache, skin_share::SHARE_RULE);
 }
 
 fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Overlay>, String> {
@@ -1154,9 +1162,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         if get("--mods").is_none() {
             if let Some(dir) = crate::skin_store::player_mods_dir() {
                 melee_engine::skins_host::set_mods(Vec::new());
-                skin_share::install(&dir, iso_path(args).ok());
-                skin_guard::install(iso_path(args).ok());
-                melee_engine::skins_host::set_check_cache(Some(dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
+                judge_skins(&dir, args);
                 stage_looks::start(&dir, None, iso_path(args).ok(), 0, Vec::new());
                 start_skins(dir, args);
                 return Ok(Some(Box::new(|path: &str| melee_engine::skins_host::lookup_live_file(path))));
@@ -1211,12 +1217,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
         .map(|x| melee_engine::skins_host::SkinMod { id: x.id_str(), dir: m.dir.join(x.id_str()), payload: x.payload.clone() })
         .collect();
     melee_engine::skins_host::set_mods(skins);
-    // the skeleton verdict of every sourced skin (skin_share.rs): judged against the disc when the registry is built
-    skin_share::install(&m.dir, iso_path(args).ok());
-    // the render check of every skin costume (skin_guard.rs): refuses only what cannot be drawn without the retail halt
-    skin_guard::install(iso_path(args).ok());
-    // their per-file verdicts, cached by each file's SHA-256 beside the judge's (melee_engine skin_checks.rs)
-    melee_engine::skins_host::set_check_cache(Some(m.dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
+    judge_skins(&m.dir, args);
     start_skins(m.dir.clone(), args);
     stage_looks::start(&m.dir, mods::enabled_arg(args), iso_path(args).ok(), m.stages(), m.sounds());
     Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()).or_else(|| melee_engine::skins_host::lookup_live_file(path)))))

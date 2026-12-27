@@ -78,13 +78,13 @@ impl Drop for RollbackRun {
 /// stripped Linux exe without a sidecar) a load would rewrite the thread's flags and std's locks: in the tick (rv25 M5).
 /// Returns true for the thread.
 ///
-/// Render interpolation on (MELEE_INTERP, which `display::setup` exports from --interp / the saved settings before the
+/// Render interpolation on (MELEE_RUN_INTERP, which `display::setup` exports from --interp / the saved settings before the
 /// run is prepared): in the tick, decided here up front; a live switch to it later is refused in a run already on the
 /// thread ([`pose_capture_allowed`]).
 pub fn rollback_gx_mode(headless: bool) -> bool {
     let src = melee_engine::snapmask::source();
     let env = std::env::var("MELEE_GX_SYNC").ok();
-    let interp = interp_setting();
+    let interp = melee_platform::main_loop::interp_from_env();
     let thread = melee_gx::api::rollback_async_decode(env.as_deref(), src != melee_engine::snapmask::MaskSource::None, headless, interp);
     if thread {
         std::env::remove_var("MELEE_GX_SYNC");
@@ -106,11 +106,6 @@ pub fn rollback_gx_mode(headless: bool) -> bool {
         if thread { "on its thread, presented by ticket" } else { "in the tick" }
     ));
     thread
-}
-
-/// Render interpolation as the platform loop will start it (MELEE_INTERP, read as its `env_bool`).
-pub fn interp_setting() -> bool {
-    std::env::var("MELEE_INTERP").is_ok_and(|v| !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"))
 }
 
 /// This process runs rollback (set by [`prepare_rollback_run`], the one entry of every snapshotting play path: netplay,
@@ -162,7 +157,7 @@ pub fn sync_interp_row(o: &mut crate::settings_overlay::Overlay, locked: bool) {
         return;
     }
     o.set_live("interp", !locked);
-    o.set_note("interp", if locked { "Next launch: this rollback run decodes GX on its thread".into() } else { String::new() });
+    o.set_note("interp", if locked { "Next launch: it has to be on from the start.".into() } else { String::new() });
 }
 
 /// `melee interp-switch-check` (gate, no GPU, no disc): the interpolation refusal on the real decision, statics and GX
@@ -1397,21 +1392,13 @@ fn mods_content_for(m: &crate::mods::Mods, order: &[usize], mode: melee_data::ne
 /// the match loads its own file, with all that is in it.
 fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
     let md = &m.set.mods[idx];
-    if md.kind_str() != "skin" || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
-        return false;
-    }
-    let root = if md.payload_is_mod_dir {
-        md.payload.clone()
-    } else {
-        md.payload.parent().map(|p| p.to_path_buf()).unwrap_or_default()
-    };
-    if root.join("geno.json").exists() {
+    if md.kind_str() != "skin" || crate::live_mods::scripted(&m.dir, md) {
         return false;
     }
     if !m.files_in_skins_only(idx) {
         return false;
     }
-    let own = crate::skin_store::costume_sources(&root);
+    let own = crate::skin_store::costume_sources(&m.dir.join(md.id_str()));
     let local = !own.is_empty() && own.iter().all(|s| s.is_some_and(|s| s.is_local()));
     local || crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
 }
@@ -2017,7 +2004,7 @@ impl NetDriver {
         let netem = Netem::from_args(args);
         let early_on = crate::np_early::enabled(args);
         let timeout = num("--np-timeout", 60) as u64;
-        let server = arg(args, "--np-server").or_else(|| std::env::var("MELEE_NP_SERVER").ok().filter(|s| !s.is_empty()));
+        let server = arg(args, "--np-server").or_else(|| crate::cfg::text("np_server"));
         // the own fighter: the first of --match (default Falcon / Fox); the host's stage: the --match stage (default FD)
         let spec = arg(args, "--match").unwrap_or_else(|| if host { "falcon,fox,32".into() } else { "fox".into() });
         let parts: Vec<&str> = spec.split(',').map(str::trim).collect();
@@ -2065,7 +2052,7 @@ impl NetDriver {
         let port = udp.local_port();
         let v6 = udp.has_v6();
         let deg: Box<dyn Transport> = Box::new(Degraded::new(Box::new(udp), &netem, 0x1234_5678 ^ local_port as u32));
-        let (rdv, base): (Option<melee_net::app::rdv::RdvRef>, Box<dyn Transport>) = match &server {
+        let (rdv, base): (Option<melee_net::app::rdv::RdvRef>, Box<dyn Transport>) = match server.as_ref().filter(|_| code.is_some()) {
             Some(sv) => {
                 let r = Rdv::new(sv, deg)?;
                 if arg(args, "--np-bind").map_or(false, |b| b.contains(':')) {

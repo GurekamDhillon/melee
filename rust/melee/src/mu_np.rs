@@ -177,13 +177,8 @@ pub fn load_identity(path: &str) -> Result<(Identity, bool), String> {
     if !random(&mut seed) || !random(&mut x) {
         return Err("no random numbers for a new identity".into());
     }
-    if let Some(dir) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let tmp = p.with_extension("json.new");
     let text = format!("{{\n  \"ed_seed\": \"{}\",\n  \"x_secret\": \"{}\"\n}}\n", hex(&seed), hex(&x));
-    std::fs::write(&tmp, text).map_err(|e| format!("the identity file cannot be written: {e}"))?;
-    std::fs::rename(&tmp, p).map_err(|e| format!("the identity file cannot be put in place: {e}"))?;
+    melee_core::files::replace(p, text.as_bytes(), false).map_err(|e| format!("the identity file cannot be written: {e}"))?;
     let id = Identity::from_seed(&seed);
     seed.fill(0);
     x.fill(0);

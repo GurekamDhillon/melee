@@ -34,7 +34,6 @@ pub const TAB_AUDIO: usize = 4;
 pub const TAB_OTHER: usize = 5;
 /// Not a kind of post: what is in the mods folder.
 pub const TAB_INSTALLED: usize = 6;
-pub const TAB_LABEL: [&str; 6] = ["Costumes", "Stages", "Effects", "Menus", "Audio", "Other"];
 
 pub const FC_OTHER: usize = 0;
 pub const FC_COSTUME: usize = 1;
@@ -53,7 +52,6 @@ pub const SORT_NEWEST: usize = 1;
 pub const SORT_DOWNLOADS: usize = 2;
 pub const SORT_LIKES: usize = 3;
 pub const SORT_TITLE: usize = 4;
-pub const SORT_LABEL: [&str; 5] = ["Recently updated", "Newest", "Most downloaded", "Most liked", "Title"];
 
 pub fn type_of(s: &str) -> usize {
     TYPE_API.iter().position(|t| *t == s).unwrap_or(T_OTHER)
@@ -696,6 +694,8 @@ impl Catalog {
             };
             r.then(x.id.cmp(&y.id)) // a total order: the list never reshuffles between two builds
         });
+        // nearly all of the newest stages are custom ones: what can't be installed comes last
+        out.sort_by_cached_key(|&i| !why_not(&m[i]).is_empty());
         out
     }
 }
@@ -925,7 +925,6 @@ pub trait SyncIo {
     fn now(&self) -> i64;
     fn sleep_ms(&self, ms: u64);
     fn stop(&self) -> bool;
-    fn progress(&self, what: &str, done: usize, total: i64);
     fn checkpoint(&self, s: &SyncState);
     fn with_cat<R>(&self, f: impl FnOnce(&mut Catalog) -> R) -> R;
 }
@@ -1027,16 +1026,15 @@ fn recheck_empty(io: &impl SyncIo, base: &str) {
 }
 
 /// Run one sync (`nc_sync_run`). Ok(true) finished, Ok(false) too soon (nothing fetched), Err when it gave up (s.msg
-/// says why; the catalog keeps what arrived). `force` (a press of Refresh) ignores the 10-minute rule but never
-/// polls twice within a minute and never skips the back-off after a failure.
-pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) -> Result<bool, ()> {
+/// says why; the catalog keeps what arrived).
+pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str) -> Result<bool, ()> {
     let now = io.now();
     s.msg.clear();
     if now < s.next_ok {
         s.msg = "Waiting before the next try.".into();
         return Ok(false);
     }
-    if s.full && s.last_poll != 0 && ((!force && now - s.last_poll < POLL_SECONDS) || (force && now - s.last_poll < 60)) {
+    if s.full && s.last_poll != 0 && now - s.last_poll < POLL_SECONDS {
         return Ok(false);
     }
     let start = now;
@@ -1065,8 +1063,6 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
             s.pages += 1;
             s.total = total.unwrap_or(s.total);
             s.cursor = next.clone();
-            let n = io.with_cat(|c| c.m.len());
-            io.progress("Downloading the catalog", n, s.total);
             if s.pages % 10 == 0 {
                 io.checkpoint(s);
             }
@@ -1090,8 +1086,6 @@ pub fn sync_run(s: &mut SyncState, io: &impl SyncIo, base: &str, force: bool) ->
             Err((m, why)) => fail!(m, why),
         };
         let Some((_, nx, _)) = apply_page(io, &body, false) else { fail!("SSBM Nucleus sent something unreadable.".into(), 0) };
-        let n = io.with_cat(|c| c.m.len());
-        io.progress("Checking for changes", n, 0);
         next = nx;
         if next.is_empty() {
             break;
@@ -1167,7 +1161,6 @@ mod tests {
         fn stop(&self) -> bool {
             false
         }
-        fn progress(&self, _: &str, _: usize, _: i64) {}
         fn checkpoint(&self, _: &SyncState) {}
         fn with_cat<R>(&self, f: impl FnOnce(&mut Catalog) -> R) -> R {
             f(&mut self.cat.borrow_mut())
@@ -1178,7 +1171,7 @@ mod tests {
     fn sync_pages_delta_removed_and_rules() {
         let io = Fake { cat: RefCell::new(Catalog::default()), urls: RefCell::new(vec![]), slept: RefCell::new(0) };
         let mut s = SyncState::default();
-        assert_eq!(sync_run(&mut s, &io, API_BASE, false), Ok(true));
+        assert_eq!(sync_run(&mut s, &io, API_BASE), Ok(true));
         let u = io.urls.borrow().clone();
         assert_eq!(u[0], format!("{API_BASE}/mods?limit=100"));
         assert_eq!(u[1], format!("{API_BASE}/mods?limit=100&cursor=abc%3D"));
@@ -1196,7 +1189,7 @@ mod tests {
         drop(c);
         // the 10-minute rule: a second run fetches nothing
         let n = io.urls.borrow().len();
-        assert_eq!(sync_run(&mut s, &io, API_BASE, false), Ok(false));
+        assert_eq!(sync_run(&mut s, &io, API_BASE), Ok(false));
         assert_eq!(io.urls.borrow().len(), n);
         // the cache round-trips
         let t = io.cat.borrow().save_text();
@@ -1208,6 +1201,14 @@ mod tests {
         assert!(back.filter(&Query { text: "zzz".into(), ..Default::default() }).is_empty());
         let st = SyncState::from_json(&s.to_json());
         assert!(st.full && !st.stale && st.since == s.since);
+    }
+
+    #[test]
+    fn what_cannot_be_installed_comes_last() {
+        let post = |id, typ, title, day| format!(r#"{{"id":{id},"type":"{typ}","title":"{title}","updated_at":"2026-12-{day}","files":[{{"id":1,"filename":"GrNBa.dat"}}]}}"#);
+        let c = Catalog::load_text(&[post(1, "custom_stage", "Dust", 20), post(2, "stage_skin", "Snow", 10), post(3, "stage_skin", "Tower", 12)].join("\n"));
+        let ids = |text: &str, sort| c.filter(&Query { text: text.into(), sort, ..Default::default() }).iter().map(|&i| c.m[i].id).collect::<Vec<_>>();
+        assert_eq!((ids("", 0), ids("", SORT_TITLE), ids("dust", 0)), (vec![3, 2, 1], vec![2, 3, 1], vec![1]));
     }
 
     #[test]

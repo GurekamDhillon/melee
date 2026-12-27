@@ -30,10 +30,12 @@ pub fn limit(name: &str, retail: usize) -> usize {
     }
 }
 
-/// The post and the part of a folder that was installed from Nucleus as loose files: "nucleus-7-audio".
+/// What a folder that was installed from Nucleus as loose files holds of its post: "audio" for "nucleus-7-audio", and for the
+/// second version of the same files, "nucleus-7-audio-2".
 pub fn group(id: &str) -> Option<&str> {
     let (post, group) = id.strip_prefix("nucleus-")?.split_once('-')?;
-    post.parse::<u32>().is_ok().then_some(group)
+    let first = group.rsplit_once('-').filter(|(_, version)| version.parse::<u32>().is_ok()).map_or(group, |g| g.0);
+    post.parse::<u32>().is_ok().then_some(first)
 }
 
 /// The post a folder is from, 0 for any other.
@@ -60,6 +62,11 @@ pub fn kind(m: &Mod) -> Option<Kind> {
     (!files(m).iter().any(|(n, _)| kept(n))).then_some(kind)
 }
 
+/// It brings scripts or animations of its own, which play differently.
+pub fn scripted(mods: &Path, m: &Mod) -> bool {
+    !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists()
+}
+
 /// A menu mod that never shows: Slippi's own menu files answer first.
 pub fn hidden(m: &Mod) -> bool {
     kind(m) == Some(Kind::Menu) && files(m).iter().all(|(n, _)| crate::slippi_menus::owns(n))
@@ -73,7 +80,7 @@ pub fn when(k: Kind) -> &'static str {
         Kind::Song => "On from the next song.",
         Kind::Bank => "On from the next match, offline only.",
         Kind::Menu => "On the next time that screen opens.",
-        Kind::Part => "Choose it on the Effects page.",
+        Kind::Part => "Choose it on the character select.",
     }
 }
 

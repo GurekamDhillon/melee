@@ -1,8 +1,8 @@
-//! port: the looks list of the stage select (`MELEE_LOOKS=1`): Y opens the looks of the stage under the cursor, the same page
+//! port: the looks list of the stage select: Y opens the looks of the stage under the cursor, the same page
 //! as the character select's (`mnlooks.rs` draws it, `looks.rs` decides).
 use super::super::looks::{self, Act, Of, Page, Preview, Room, Wearer};
 use super::super::menu_parts::{gobj_free, gobj_new, show, text_on, Picture, WHITE};
-use super::super::mncharsel::{lists::{plate_of, VS_PLATE}, nd_swallow};
+use super::super::mncharsel::{lists::{plate_of, VS_PLATE}, swallow_pad};
 use super::super::mnlooks::{Head, Place, Reader};
 use super::super::nucleus_page::{self, Feed, Net, PageQuery};
 use super::super::slippi_css;
@@ -39,7 +39,7 @@ const GX_LINK: u8 = 4;
 const GX_PRIO: u8 = 0x88;
 
 fn on() -> bool {
-    looks::enabled() && !looks::shared() && !super::super::slippi_proc::sss_active()
+    !looks::shared() && !super::super::slippi_proc::sss_active()
 }
 
 /// The select's enter; `cam`: its camera.
@@ -85,18 +85,24 @@ pub(super) unsafe fn sss_frame() {
             open(p);
         }
         if HOLD[p] || OPEN.as_ref().is_some_and(|l| l.port == p) {
-            nd_swallow(p);
+            swallow_pad(p);
             busy |= 1 << p; // semantics: allow(below 4)
         }
     }
     looks::set_busy_ports(busy);
-    if !HINT.is_null() {
-        (*HINT).hidden = (OPEN.is_some() || mnStageSel_804D6CAF != 0) as u8;
+    // a busy host is asked again on the next frame
+    if let Some(stages) = nucleus_page::host().filter(|_| !HINT.is_null()).and_then(|h| (h.stages)()) {
+        (*HINT).hidden = (OPEN.is_some() || mnStageSel_804D6CAF != 0 || under_hand(&stages).is_none()) as u8;
     }
 }
 
 fn room() -> Room {
     Room { online: slippi_css::on_sss(), teams: false, locked: false }
+}
+
+/// The stage under the hand, if it can have looks.
+unsafe fn under_hand(stages: &[Wearer]) -> Option<Of> {
+    u8::try_from(mnStageSel_HoverStKind()).ok().map(Of::Stage).filter(|of| stages.iter().any(|s| s.of == *of))
 }
 
 /// The looks of the stage under the cursor.
@@ -107,7 +113,7 @@ unsafe fn open(port: usize) {
     }
     let Some(host) = nucleus_page::host() else { return };
     let Some(stages) = (host.stages)() else { return };
-    let Some(of) = u8::try_from(mnStageSel_HoverStKind()).ok().map(Of::Stage).filter(|of| stages.iter().any(|s| s.of == *of)) else { return };
+    let Some(of) = under_hand(&stages) else { return };
     if ARCHIVE.is_null() {
         ARCHIVE = lbArchive_LoadArchive(if lbLang_IsSavedLanguageUS() != 0 { c"MnSlChr.usd".as_ptr() } else { c"MnSlChr.dat".as_ptr() });
     }

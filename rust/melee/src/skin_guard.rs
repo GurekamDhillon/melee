@@ -352,12 +352,12 @@ mod tests {
             }
             js
         }
-        /// An envelope mesh on `owner` blending `joints` (weights 0.5 each, or 1.0 for a single one).
-        fn mesh(&mut self, owner: usize, joints: &[usize]) {
+        /// An envelope mesh on `owner` over `joints`, all of weight `w`.
+        fn mesh(&mut self, owner: usize, joints: &[usize], w: f32) {
             let ed = self.alloc(8 * (joints.len() + 1));
             for (m, &j) in joints.iter().enumerate() {
                 self.w(ed + 8 * m, j as u32);
-                self.wf(ed + 8 * m + 4, if joints.len() == 1 { 1.0 } else { 0.5 });
+                self.wf(ed + 8 * m + 4, w);
             }
             let list = self.alloc(8);
             self.w(list, ed as u32);
@@ -391,7 +391,7 @@ mod tests {
     fn skin(inv: [bool; 4], scale0: f32) -> Vec<u8> {
         let mut b = B { body: vec![0; 4] };
         let js = b.chain(&[JOBJ_SKELETON_ROOT, JOBJ_SKELETON, JOBJ_SKELETON, JOBJ_SKELETON], &inv, scale0);
-        b.mesh(js[0], &[js[1], js[2]]);
+        b.mesh(js[0], &[js[1], js[2]], 0.5);
         b.finish("PlyTest5K_Share_joint", js[0])
     }
 
@@ -400,7 +400,7 @@ mod tests {
         let mut b = B { body: vec![0; 4] };
         let js = b.chain(&vec![0u32; n], &vec![true; n], 1.0);
         let pick: Vec<usize> = blend.iter().map(|&i| js[i]).collect();
-        b.mesh(js[0], &pick);
+        b.mesh(js[0], &pick, 0.5);
         let ftd = b.alloc(0x60);
         b.w(ftd + 0x5C, js[0] as u32);
         b.finish("ftDataTest", ftd)
@@ -429,6 +429,19 @@ mod tests {
         let e = check(&skin([true, false, true, true], 1.0), J, None).unwrap_err();
         assert!(e.contains("own mesh needs joint 1"), "{e}");
         assert!(check(b"not a dat", J, None).is_err());
+    }
+
+    /// A first weight of 1 is drawn from that joint alone and needs no inverse; the largest number below 1 is blended.
+    #[test]
+    fn just_under_one_is_blended() {
+        let skin = |w: f32| {
+            let mut b = B { body: vec![0; 4] };
+            let js = b.chain(&[JOBJ_SKELETON_ROOT, JOBJ_SKELETON], &[true, false], 1.0);
+            b.mesh(js[0], &[js[1]], w);
+            b.finish(J, js[0])
+        };
+        assert_eq!(check(&skin(1.0), J, None), Ok(0));
+        assert!(check(&skin(f32::from_bits(0x3F7F_FFFF)), J, None).unwrap_err().contains("needs joint 1"));
     }
 
     /// A joint tree whose next pointer loops back is refused, not walked forever.

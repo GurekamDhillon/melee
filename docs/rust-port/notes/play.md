@@ -53,22 +53,19 @@ Moved verbatim from RUST_PORT.md (original lines noted per block). Current truth
   Headless and windowed runs give the same results (deterministic).
 
 ## Settings overlay and costume skins (port/net-cosmetics, 2026-11-04)
-- `rust/melee/src/settings_overlay.rs`: F1, or hold D-pad Down and press Start. Pages VIDEO (widescreen, fullscreen,
-  vsync, frame cap, interpolation + mode, internal resolution, MSAA), AUDIO (master volume, live), OVERLAYS (performance
-  HUD, input display, L-cancel indicator, no screen shake: live), GAME (skip intro, offline input delay, netplay early
-  inputs), CUSTOMIZE (overlay theme: the four gd-ui themes, live; one row per skin slot). Every change is saved to
-  settings.cfg at once; rows say `live` or `next launch`, and a `MELEE_<KEY>` env value that wins is reported.
-  `settings_overlay=0` turns it off. Drawn through the gd-ui-v1 host renderer (melee_modhost `Batch` + the shared
+- `rust/melee/src/settings_overlay.rs`: F1, or hold D-pad Down and press Start. From a menu made of plates that opens the
+  Game Settings pages, everywhere else a small list over the dimmed picture: the volumes, the four practice overlays, Mute
+  voice chat (and each player in it), Return to main menu, Quit game. Every change is saved to settings.cfg at once; a
+  `MELEE_<KEY>` that wins is reported. Drawn through the gd-ui-v1 host renderer (melee_modhost `Batch` + the shared
   `Atlas`): into the UI mods' batch via `PresHost::present_with` (layer MODAL, after the mods) or its own batch; one draw
   per present; nothing while closed. `MELEE_OVERLAY_SHOT=F.png` (headless): a CPU raster of the overlay frame.
 - Sim boundary: harness-owned, system heap (`SysHeap` in retail_flow.rs). While open it zeroes the owning port's pad at
   the input boundary (like an exclusive gd-ui capture), before the recorder and the rollback submit; never a replay feed.
 - `rust/melee/src/cosmetics.rs`: catalog `Cosmetics/skins/<slot>/<name>.dat` (`cosmetics_dir=` moves it), `melee
-  cosmetics list|import FILE [--slot PlXxYy.dat] [--name N]|select SLOT NAME|none|check`, choice `skin_<slot>=name`. A
-  skin mounts only when its root symbol names and its `*_Share_joint` tree (shape, transform-relevant JObj flags, rest
-  pose bits) equal the vanilla costume's; anything else is refused everywhere (logged, shown in the overlay). So skins
-  are a local choice and never enter the netplay handshake. Offline a changed choice applies at the next match
-  (`Gcm::forget_replaced`); under netplay / rollback at the next launch.
+  cosmetics list|import FILE [--slot PlXxYy.dat] [--name N]|portrait SLOT on|off|check|unconvert`. Each file becomes a skin of
+  its own at the next launch (nucleus-page.md); nothing is mounted over a colour. A skin is safe online only when its root
+  symbol names and its `*_Share_joint` tree (shape, transform-relevant JObj flags, rest pose bits) equal the vanilla
+  costume's.
 - Verified (headless, Fox green-costume data renamed into the PlFxNr slot as the test skin, scratch only): recorded
   match with the skin on and the overlay toggling HUD / input display / skin mid-match, replayed with cosmetics and the
   overlay off: 3839 match frames, 0 mismatches (same with the skin on). Falcon's costume as a Fox skin: refused (symbols

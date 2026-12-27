@@ -2,6 +2,7 @@
 //! and the Nucleus page's search (mnnucleus_search.rs). The keyboard is reached the way the Names screen's "New" reaches
 //! it: the vanilla keys, cursor and sounds; only the input routine is ours while a user of this module has it, and no
 //! name tag is made. Start (or the OK key) confirms, B erases (leaves when empty), X clears, BACK leaves.
+//! The search also takes a real keyboard ([`keys`]); the connect code does not, whose player may have A on it.
 #![allow(static_mut_refs, clippy::missing_safety_doc)]
 
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_SisLib_803A5CC4};
@@ -40,6 +41,8 @@ pub struct Typist {
 /// 0: off, 1: the Names screen is opening and the keyboard follows on its first frame, 2: the keyboard takes input.
 static STATE: AtomicI32 = AtomicI32::new(0);
 static mut WHO: Option<&'static Typist> = None;
+/// The real keyboard's keys (`PadSystem::ui_keys`) since the last input, and how many.
+static mut TYPED: ([u32; 64], usize) = ([0; 64], 0);
 
 pub fn pending() -> bool {
     STATE.load(Ordering::Relaxed) == 1
@@ -51,6 +54,7 @@ pub fn active() -> bool {
 /// The Names screen opens, then the keyboard for `who`.
 pub unsafe fn begin(who: &'static Typist) {
     WHO = Some(who);
+    TYPED.1 = 0;
     STATE.store(1, Ordering::Relaxed);
     super::mnname::mnName_8023AC40();
 }
@@ -130,11 +134,68 @@ unsafe fn confirm(who: &Typist) -> bool {
     ok
 }
 
+/// A glyph goes to the text; `hov`: the cursor.
+unsafe fn press(who: &Typist, glyph: &[u8], hov: *mut u16) {
+    match (who.key)(glyph) {
+        Press::Refused => lbAudioAx_80024030(3),
+        p => {
+            lbAudioAx_80024030(1);
+            if let Press::Full = p {
+                *hov = 0x39;
+            }
+        }
+    }
+}
+
+/// Keys of the real keyboard, held until the keyboard's next input. More than a tick can hold are dropped.
+pub fn keys(k: &[u32]) {
+    unsafe {
+        let (held, n) = &mut *(&raw mut TYPED);
+        for (to, from) in held[*n..].iter_mut().zip(k) {
+            *to = *from;
+            *n += 1;
+        }
+    }
+}
+
+/// What [`keys`] holds, as if pressed on the screen's keys. What those can't type is ignored. False: the keyboard was left.
+pub(super) unsafe fn typed(who: &Typist, hov: *mut u16) -> bool {
+    let (held, n) = core::mem::replace(&mut *(&raw mut TYPED), ([0; 64], 0));
+    for &k in &held[..n] {
+        match (k >> 24, char::from_u32(k & 0xFF_FFFF)) {
+            (1, Some('\u{1}')) => {
+                if confirm(who) {
+                    return false;
+                }
+            }
+            (1, Some('\u{2}')) => {
+                lbAudioAx_80024030(0);
+                leave(who, false);
+                return false;
+            }
+            // a held key goes on erasing, so nothing left to erase makes no sound
+            (1, Some('\u{3}')) => {
+                if (who.erase)() {
+                    lbAudioAx_80024030(0);
+                }
+            }
+            (3, Some(c)) if c.is_ascii_alphanumeric() || " -.".contains(c) => {
+                press(who, fullwidth(c.to_ascii_uppercase() as u8).encode_utf8(&mut [0; 4]).as_bytes(), hov);
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
 /// The keyboard's input (Hero `kb_input`).
 pub unsafe fn input() {
     let Some(who) = WHO else { return };
     let data = (*mnNameNew_804D6C08).user_data as *mut NameNewEntry;
     let hov = &raw mut mn_804A04F0.hovered_selection;
+    if !typed(who, hov) {
+        return;
+    }
     let b = mn_80229624(mnNameNew_PortInUse as u32);
     mn_804A04F0.buttons = b as u64;
     if b & MenuInput_AButton as u32 != 0 {
@@ -143,15 +204,7 @@ pub unsafe fn input() {
             let mut g = [0 as core::ffi::c_char; 8];
             AddCharacterToName(g.as_mut_ptr(), sel as u8, 0, (*data).mode);
             let g: [u8; 8] = core::mem::transmute(g);
-            match (who.key)(&g) {
-                Press::Refused => lbAudioAx_80024030(3),
-                p => {
-                    lbAudioAx_80024030(1);
-                    if let Press::Full = p {
-                        *hov = 0x39;
-                    }
-                }
-            }
+            press(who, &g, hov);
         } else if sel == 0x36 {
             lbAudioAx_80024030(if (who.erase)() { 0 } else { 3 });
         } else if sel == 0x38 || sel == 0x39 {

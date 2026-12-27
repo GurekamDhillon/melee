@@ -150,9 +150,16 @@ pub struct Status {
     pub state: State,
     /// The host's own sentence for it, or "".
     pub note: String,
+    /// It adds a mode.
+    pub mode: bool,
 }
 
 impl Status {
+    /// A opens the choice ([`Page::choice`]).
+    fn asks(&self) -> bool {
+        self.mode && matches!(self.state, State::On | State::OnNext | State::Off | State::OffNext)
+    }
+
     /// At the right end of the row.
     pub fn tag(&self) -> String {
         match self.state {
@@ -186,6 +193,7 @@ impl Status {
             State::Removing => ("Removed next launch.", "A: keep it."),
             State::Refused => ("Not usable.", "A: turn off. X: remove."),
         };
+        let keys = if !self.asks() { keys } else if self.state == State::OffNext { "A: options." } else { "A: options. X: remove." };
         let note = drawable(&self.note);
         if note.is_empty() {
             return format!("{is} {keys}");
@@ -196,17 +204,19 @@ impl Status {
     }
 }
 
-/// What the player asks for, by the row's id: A, and X pressed twice; `Get` installs whatever is there already.
+/// What the player asks for, by the row's id: A, and X pressed twice; `Get` installs whatever is there already; `Start`
+/// turns it on and restarts the game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
     Press(i64),
     Remove(i64),
     Get(i64),
+    Start(i64),
 }
 
 impl Act {
     pub fn id(self) -> i64 {
-        let (Act::Press(id) | Act::Remove(id) | Act::Get(id)) = self;
+        let (Act::Press(id) | Act::Remove(id) | Act::Get(id) | Act::Start(id)) = self;
         id
     }
 }
@@ -270,7 +280,7 @@ pub struct Page {
     states: Arc<HashMap<i64, Status>>,
     net: Net,
     /// The first row on screen and the selected one, an index into `rows`.
-    at: Cursor,
+    pub at: Cursor,
     /// No answer to `query` yet.
     waiting: bool,
     /// The site just stopped answering: the description line says so until a direction is pressed.
@@ -352,6 +362,11 @@ impl Page {
         }
     }
 
+    /// The selected mod, if it is here and adds a mode: A opens the choice to start it, or to turn it on or off.
+    pub fn choice(&self) -> Option<i64> {
+        self.selected().filter(|r| self.status_of(r).is_some_and(Status::asks)).map(|r| r.id)
+    }
+
     /// X on the selected mod: the first press asks (see [`Page::asking`]), the second removes.
     pub fn remove(&mut self) -> Option<Act> {
         self.notice = false;
@@ -384,16 +399,6 @@ impl Page {
     /// The row on screen line `i` (0..LINES).
     pub fn line(&self, i: usize) -> Option<&Row> {
         if i < LINES { self.rows.get(self.at.top + i) } else { None }
-    }
-
-    /// Whether the list goes on above and below the screen.
-    pub fn more(&self) -> (bool, bool) {
-        (self.at.top > 0, self.at.top + LINES < self.rows.len())
-    }
-
-    /// The screen line of the selected row.
-    pub fn cursor(&self) -> usize {
-        self.at.cur - self.at.top
     }
 
     /// Whether a picture that arrived is still the selected row's.
@@ -460,7 +465,7 @@ const NOTE_MAX: usize = 70;
 
 /// Only what the disc font's encoder draws (ASCII letters, digits, space and `"',-.:`), single spaces. It takes any
 /// other byte as a Shift-JIS lead byte and swallows the next character.
-fn drawable(s: &str) -> String {
+pub fn drawable(s: &str) -> String {
     let mut t = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -476,7 +481,7 @@ fn drawable(s: &str) -> String {
     t.trim_matches([' ', '-']).to_string()
 }
 
-fn usable(s: &str) -> bool {
+pub fn usable(s: &str) -> bool {
     s.bytes().any(|b| b.is_ascii_alphanumeric())
 }
 
@@ -536,7 +541,19 @@ mod tests {
     const STATES: [State; 10] =
         [State::Waiting, State::Running(45), State::Failed, State::On, State::Offline, State::OnNext, State::Off, State::OffNext, State::Removing, State::Refused];
     fn with(p: &Page, state: State, note: &str) -> Feed {
-        Feed { states: Arc::new(HashMap::from([(1, Status { state, note: note.into() })])), ..feed(p, 1..=3) }
+        Feed { states: Arc::new(HashMap::from([(1, Status { state, note: note.into(), mode: false })])), ..feed(p, 1..=3) }
+    }
+
+    #[test]
+    fn a_on_a_mode_mod_asks() {
+        let mut p = page();
+        for (state, mode) in STATES.into_iter().flat_map(|s| [(s, false), (s, true)]) {
+            p.take(Feed { states: Arc::new(HashMap::from([(1, Status { state, note: String::new(), mode })])), ..feed(&p, 1..=3) });
+            let asks = mode && matches!(state, State::On | State::OnNext | State::Off | State::OffNext);
+            assert_eq!((p.choice(), p.status().contains("A: options.")), (asks.then_some(1), asks), "{state:?}");
+        }
+        p.step(1); // one that is not installed
+        assert_eq!(p.choice(), None);
     }
 
     #[test]
@@ -630,9 +647,9 @@ mod tests {
         let mut p = page();
         p.take(feed(&p, 1..=30));
         (0..15).for_each(|_| { p.step(1); });
-        let at = (p.cursor(), p.line(0).unwrap().id);
+        let at = p.at;
         p.take(Feed { states: with(&p, State::Running(5), "").states, ..feed(&p, 1..=30) });
-        assert_eq!((p.cursor(), p.line(0).unwrap().id), at);
+        assert_eq!(p.at, at);
     }
 
     #[test]
@@ -660,7 +677,7 @@ mod tests {
             assert!(p.step(1));
         }
         assert!(!p.step(1));
-        assert_eq!((p.selected().unwrap().id, p.cursor(), p.line(0).unwrap().id), (12, 8, 4));
+        assert_eq!((p.selected().unwrap().id, p.at), (12, Cursor { top: 3, cur: 11 }));
         assert!(p.jump(-1));
         assert_eq!(p.selected().unwrap().id, 3);
         assert!(p.jump(-1) && !p.jump(-1));

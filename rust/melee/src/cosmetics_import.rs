@@ -9,14 +9,13 @@
 //!   `filename`, `costume_code`, `has_csp`, `has_stock`), each `filename` a nested ZIP holding one costume archive,
 //!   its pictures beside it as `<stem>_csp.png` / `<stem>_stc.png`. The whole vault is planned and checked before
 //!   anything is written: it goes in whole or not at all. Effects and stages in a vault are not imported (counted).
-//! * Pictures: `skins/<slot>/<name>.csp.png|.stock.png` (the skin's own), `portraits/<slot>/csp.png|stock.png` (the
-//!   costume's, switched by `portrait_<slot>=on|off`). The selected skin's own picture wins; the costume's fills in.
-//!   They are drawn by texture override (melee_gx `tex_override`): the character select file's portrait and stock
+//! * Pictures: `skins/<slot>/<name>.csp.png|.stock.png` (the skin's own, which its slot takes along),
+//!   `portraits/<slot>/csp.png|stock.png` (the costume's, switched by `portrait_<slot>=on|off`). The costume's are drawn by texture override (melee_gx `tex_override`): the character select file's portrait and stock
 //!   animations say which texture is a slot's (frame = fighter column + 30 * costume, read through the animation's
 //!   keys); the renderer uploads the PNG in place of that payload. Render-only: nothing reaches the simulation, so a
 //!   picture is a local choice even online.
-//! * Safety: the skeleton rule of cosmetics.rs still decides mounting (an import only checks that a costume parses;
-//!   `melee cosmetics check` and the boot compare it with the disc). Caps: 512 MB archive, 4096 entries, 64 MB per
+//! * Safety: an import only checks that a costume parses; `melee cosmetics check` and the skin registry compare it with the
+//!   disc (cosmetics.rs has the rule). Caps: 512 MB archive, 4096 entries, 64 MB per
 //!   member, 16 MB metadata, pictures up to 1024x1024.
 //!
 //! Reference (behaviour only, reimplemented): Hero's melee-unlocked `cosmetic_mods.cpp` (mod ZIP / vault import,
@@ -276,28 +275,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<melee_gx::tex_override::Picture, Strin
     decode_png_up_to(bytes, 1024)
 }
 
-/// `decode_png` with another size cap (the Nucleus browser's screenshots, fitted down to a thumbnail).
+/// `decode_png` with another size cap (a skin's art, resized afterwards).
 pub fn decode_png_up_to(bytes: &[u8], max: u32) -> Result<melee_gx::tex_override::Picture, String> {
-    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
-    d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut r = d.read_info().map_err(|e| format!("not a PNG: {e}"))?;
-    // the header's size, before anything is allocated for it
-    let (w, h) = r.info().size();
-    if w == 0 || h == 0 || w > max || h > max {
-        return Err(format!("picture {w}x{h} (at most {max}x{max})"));
-    }
-    let mut buf = vec![0; r.output_buffer_size().ok_or("PNG too large")?];
-    let info = r.next_frame(&mut buf).map_err(|e| format!("bad PNG: {e}"))?;
-    let (w, h) = (info.width, info.height);
-    let n = (w * h) as usize;
-    let rgba = match info.color_type {
-        png::ColorType::Rgba => buf[..n * 4].to_vec(),
-        png::ColorType::Rgb => buf[..n * 3].chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => buf[..n * 2].chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        png::ColorType::Grayscale => buf[..n].iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        c => return Err(format!("PNG colour type {c:?} not supported")),
-    };
-    Ok(melee_gx::tex_override::Picture { w, h, rgba })
+    crate::nucleus::picture::decode(bytes, &[image::ImageFormat::Png], max)
 }
 
 // ---------------------------------------------------------------- names
@@ -428,16 +408,6 @@ fn plan_skin(root: &Path, plan: &mut Vec<Write>, slot: &str, name: &str, dat: Ve
     }
     plan.push(Write { to: d.join(format!("{name}.dat")), bytes: dat, what });
     Ok(())
-}
-
-/// One costume into the catalog: checked as `import` checks it, under a free name. (The Nucleus installer used it
-/// until skins everywhere Task 5 sent Nucleus costumes to skins_host; kept for a catalog import path.)
-/// Returns the line `import` would print for it.
-#[allow(dead_code)]
-pub fn install_skin(root: &Path, slot: &str, name: &str, dat: Vec<u8>, pics: Vec<(&'static str, Vec<u8>)>) -> Result<String, String> {
-    let mut plan = Vec::new();
-    plan_skin(root, &mut plan, slot, name, dat, pics)?;
-    Ok(commit(plan)?.join(", "))
 }
 
 /// Import any supported file: `.dat` / `.usd` costume, `.zip` (mod or Nucleus vault), `.png` picture.
@@ -635,28 +605,9 @@ pub fn portrait_on(slot: &str) -> bool {
     crate::cfg::text(&format!("portrait_{slot}")).is_none_or(|v| v != "off" && v != "0")
 }
 
-/// The pictures to show: (slot, kind) -> PNG path. The selected skin's own picture, else the costume's (unless
-/// `portrait_<slot>=off`). With the looks list no skin stands in for a colour: only the costumes'.
+/// The pictures to show: (slot, kind) -> PNG path, for the costumes whose pictures are on.
 pub fn chosen_pictures(root: &Path) -> HashMap<(String, &'static str), PathBuf> {
-    let skins = crate::cosmetics::list(root);
-    let pick = if crate::cosmetics_convert::looks() { HashMap::new() } else { crate::cosmetics::chosen(&skins) };
-    let mut out = HashMap::new();
-    for (slot, k, p) in slot_pictures(root) {
-        if portrait_on(&slot) {
-            out.insert((slot, k), p);
-        }
-    }
-    for (slot, name) in pick {
-        if let Some(sk) = skins.iter().find(|s| s.slot == slot && s.name.eq_ignore_ascii_case(&name)) {
-            for k in ["csp", "stock"] {
-                let p = sk.path.with_extension(format!("{k}.png"));
-                if p.is_file() {
-                    out.insert((slot.clone(), k), p);
-                }
-            }
-        }
-    }
-    out
+    slot_pictures(root).into_iter().filter(|p| portrait_on(&p.0)).map(|(slot, kind, path)| ((slot, kind), path)).collect()
 }
 
 /// Every costume picture in `portraits/` (slot, kind, path), by slot.

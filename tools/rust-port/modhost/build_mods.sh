@@ -13,7 +13,7 @@ build_one() {
   grep -q cdylib "$m/Cargo.toml" || return 0  # a helper library (gd_ui_enc), not a mod
   RUSTFLAGS="-C target-feature=-simd128 -C link-arg=--initial-memory=1048576 -C link-arg=--max-memory=1048576 -C link-arg=-zstack-size=16384 -C link-arg=--export-table"     cargo build --quiet --release --target wasm32-unknown-unknown --manifest-path "$m/Cargo.toml" --target-dir "$repo/build/cargo-mods/$n"
   cp "$repo/build/cargo-mods/$n/wasm32-unknown-unknown/release/$n.wasm" "$out/$n.wasm"
-  # first-party signature (security audit M4): without it the exe grants only the safe capabilities (no UI_HOST,
+  # first-party signature (security audit M4): without it the exe grants only the safe capabilities (no
   # keyboard capture or sim/Lab input); no key on this machine = left unsigned, with a note
   { command -v python3 >/dev/null 2>&1 && py=python3 || py=python; "$py" "$repo/tools/rust-port/modhost/sign_mod.py" "$out/$n.wasm" >/dev/null; } || true
   echo "built $out/$n.wasm"

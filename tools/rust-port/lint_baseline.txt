@@ -1,6 +1,5 @@
 # rule<TAB>path<TAB>name; violations accepted until the step that removes them (consolidation.md 5)
 R1	rust/brawl_boss/src/vm_run.rs	hash
-R1	rust/melee/src/skin_drawer.rs	same
 R1	rust/melee_chara/src/adapt.rs	ftCommon_8007DA24
 R1	rust/melee_chara/src/adapt.rs	ftCommon_GrabMash
 R1	rust/melee_chara/src/adapt.rs	ftCommon_InitGrab
@@ -31,7 +30,6 @@ R1	rust/melee_world/src/gr/forward.rs	lb_800115F4
 R2	rust/brawl_boss/src/vm_run.rs	hash
 R2	rust/melee/src/netmatch.rs	frame
 R2	rust/melee/src/play_net.rs	frame
-R2	rust/melee/src/skin_drawer.rs	same
 R2	rust/melee/src/ui.rs	frame
 R2	rust/melee_audio/src/lbaudio.rs	fn_80026650
 R2	rust/melee_audio/src/lbaudio.rs	fn_800267B0
@@ -168,6 +166,7 @@ R2	rust/melee_modes/src/tu/hsd.rs	jobj_child
 R2	rust/melee_modes/src/tu/hsd.rs	jobj_parent
 R2	rust/melee_modes/src/tu/script_game.rs	OSReport
 R2	rust/melee_modes/src/tu/support.rs	end
+R2	rust/melee_modes/src/tu/update_notice.rs	frame
 R2	rust/melee_runtime/src/tu/THPDec.rs	OSReport
 R2	rust/melee_runtime/src/tu/cobj_world.rs	HSD_CObjGetEyePosition
 R2	rust/melee_runtime/src/tu/cobj_world.rs	HSD_CObjGetFov

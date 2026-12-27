@@ -2,7 +2,8 @@
 //! environment override, load and save halves; widescreen and text entry are platform code).
 //!
 //! Format: one `key=value` per line, `#` comments; unknown keys are kept on save. Reads first use
-//! a nonempty `MELEE_<ASCII uppercase key>`, then the saved value, then the caller's default.
+//! a nonempty `MELEE_<ASCII uppercase key>` (the player's), then the saved value, then a nonempty
+//! `MELEE_DEFAULT_<KEY>` (what our own start files say; not in the C), then the caller's default.
 //! Environment values are never stored or saved. Bounds are the C's: 512 rows, keys 31 bytes,
 //! values 511 bytes, and the loader reads the file in `fgets` chunks of 547 bytes, so an overlong
 //! line is split into several "lines" exactly as the C does.
@@ -237,7 +238,6 @@ impl Settings {
     }
 
     fn save(&mut self) {
-        self.save_ok = false;
         let mut text = HEADER.as_bytes().to_vec();
         for (k, v) in &self.rows {
             text.extend_from_slice(k);
@@ -245,9 +245,10 @@ impl Settings {
             text.extend_from_slice(v);
             text.push(b'\n');
         }
-        if std::fs::write(&self.path, text_mode_write(&text)).is_ok() {
-            self.save_ok = true;
-        }
+        let text = text_mode_write(&text);
+        // through a second file, so a crash in the middle leaves the old one; in place where it is a link, or open elsewhere
+        let plain = std::fs::symlink_metadata(&self.path).map_or(true, |m| m.is_file() && !m.permissions().readonly());
+        self.save_ok = plain && crate::card::write_atomic(&self.path, &text).is_ok() || std::fs::write(&self.path, &text).is_ok();
     }
 
     /// `gw_Settings_Str`: (found in environment or file, value truncated to `cap - 1` bytes).
@@ -256,6 +257,8 @@ impl Settings {
             (true, v)
         } else if let Some(i) = self.find(key.as_bytes()) {
             (true, self.rows[i].1.clone())
+        } else if let Some(v) = self.env_value(format!("default_{key}").as_bytes()) {
+            (true, v)
         } else {
             (false, dflt.unwrap_or("").as_bytes().to_vec())
         };
@@ -306,7 +309,7 @@ impl Settings {
         }
         match self.find(key.as_bytes()) {
             Some(i) if !self.rows[i].1.is_empty() => atoi(&self.rows[i].1),
-            _ => dflt,
+            _ => self.env_value(format!("default_{key}").as_bytes()).map_or(dflt, |v| atoi(&v)),
         }
     }
 

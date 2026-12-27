@@ -31,14 +31,11 @@ fn start(path: std::path::PathBuf) -> Mutex<Writer> {
     std::thread::Builder::new()
         .name("lobby-status".into())
         .spawn(move || {
-            let tmp = path.with_extension("json.tmp");
             while let Ok(mut t) = rx.recv() {
                 while let Ok(n) = rx.try_recv() {
                     t = n;
                 }
-                if std::fs::write(&tmp, &t).is_ok() {
-                    let _ = std::fs::rename(&tmp, &path);
-                }
+                let _ = melee_core::files::replace(&path, t.as_bytes(), false);
             }
         })
         .ok();

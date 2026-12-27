@@ -214,7 +214,7 @@ If a copy is running (`melee play`, the retail flow, not headless), a second cop
   only when it names this file). Tested with `XDG_DATA_HOME` / `XDG_CONFIG_HOME` in a temp folder.
 - Windows: `HKCU\Software\Classes\melee` (`URL Protocol`, `DefaultIcon`, `shell\open\command` = `"<exe>" --link "%1"`);
   unregister deletes the key. Written, not yet built or run.
-- Settings: "Handle melee:// links" (ON / OFF) on the GAME page of the settings overlay (and the launcher's settings
+- Settings: "Open melee links" (On / Off) on the Gameplay page of Game Settings (and in the launcher's settings
   window). Its state is the registration itself (Linux: the .desktop file and the mimeapps.list default; Windows: the
   HKCU key), never a settings.cfg key. Changing it runs the same code as `--register-links` / `--unregister-links`
   (`links::set_registered`); a failure puts the row back and shows the error as its note.

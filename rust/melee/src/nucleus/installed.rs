@@ -1,7 +1,7 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
+use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use crate::cosmetics::Archive;
@@ -10,7 +10,8 @@ use crate::live_mods::{self, Kind};
 use crate::stage_looks;
 use melee_data::modreg::{Mod, ModSet};
 use melee_engine::skins_host::Verdict;
-use melee_modes::tu::nucleus_page::{State, Status};
+use melee_modes::tu::nucleus_page::{fit, State, Status};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -41,6 +42,7 @@ pub struct Installed {
     /// For one that needs no launch and is on: when it shows, or why not online.
     pub note: String,
     pub removing: bool,
+    pub mode: bool,
 }
 
 /// The post a mod came from, by its mod.json or the marker a GD mod zip leaves.
@@ -60,6 +62,8 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
     let mut disc = stage_looks::disc_of(set.mods.iter().any(|m| live_mods::kind(m) == Some(Kind::Stage)).then_some(iso));
     let pending = pending(mods);
     let mut out: Vec<Installed> = Vec::new();
+    // the reason of a post's first refused part, which its row says while another part is in use
+    let mut why: HashMap<i64, String> = HashMap::new();
     for (i, m) in set.mods.iter().enumerate() {
         let id = m.id_str();
         let j = meta(mods, &id);
@@ -97,25 +101,33 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
             },
             // turned on again since, by another menu: then it stays
             removing: has(&pending, &id) && !m.enabled_boot,
+            mode: m.mode,
             ids: vec![id],
         };
+        if let Some(r) = one.refused.clone().filter(|r| !r.is_empty()) {
+            why.entry(one.post).or_insert(r);
+        }
         match out.iter_mut().find(|o| o.post == one.post) {
             Some(o) => {
                 // a post is live only if every part of it is
                 let waits = |m: &Installed| m.on && !m.now && m.refused.is_none();
                 let wait = waits(o) || waits(&one);
                 if o.note != one.note {
-                    o.note = o.refused.clone().or(one.refused.clone()).unwrap_or_default();
+                    o.note.clear();
                 }
                 o.refused = o.refused.take().and(one.refused);
                 o.now = (o.now || one.now) && !wait;
                 o.on |= one.on;
                 o.offline |= one.offline;
                 o.removing |= one.removing;
+                o.mode |= one.mode;
                 o.ids.extend(one.ids);
             }
             None => out.push(one),
         }
+    }
+    for o in &mut out {
+        o.note = why.remove(&o.post).filter(|_| o.refused.is_none()).unwrap_or(std::mem::take(&mut o.note));
     }
     out
 }
@@ -139,53 +151,77 @@ pub fn status(q: Option<&queue::Item>, m: Option<&Installed>) -> Option<Status> 
     };
     let failed = q.map(|t| t.reason.clone()).filter(|r| !r.is_empty());
     let when = m.filter(|_| matches!(state, State::On | State::Offline)).map(|m| m.note.clone());
-    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).or(when).unwrap_or_default() })
+    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).or(when).unwrap_or_default(), mode: m.is_some_and(|m| m.mode) })
 }
 
 /// On or off from the next launch. Ok: something to tell the player, or "".
 pub fn set_on(mods: &Path, ids: &[String], on: bool) -> Result<String, String> {
     let _lock = lock(mods);
-    let r = if on { all_on(mods, ids) } else { enabled_edit(mods, &[], ids).map(|_| String::new()) };
-    r.map_err(|e| io_reason(&e).to_string())
+    turn(mods, ids, on).map(|[up, down]| came_along(on, &up, &down)).map_err(|e| io_reason(&e).to_string())
 }
 
-fn all_on(mods: &Path, ids: &[String]) -> io::Result<String> {
-    let mut off = Vec::new();
-    for id in ids {
-        off.extend(turn_on(mods, id, conflicts(mods, id))?);
+/// A mod and all it needs.
+fn with_needs(set: &ModSet, m: usize) -> Vec<usize> {
+    let (mut all, mut at) = (vec![m], 0);
+    while let Some(&m) = all.get(at) {
+        for r in set.mods[m].req.iter().filter_map(|r| set.find(r)) {
+            if !all.contains(&r) {
+                all.push(r);
+            }
+        }
+        at += 1;
     }
-    Ok(turned_off(&off))
+    all
 }
 
-/// For the player: the mods that went off for another one.
-pub fn turned_off(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => format!("Turned off {}: it replaces the same file.", melee_modes::tu::nucleus_page::fit(one, 24)),
-        many => format!("Turned off {} mods that replace the same files.", many.len()),
-    }
+/// What replaces the same files as a mod, unless it needs that one.
+fn rivals(mods: &Path, set: &ModSet, m: usize) -> Vec<usize> {
+    let all = conflicts(mods, &set.mods[m].id_str());
+    all.iter().filter_map(|r| set.find(r.as_bytes())).filter(|&r| !with_needs(set, r).contains(&m)).collect()
 }
 
-/// The Z panel's switch, which takes a mod's requirements along. `set` is read again first: others write enabled.txt
-/// too. None: one of them is at it now.
-pub fn switch(set: &mut ModSet, id: &str, on: bool) -> Option<Result<(), String>> {
-    let _lock = try_lock(&set.dir)?;
-    let mut new = ModSet::load(&set.dir, false);
-    let i = match new.find(id.as_bytes()) {
-        Some(i) => i,
-        None => return Some(Err(format!("no mod {id} (mods folder: mods_dir= in settings.cfg)"))),
-    };
-    new.set_enabled(i, on);
-    let pick = |on: bool| new.mods.iter().filter(|m| m.enabled == on && m.enabled_boot != on).map(|m| m.id_str()).collect::<Vec<_>>();
-    if let Err(e) = enabled_edit(&new.dir, &pick(true), &pick(false)) {
-        return Some(Err(io_reason(&e).into()));
+/// Mods on, with all they need, or off, with all that needs them, in one edit of enabled.txt. The newest wins: the
+/// [`rivals`] of one that goes on go off. Of rivals given together only the first goes on, unless one before them needs
+/// both. Returns the names of the others that went on and off. The caller holds the lock.
+pub fn turn(mods: &Path, ids: &[String], on: bool) -> io::Result<[Vec<String>; 2]> {
+    if on {
+        ids.iter().try_for_each(|id| keep(mods, id).map(|_| ()))?; // also one that stays off is not to be removed any more
     }
-    // "from the next launch" is still about this one
-    for m in &mut new.mods {
-        m.enabled_boot = set.find(&m.id).map_or(m.enabled_boot, |i| set.mods[i].enabled_boot);
+    let mut set = ModSet::load(mods, false);
+    let mut first = Vec::new();
+    for at in ids.iter().filter_map(|id| set.find(id.as_bytes())).collect::<Vec<_>>() {
+        if on && first.contains(&at) { continue; }
+        let new = with_needs(&set, at);
+        let over: Vec<usize> = new.iter().filter(|_| on).flat_map(|&m| rivals(mods, &set, m)).filter(|r| !new.contains(r)).collect();
+        if !on || over.iter().any(|r| first.contains(r)) {
+            set.set_enable(at, false);
+            continue;
+        }
+        for r in over {
+            set.set_enable(r, false);
+        }
+        for m in new {
+            set.mods[m].enabled = true; // not `set_enable`: that one turns looks off, too
+            first.push(m);
+        }
     }
-    *set = new;
-    Some(Ok(()))
+    let along: Vec<&Mod> = set.mods.iter().filter(|m| m.enabled != m.enabled_boot && !has(ids, &m.id_str())).collect();
+    let goes_on = |id: &String| set.find(id.as_bytes()).map_or(on, |i| set.mods[i].enabled);
+    let (up, down): (Vec<_>, Vec<_>) = ids.iter().cloned().chain(along.iter().map(|m| m.id_str())).partition(goes_on);
+    enabled_edit(mods, &up, &down)?;
+    Ok([true, false].map(|on| along.iter().filter(|m| m.enabled == on).map(|m| String::from_utf8_lossy(&m.name).into_owned()).collect()))
+}
+
+/// For the player: the mods that went on and off with those they turned on, or off (`on`).
+pub fn came_along(on: bool, up: &[String], down: &[String]) -> String {
+    let some = |names: &[String]| if let [one] = names { fit(one, 20) } else { format!("{} mods", names.len()) };
+    match (up, down) {
+        ([], []) => String::new(),
+        ([], _) if on => format!("Turned off {}: not usable with this mod.", some(down)),
+        ([], _) => format!("Turned off {} too: not usable without it.", some(down)),
+        (_, []) => format!("Turned on {} too: needed by this mod.", some(up)),
+        _ => format!("Turned on {} and off {}.", some(up), some(down)),
+    }
 }
 
 /// The match starts and ends with the animations of these models in IfAll (Ready, Go, Game): the fighters take input when
@@ -204,8 +240,7 @@ pub fn slippi_block(mods: &Path, boot: &[String], disc: live_mods::Disc) -> Opti
     let mut harmless = |m: &Mod| {
         let mut files = Vec::new();
         list_files(&m.payload, "", 0, &mut files);
-        let scripted = !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists();
-        !scripted
+        !live_mods::scripted(mods, m)
             && match m.kind_str().as_str() {
                 "skin" => files.iter().all(|f| f == "mod.json" || f.starts_with("skins/")),
                 _ => files.iter().all(|f| match f.strip_prefix("IfAll.") {
@@ -219,7 +254,7 @@ pub fn slippi_block(mods: &Path, boot: &[String], disc: live_mods::Disc) -> Opti
     let mut blocking = found.filter(|m| !m.is_some_and(&mut harmless)).peekable();
     blocking.peek()?;
     Some(match blocking.flatten().find(|m| m.enabled_boot) {
-        Some(m) => format!("Turn off {} to play on Slippi.", melee_modes::tu::nucleus_page::fit(&String::from_utf8_lossy(&m.name), 24)),
+        Some(m) => format!("Turn off {} to play on Slippi.", fit(&String::from_utf8_lossy(&m.name), 24)),
         None => "Restart the game to play on Slippi.".into(),
     })
 }
@@ -243,7 +278,6 @@ pub fn pending(mods: &Path) -> Vec<String> {
 }
 
 fn set_pending(mods: &Path, lines: &[String]) -> io::Result<()> {
-    std::fs::create_dir_all(mods.join(".removed"))?;
     queue::write_atomic(&pending_file(mods), lines.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes())
 }
 
@@ -283,9 +317,9 @@ pub fn take_back(mods: &Path, ids: &[String]) -> Result<String, String> {
                 on.push(id.clone());
             }
         }
-        all_on(mods, &on)
+        turn(mods, &on, true)
     };
-    back().map_err(|e| io_reason(&e).to_string())
+    back().map(|[up, down]| came_along(true, &up, &down)).map_err(|e| io_reason(&e).to_string())
 }
 
 /// Move the removed mods to `.removed/<id>-<time>`; what cannot be moved stays pending. The caller holds the lock.
@@ -318,22 +352,35 @@ fn finish_removals(mods: &Path) -> usize {
     n
 }
 
-/// Every start that mounts mods, before anything else reads them: [`at_launch`] for the folder they are in.
-pub fn start(args: &[String]) {
-    let dir = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(PathBuf::from);
-    if let Some(d) = dir.or_else(crate::skin_store::player_mods_dir) {
-        at_launch(&d);
+/// Every start that mounts mods, before anything else reads them: [`at_launch`] for the folder they are in, if this run may
+/// change it. `game`: a player's, not one that runs unattended.
+pub fn start(args: &[String], game: bool) {
+    let given = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    // the page's installs go there even when nothing mounts
+    let Some(dir) = given.clone().or_else(crate::skin_store::mods_dir).or_else(crate::skin_store::exe_mods_dir) else { return };
+    crate::data_home::settle_mods(&dir, args, game);
+    if given.is_none() && crate::skin_store::player_mods_dir().is_none() {
+        return;
+    }
+    if crate::data_home::may_write(&dir) {
+        at_launch(&dir);
+    } else if let Ok(f) = std::fs::File::open(dir.join(IN_USE)) {
+        let _ = f.lock_shared();
+        std::mem::forget(f);
     }
 }
 
+/// Every game that has the folder's mods mounted holds this file, shared, until it closes.
+const IN_USE: &str = ".in-use";
+
 /// Before the mods mount: finish the removals and tidy up after a crash. Not while another game has this folder's mods
-/// mounted: every one holds `.in-use`, shared, until it closes. A game that restarts itself is still closing when the
-/// new one is here, so a removal waits for it a moment.
+/// mounted ([`IN_USE`]). A game that restarts itself is still closing when the new one is here, so a removal waits for it a
+/// moment. The very first start makes the folder: skins get used from it during the run.
 pub fn at_launch(mods: &Path) {
-    if !mods.is_dir() {
+    if std::fs::create_dir_all(mods).is_err() {
         return;
     }
-    let Ok(f) = std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(".in-use")) else { return };
+    let Ok(f) = std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(IN_USE)) else { return };
     let tries = if pending(mods).is_empty() { 1 } else { 20 };
     if (0..tries).any(|n| {
         std::thread::sleep(std::time::Duration::from_millis(100 * n.min(1)));
@@ -429,7 +476,7 @@ pub(crate) mod tests {
         assert_eq!((v.len(), get(7).name.as_str(), get(7).author.as_str(), get(7).now, get(7).on), (5, "Slow Waltz", "Bo", true, true));
         assert_eq!((get(8).ids.len(), get(8).now, get(8).refused.is_none(), get(8).offline), (2, true, true, true));
         assert_eq!((get(9).on, get(9).refused.as_deref()), (true, Some("It needs missing, not installed.")));
-        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into() });
+        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into(), mode: false });
         let hand: Vec<_> = v.iter().filter(|m| m.post < 0).collect();
         assert!(hand.len() == 2 && hand[0].post != hand[1].post && hand[0].name == "by-hand" && !hand[0].now);
         assert!(scan(&t.0, &l, "") == v);
@@ -498,16 +545,16 @@ pub(crate) mod tests {
         t.put("nucleus-7-stage-grnba/files/GrNBa.dat", "x");
         let id = ids(&["nucleus-7-stage-grnba"]);
         // nothing vouches for this file: offline only
-        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Offline, note: "Offline only: the game could not check it.".into() });
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Offline, note: "Offline only: the game could not check it.".into(), mode: false });
         let checked = Installed { offline: false, note: live_mods::when(Kind::Stage).into(), ..t.one(7) };
-        assert_eq!(status(None, Some(&checked)).unwrap(), Status { state: State::On, note: live_mods::when(Kind::Stage).into() });
+        assert_eq!(status(None, Some(&checked)).unwrap(), Status { state: State::On, note: live_mods::when(Kind::Stage).into(), mode: false });
         set_on(&t.0, &id, false).unwrap();
-        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Off, note: String::new() });
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Off, note: String::new(), mode: false });
         for (n, group, file, kind) in [(8, "audio", "audio/x.hps", Kind::Song), (9, "fx", "EfFxData.dat", Kind::Bank), (10, "menu", "MnSlChr.usd", Kind::Menu)] {
             t.put(&format!("nucleus-{n}-{group}/files/{file}"), "x");
             t.put(&format!("nucleus-{n}-{group}/mod.json"), &format!(r#"{{"nucleus":{{"id":{n}}}}}"#));
             set_on(&t.0, &ids(&[&format!("nucleus-{n}-{group}")]), true).unwrap();
-            assert_eq!(status(None, Some(&t.one(n))).unwrap(), Status { state: State::On, note: live_mods::when(kind).into() });
+            assert_eq!(status(None, Some(&t.one(n))).unwrap(), Status { state: State::On, note: live_mods::when(kind).into(), mode: false });
         }
     }
 
@@ -519,9 +566,20 @@ pub(crate) mod tests {
             t.put(&format!("nucleus-7-{part}/files/{file}"), "x");
         }
         let s = || status(None, Some(&t.one(7))).unwrap();
-        assert_eq!(s(), Status { state: State::On, note: String::new() });
+        assert_eq!(s(), Status { state: State::On, note: String::new(), mode: false });
         t.put("nucleus-7-audio/files/audio/us/fox.ssm", "x");
         assert_eq!(s().state, State::OnNext);
+    }
+
+    #[test]
+    fn a_refused_part_says_why_beside_any_number_of_good_ones() {
+        let t = Tmp::new("refused-part");
+        t.put("nucleus-7-audio/mod.json", r#"{"nucleus":{"id":7},"requires":["missing"]}"#);
+        for part in ["fx", "menu"] {
+            t.put(&format!("nucleus-7-{part}/mod.json"), r#"{"nucleus":{"id":7}}"#);
+            t.put(&format!("nucleus-7-{part}/files/{}", if part == "fx" { "EfFxData.dat" } else { "MnSlChr.usd" }), "x");
+            assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::On, note: "It needs missing, not installed.".into(), mode: false });
+        }
     }
 
     #[test]
@@ -583,21 +641,20 @@ pub(crate) mod tests {
         assert_eq!(finish_removals(&t.0), 1);
     }
 
-    /// What was removed goes, and what an install left beside it does not come back as it. The folder is held, also one
-    /// that is made during the run.
+    /// What was removed goes, and what an install left beside it does not come back as it. The folder is held, also by
+    /// the first start, which makes it.
     #[test]
     fn a_start_tidies_and_holds_the_folder() {
         let t = Tmp::new("start");
-        let go = |d: &str| start(&ids(&["play", "--mods", t.0.join(d).to_str().unwrap()]));
+        let go = |d: &str| start(&ids(&["play", "--mods", t.0.join(d).to_str().unwrap()]), true);
         let held = |d: &str| std::fs::File::options().write(true).open(t.0.join(d).join(".in-use")).is_ok_and(|f| f.try_lock().is_err());
         t.put("one/x/files/a", "new");
         t.put("one/.staging-old-x/files/a", "old");
         mark_removed(&t.0.join("one"), &ids(&["x"])).unwrap();
         go("one");
         assert!(held("one") && !t.0.join("one/x").exists());
-        go("two");
         assert!(!t.0.join("two").exists());
-        drop(lock(&t.0.join("two")));
+        go("two");
         assert!(held("two"));
     }
 
@@ -607,34 +664,65 @@ pub(crate) mod tests {
         t.put("a/mod.json", r#"{"name":"Slow Waltz","nucleus":{"id":1,"targets":["audio/x.hps"]}}"#);
         t.put("b/files/audio/X.hps", "by hand");
         t.put("c/files/audio/z.hps", "another file");
-        assert_eq!(set_on(&t.0, &ids(&["b"]), true).unwrap(), "Turned off Slow Waltz: it replaces the same file.");
+        assert_eq!(set_on(&t.0, &ids(&["b"]), true).unwrap(), "Turned off Slow Waltz: not usable with this mod.");
         assert_eq!(t.on(), ["b", "c"]);
         // the other way round, and an off one is not named
-        assert_eq!(set_on(&t.0, &ids(&["a"]), true).unwrap(), "Turned off b: it replaces the same file.");
+        assert_eq!(set_on(&t.0, &ids(&["a"]), true).unwrap(), "Turned off b: not usable with this mod.");
         assert_eq!(t.on(), ["c", "a"]);
         assert_eq!(set_on(&t.0, &ids(&["a"]), true).unwrap(), "");
         t.put("d/files/audio/x.hps", "a third");
         t.put("enabled.txt", "a\nb\n");
-        assert_eq!(set_on(&t.0, &ids(&["d"]), true).unwrap(), "Turned off 2 mods that replace the same files.");
+        assert_eq!(set_on(&t.0, &ids(&["d"]), true).unwrap(), "Turned off 2 mods: not usable with this mod.");
+        // of two given together the first goes on, and the other is not named; it stays, too
+        mark_removed(&t.0, &ids(&["a"])).unwrap();
+        assert_eq!(set_on(&t.0, &ids(&["b", "a"]), true).unwrap(), "Turned off d: not usable with this mod.");
+        assert_eq!((t.on(), pending_lines(&t.0)), (ids(&["b"]), ids(&[])));
     }
 
     #[test]
-    fn the_panels_switch() {
-        let t = Tmp::new("switch");
+    fn what_it_needs_comes_along() {
+        let t = Tmp::new("needs");
         t.put("a/mod.json", r#"{"requires":["b"]}"#);
-        t.put("b/files/y.dat", "y");
-        t.put("enabled.txt", "# mine\n");
-        let mut set = ModSet::load(&t.0, false);
-        // another writer, since the panel read the folder
-        t.put("c/files/z.dat", "z");
-        t.put("enabled.txt", "# mine\nc\n");
-        let busy = lock(&t.0);
-        assert!(switch(&mut set, "a", true).is_none() && t.on() == ["# mine", "c"]);
-        drop(busy);
-        assert!(switch(&mut set, "a", true).unwrap().is_ok() && set.restart_needed());
-        assert_eq!(t.on(), ["# mine", "c", "a", "b"]);
-        assert!(switch(&mut set, "a", false).unwrap().is_ok() && t.on() == ["# mine", "c", "b"]);
-        assert!(switch(&mut set, "zzz", true).unwrap().is_err());
+        t.put("b/mod.json", r#"{"name":"Big Blue","requires":["c"]}"#);
+        t.put("e/mod.json", r#"{"requires":["f"]}"#);
+        t.put("f/mod.json", r#"{"requires":["e"]}"#);
+        // a changes a file of b, which stays; d and c have the same one
+        for file in ["a/files/x.dat", "b/files/x.dat", "c/files/y.dat", "d/files/y.dat"] {
+            t.put(file, "x");
+        }
+        t.put("enabled.txt", "# mine\nd\n");
+        for (id, on, note, now) in [
+            ("a", true, "Turned on 2 mods and off d.", &["# mine", "a", "b", "c"][..]),
+            ("a", false, "", &["# mine", "b", "c"]),
+            ("c", false, "Turned off Big Blue too: not usable without it.", &["# mine"]),
+            ("a", true, "Turned on 2 mods too: needed by this mod.", &["# mine", "a", "b", "c"]),
+            ("d", true, "Turned off 3 mods: not usable with this mod.", &["# mine", "d"]),
+            ("e", true, "Turned on f too: needed by this mod.", &["# mine", "d", "e", "f"]),
+            ("f", false, "Turned off e too: not usable without it.", &["# mine", "d"]),
+        ] {
+            assert_eq!(set_on(&t.0, &ids(&[id]), on).unwrap(), note);
+            assert_eq!(t.on(), now);
+        }
+    }
+
+    /// `two` replaces a file of `base` and needs it: turned on after it, and on before it is there.
+    #[test]
+    fn add_ons_stay_on_together() {
+        let t = Tmp::new("add-ons");
+        t.put("base/files/x.dat", "x");
+        for (id, file) in [("one", "y"), ("two", "x")] {
+            t.put(&format!("{id}/mod.json"), r#"{"requires":["base"]}"#);
+            t.put(&format!("{id}/files/{file}.dat"), "x");
+        }
+        for (before, id) in [("base\none\n", "two"), ("one\ntwo\n", "base")] {
+            t.put("enabled.txt", before);
+            assert_eq!((set_on(&t.0, &ids(&[id]), true).unwrap().as_str(), t.on().len()), ("", 3));
+        }
+        // one post's three parts: the first needs the two others, which have the same file
+        t.put("a/mod.json", r#"{"requires":["b","c"]}"#);
+        t.put("b/files/z.dat", "x");
+        t.put("c/files/z.dat", "x");
+        assert_eq!((set_on(&t.0, &ids(&["a", "b", "c"]), true).unwrap().as_str(), t.on().len()), ("", 6));
     }
 
     #[test]

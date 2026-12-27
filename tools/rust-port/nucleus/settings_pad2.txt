@@ -1,0 +1,5 @@
+# Port 2 of settings_pad.txt: L + R + Start while port 1's press-to-bind waits.
+until 1 0000 3 40
+1802 0000 0 0
+3 1060 0 0
+60 0000 0 0

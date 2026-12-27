@@ -61,8 +61,7 @@ impl Mods {
         }
         match crate::cfg::text("mods_dir") {
             Some(d) => Mods::open(Path::new(&d), None).map(Some),
-            // a release install sets nothing: `<exe dir>/mods` once something (the CSS quick-vault drawer's first
-            // install) has made it
+            // a release install sets nothing: `<exe dir>/mods` once the first install has made it
             None => match crate::skin_store::exe_mods_dir().filter(|d| d.is_dir()) {
                 Some(d) => Mods::open(&d, None).map(Some),
                 None => Ok(None),

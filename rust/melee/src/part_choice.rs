@@ -95,6 +95,9 @@ pub fn have(mods: &Path, set: &ModSet) -> Vec<Have> {
         let title = String::from_utf8_lossy(&m.name).into_owned();
         if kind == Some(Kind::Bank) {
             let files = live_mods::files(m);
+            // one of several versions in a post is known by its word, as a fighter file's looks are
+            let version = j.as_ref().and_then(|j| j.get("nucleus")?.get("version")?.str()).filter(|v| !v.is_empty());
+            let title = version.map_or(title, str::to_string);
             all.extend((0..FIGHTERS.len()).filter(|&f| files.iter().any(|(n, _)| is_bank(f, n))).map(|f| one(f, Part::Bank, id.clone(), title.clone())));
             continue;
         }
@@ -137,7 +140,6 @@ pub fn load(mods: &Path) -> BTreeMap<Place, String> {
 }
 
 pub fn write(mods: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::create_dir_all(mods.join(".looks"))?;
     crate::nucleus::queue::write_atomic(&file(mods), text.as_bytes())
 }
 
@@ -280,9 +282,11 @@ impl Parts {
         }
         for ((port, fighter), looks) in new {
             let some = !looks.is_empty();
+            let names: Vec<_> = looks.iter().map(|l| parts::part_name(fighter, l.0)).collect();
             if part_looks::set(port, fighter as i32, looks).is_err() {
                 return;
             }
+            eprintln!("effects: port {} {}: {}", port + 1, FIGHTERS[fighter].label, if some { names.join(", ") } else { "the disc's".into() });
             self.placed.retain(|p| *p != (port, fighter));
             if some {
                 self.placed.push((port, fighter));

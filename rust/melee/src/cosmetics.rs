@@ -1,28 +1,23 @@
-//! Cosmetics: costume skins (a replacement `Pl<Xx><Yy>.dat` for one costume slot) picked per slot and mounted over the
-//! disc, after the gdmods (a skin wins its slot).
+//! Cosmetics: the player's old costume skins (a replacement `Pl<Xx><Yy>.dat` for one costume slot) and costume pictures, and the
+//! rule that says which skin changes nothing but looks.
 //!
 //! * Catalog: `cosmetics_dir=` in settings.cfg / `MELEE_COSMETICS_DIR`, else `Cosmetics/` beside the executable.
 //!   `Cosmetics/skins/<slot>/<name>.dat`, `<slot>` the lowercased costume file stem (`plfxnr`). `melee cosmetics
 //!   import FILE [--slot PlFxNr.dat] [--name N] [--kind csp|stock] [--skin NAME]` takes a costume .dat / .usd, a mod
-//!   ZIP, a Nucleus vault ZIP or a portrait / stock icon PNG (cosmetics_import.rs); `list`, `select SLOT NAME|none`,
-//!   `portrait SLOT on|off`, `check`.
-//! * Choice: `skin_<slot>=<name>` in settings.cfg (`skin_plfxnr=green`), written by the settings overlay or `select`.
+//!   ZIP, a Nucleus vault ZIP or a portrait / stock icon PNG (cosmetics_import.rs); `list`, `portrait SLOT on|off`, `check`.
+//! * Nothing here is mounted: each file becomes a skin of its own at the next launch (cosmetics_convert.rs). The one chosen in
+//!   settings.cfg (`skin_<slot>=<name>`, written by older versions) stays its colour's pick.
 //! * Sim safety (the rule: no setting may change a hash). A costume file is a model, but the fighter's skeleton comes
-//!   from it: the bones drive the ECB, the hurt bubbles and every bone-relative hitbox. So a skin is mounted only when
+//!   from it: the bones drive the ECB, the hurt bubbles and every bone-relative hitbox. So a skin is safe online only when
 //!   every `*_joint` tree equals the vanilla costume's: same shape, same transform-relevant flags, bit-identical rest
 //!   pose (rotation, scale, translation), same constraints (RObj) and class names, in a sound archive (rule 4, below).
-//!   Meshes, textures and material / shape animations may differ freely. A skin that fails is never mounted (offline
-//!   or online), and the reason is logged and shown in the overlay. With that rule a skin is a local choice: netplay
-//!   peers need not agree on skins (nothing of it enters the handshake).
-//! * Live: offline (no rollback session), a changed choice applies to the next match (the slot's cached file is
-//!   dropped from the disc and the overlay asked again). Under a rollback session the choices are fixed at boot.
+//!   Meshes, textures and material / shape animations may differ freely.
 //!
 //! Reference (behaviour only, nothing copied): Hero's melee-unlocked `port/runtime/host/cosmetic_mods.cpp` (catalog,
-//! per-slot choice, "joints match / rest pose differs" online verdict). The importers and pictures: cosmetics_import.rs.
+//! "joints match / rest pose differs" online verdict). The importers and pictures: cosmetics_import.rs.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 /// The catalog directory.
 pub fn dir() -> PathBuf {
@@ -589,107 +584,16 @@ pub fn chosen(skins: &[Skin]) -> HashMap<String, String> {
     m
 }
 
-/// The live set: slot -> the validated skin's bytes. Shared by the disc overlay and the settings overlay.
-#[derive(Default)]
-pub struct Mounted {
-    pub files: HashMap<String, Arc<[u8]>>,
-    /// Per slot: the verdict of the last check (Ok(joints) or the refusal), for the overlay and the log.
-    pub verdict: HashMap<String, Result<usize, String>>,
-}
-
-pub type Shared = Arc<Mutex<Mounted>>;
-
-/// Validate `skin` against the disc's costume and mount it (or unmount the slot with None). Returns the verdict.
-pub fn mount(sh: &Shared, vanilla: &mut dyn FnMut(&str) -> Option<Vec<u8>>, slot: &str, skin: Option<&Path>) -> Result<usize, String> {
-    let mut m = sh.lock().unwrap();
-    let Some(p) = skin else {
-        m.files.remove(slot);
-        m.verdict.remove(slot);
-        return Ok(0);
-    };
-    let r = (|| {
-        let b = std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
-        let v = vanilla(&slot_file(slot)).ok_or_else(|| format!("{} is not on the disc", slot_file(slot)))?;
-        let n = check(&v, &b)?;
-        Ok((n, b))
-    })();
-    let verdict = match r {
-        Ok((n, b)) => {
-            m.files.insert(slot.to_string(), b.into());
-            Ok(n)
-        }
-        Err(e) => {
-            m.files.remove(slot);
-            Err(e)
-        }
-    };
-    m.verdict.insert(slot.to_string(), verdict.clone());
-    verdict
-}
-
-/// Boot: the catalog's chosen skins, validated against the disc at `iso` (read once each). None when nothing is chosen.
-pub fn boot(iso: &str) -> Option<Shared> {
-    if let Ok(mut d) = melee_engine::gcm::Gcm::open(iso) {
-        crate::cosmetics_import::apply_pictures(&mut |f| d.read(f).ok());
-    }
-    // the old skins are slots of their own then (cosmetics_convert.rs)
-    if crate::cosmetics_convert::looks() {
-        return None;
-    }
-    let root = dir();
-    let skins = list(&root);
-    let pick = chosen(&skins);
-    if pick.is_empty() {
-        return None;
-    }
-    let sh: Shared = Default::default();
-    let mut disc = melee_engine::gcm::Gcm::open(iso).ok()?;
-    for (slot, name) in &pick {
-        let Some(s) = skins.iter().find(|s| &s.slot == slot && s.name.eq_ignore_ascii_case(name)) else {
-            eprintln!("cosmetics: {}: skin '{name}' is not in the catalog", slot_file(slot));
-            continue;
-        };
-        match mount(&sh, &mut |f| disc.read(f).ok(), slot, Some(&s.path)) {
-            Ok(n) => eprintln!("cosmetics: {} <- '{}' ({n} joints match)", slot_file(slot), s.name),
-            Err(e) => eprintln!("cosmetics: {} '{}' refused: {e} (the costume stays vanilla)", slot_file(slot), s.name),
-        }
-    }
-    Some(sh)
-}
-
 /// The settings overlay's rows for the costume pictures in `portraits/` (one toggle per slot, live).
 pub fn portrait_rows(rows: &mut Vec<crate::settings_overlay::Row>) {
     let mut slots: Vec<String> = crate::cosmetics_import::slot_pictures(&dir()).into_iter().map(|p| p.0).collect();
     slots.dedup();
     for slot in slots {
-        rows.push(crate::settings_overlay::Row::toggle_row(&format!("portrait_{slot}"), &format!("Pictures {}", slot_file(&slot).trim_end_matches(".dat")), true, "Portrait / stock icon (a selected skin's own picture wins). Render-only."));
+        rows.push(crate::settings_overlay::Row::toggle_row(&format!("portrait_{slot}"), &format!("Pictures {}", slot_file(&slot).trim_end_matches(".dat")), true, "Your portrait and stock icon."));
     }
 }
 
-/// The disc overlay answering the mounted slots (layered over the gdmods' overlay, if any).
-pub fn overlay(sh: Shared, under: Option<melee_engine::gcm::Overlay>) -> melee_engine::gcm::Overlay {
-    Box::new(move |path: &str| {
-        if let Some(slot) = slot_of(path) {
-            if let Some(b) = sh.lock().unwrap().files.get(&slot) {
-                return Some(b.to_vec());
-            }
-        }
-        under.as_ref().and_then(|u| u(path))
-    })
-}
-
-/// The skins mounted at this boot (the overlay's live set), for the settings overlay.
-static BOOTED: std::sync::OnceLock<Mutex<Option<Shared>>> = std::sync::OnceLock::new();
-
-pub fn set_booted(sh: Option<Shared>) {
-    *BOOTED.get_or_init(Default::default).lock().unwrap() = sh;
-}
-
-pub fn booted() -> Option<Shared> {
-    BOOTED.get().and_then(|m| m.lock().unwrap().clone())
-}
-
-/// `melee cosmetics list|import|select|portrait|check|unconvert`.
+/// `melee cosmetics list|import|portrait|check|unconvert`.
 pub fn cli(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -749,18 +653,6 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             println!("{} pictures {v}", slot_file(&slot));
             ExitCode::SUCCESS
         }
-        Some("select") => {
-            let (Some(slot), Some(name)) = (args.get(1).and_then(|s| slot_of(s).or_else(|| slot_of(&format!("{s}.dat")))), args.get(2)) else {
-                return fail("select PlXxYy.dat NAME|none".into());
-            };
-            if name != "none" && !list(&root).iter().any(|s| s.slot == slot && s.name.eq_ignore_ascii_case(name)) {
-                return fail(format!("no skin '{name}' for {}", slot_file(&slot)));
-            }
-            let mut s = crate::cfg::open();
-            s.set_str(&format!("skin_{slot}"), name);
-            println!("{} -> {name}", slot_file(&slot));
-            ExitCode::SUCCESS
-        }
         Some("check") => {
             let iso = match crate::iso_path(args) {
                 Ok(i) => i,
@@ -807,7 +699,7 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
                 Err(e) => fail(e.to_string()),
             }
         }
-        Some(o) => fail(format!("unknown command '{o}' (list, import, select, portrait, check, unconvert)")),
+        Some(o) => fail(format!("unknown command '{o}' (list, import, portrait, check, unconvert)")),
     }
 }
 

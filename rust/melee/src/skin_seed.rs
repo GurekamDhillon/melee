@@ -12,6 +12,9 @@ use melee_engine::skins_host::{hex32, SkinSource};
 use std::path::Path;
 use std::time::Duration;
 
+/// The list built into the exe (data only: ids, fighters, colours, hashes).
+const BUILTIN: &str = include_str!("../../../tools/rust-port/skins/alpha-seed.json");
+
 pub const MAX_SKINS: usize = 256;
 pub const MAX_BYTES: u64 = 100 << 20;
 pub const PACE: Duration = Duration::from_millis(350);
@@ -60,9 +63,6 @@ impl Marker {
     }
     pub fn save(&self, p: &Path) {
         let t = format!("{{\"list_version\": {}, \"done\": [{}]}}\n", self.list_version, self.done.iter().map(|h| format!("\"{h}\"")).collect::<Vec<_>>().join(", "));
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
         let _ = crate::nucleus::queue::write_atomic(p, t.as_bytes());
     }
 }
@@ -150,16 +150,47 @@ pub fn seed_skins(marker_path: &Path, list: Result<ApprovedList, String>, instal
     r
 }
 
+/// The built-in list, parsed (a bad file is a build bug: the unit test parses it).
+pub fn builtin() -> ApprovedList {
+    ApprovedList::parse(BUILTIN).unwrap_or_default()
+}
+
+/// The list as the §4 document (the cached copy).
+pub fn to_json(l: &ApprovedList) -> String {
+    use crate::nucleus::catalog::q;
+    let h = hex32;
+    let es: Vec<String> = l
+        .skins
+        .iter()
+        .map(|e| {
+            let (pf, ps) = match e.source.partner {
+                Some(p) => (p.nucleus_file.to_string(), q(&h(&p.sha256))),
+                None => ("null".into(), "null".into()),
+            };
+            format!(
+                "{{\"nucleus_mod\": {}, \"nucleus_file\": {}, \"sha256\": {}, \"partner_file\": {pf}, \"partner_sha256\": {ps}, \"character\": {}, \"colour\": {}, \"title\": {}, \"author\": {}, \"page_url\": {}, \"seed\": {}}}",
+                e.source.nucleus_mod,
+                e.source.nucleus_file,
+                q(&h(&e.source.sha256)),
+                e.character,
+                e.colour,
+                q(&e.title),
+                q(&e.author),
+                q(&e.page_url),
+                e.seed
+            )
+        })
+        .collect();
+    format!("{{\"v\": 1, \"list_version\": {}, \"skins\": [\n{}\n]}}\n", l.list_version, es.join(",\n"))
+}
+
 /// Resolve the approved list for seeding: live site list (saved to `<mods>/.skins/approved.json`), or cached /
 /// bundled list when the site returns HTTP 404. Offline or non-404 errors keep retrying on the next launch.
 pub(crate) fn resolve_seed_list(mods: &Path, site: Result<ApprovedList, String>) -> Result<ApprovedList, String> {
     let cache = mods.join(".skins").join("approved.json");
     match site {
         Ok(l) => {
-            if let Some(p) = cache.parent() {
-                let _ = std::fs::create_dir_all(p);
-            }
-            let _ = crate::nucleus::queue::write_atomic(&cache, crate::skin_drawer::to_json(&l).as_bytes());
+            let _ = crate::nucleus::queue::write_atomic(&cache, to_json(&l).as_bytes());
             Ok(l)
         }
         Err(e) if e.contains("HTTP 404") => Ok(saved_list(mods)),
@@ -170,7 +201,7 @@ pub(crate) fn resolve_seed_list(mods: &Path, site: Result<ApprovedList, String>)
 /// The site's last answer, else the bundled list.
 pub(crate) fn saved_list(mods: &Path) -> ApprovedList {
     let saved = std::fs::read_to_string(mods.join(".skins").join("approved.json")).ok().and_then(|t| ApprovedList::parse(&t).ok());
-    saved.unwrap_or_else(crate::skin_drawer::builtin)
+    saved.unwrap_or_else(builtin)
 }
 
 /// The launch's background run (on by default; `MELEE_SKIN_SEEDS=0` or `skin_seeds=0` disables): fetches the approved
@@ -180,7 +211,7 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
     if !crate::cfg::flag("skin_seeds", true) {
         return;
     }
-    let Some(mods) = mods.or_else(crate::skin_store::player_mods_dir) else { return };
+    let Some(mods) = mods.or_else(crate::skin_store::player_mods_dir).filter(|m| crate::data_home::may_write(m)) else { return };
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(move || {
         let _ = std::thread::Builder::new().name("skin seeds".into()).spawn(move || {
@@ -205,7 +236,6 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
                     })?;
                     let n = std::fs::metadata(st.cached(&s.sha256)).map_or(0, |m| m.len());
                     st.install(s).map_err(SeedErr::Other)?;
-                    crate::skin_drawer::note_installed_on_disk(&mods);
                     Ok(n)
                 },
                 // between downloads; and never during a netplay session (nucleus/mod.rs): a match waits it out
@@ -241,6 +271,30 @@ mod tests {
         let d = std::env::temp_dir().join(format!("skin_seed_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d.join(".skins").join("seeded.json")
+    }
+
+    #[test]
+    fn builtin_list_is_the_owners_seven_posts() {
+        let l = builtin();
+        assert_eq!(l.list_version, 1);
+        // 137 entries, 137 distinct hashes (as of 652ad4761)
+        assert_eq!(l.skins.len(), 137);
+        let mut posts: Vec<i64> = l.skins.iter().map(|e| e.source.nucleus_mod).collect();
+        posts.sort();
+        posts.dedup();
+        assert_eq!(posts, [16054, 16086, 16284, 16421, 16967, 16969, 17331]);
+        assert_eq!(l.skins.iter().filter(|e| e.source.partner.is_some()).count(), 5);
+        // data only: no skin bytes in the repo's list
+        assert!(BUILTIN.len() < 200_000 && !BUILTIN.contains("base64"));
+    }
+
+    #[test]
+    fn cached_copy_round_trips() {
+        let mut paired = e(4, true);
+        paired.source.partner = Some(melee_engine::skins_host::PartnerSource { nucleus_file: 99, sha256: [7; 32] });
+        paired.title = "Quote \" and \\ back".into();
+        let l = list(3, vec![paired, e(5, false)]).unwrap();
+        assert_eq!(ApprovedList::parse(&to_json(&l)).unwrap(), l);
     }
 
     #[test]
@@ -360,7 +414,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         // 404 without cache falls back to bundled list
         let got = resolve_seed_list(&d, Err("approved list: HTTP 404".into())).unwrap();
-        assert_eq!(got.skins.len(), crate::skin_drawer::builtin().skins.len());
+        assert_eq!(got.skins.len(), builtin().skins.len());
         // live site answer writes cache and wins
         let site = ApprovedList { list_version: 9, skins: vec![e(7, true)] };
         let got = resolve_seed_list(&d, Ok(site.clone())).unwrap();

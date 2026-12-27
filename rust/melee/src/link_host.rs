@@ -254,7 +254,7 @@ impl RetailPlay {
 
     fn link_status(&mut self, text: &str) {
         self.links.status = Some((text.to_string(), STATUS_TICKS));
-        self.ui_status(1, text);
+        log(text);
     }
 
     /// Fetch a ladder API document in the background; the job shows it as a screen.

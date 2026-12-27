@@ -36,16 +36,23 @@ pub fn requested(args: &[String]) -> Result<bool, &'static str> {
     if !matches!(v.as_str(), "on" | "1" | "true") {
         return Ok(false);
     }
-    for f in ["--replay", "--vanilla-only", "--online-test"] {
-        if args.iter().any(|a| a == f) {
-            return Err(match f {
-                "--replay" => "--replay",
-                "--vanilla-only" => "--vanilla-only",
-                _ => "--online-test",
-            });
-        }
+    match DISC_ONLY.into_iter().find(|f| args.iter().any(|a| a == f)) {
+        Some(f) => Err(f),
+        None => Ok(true),
     }
-    Ok(true)
+}
+
+/// The runs with the disc's own menus, whatever else is asked for.
+const DISC_ONLY: [&str; 3] = ["--replay", "--vanilla-only", "--online-test"];
+
+/// Whether the menus of this run have our rows by default: a player's play run that is not a replay's, a check's or a
+/// netplay session's.
+pub fn our_rows(args: &[String]) -> bool {
+    ours(PLAY_RUN.load(std::sync::atomic::Ordering::Relaxed), args)
+}
+
+fn ours(play: bool, args: &[String]) -> bool {
+    play && !args.iter().any(|a| ["--headless", "--netplay", "--spectate"].into_iter().chain(DISC_ONLY).any(|f| a == f))
 }
 
 /// The layer when nothing asks either way: on for a windowed play run, off for a headless one (its hashes and goldens
@@ -134,6 +141,15 @@ mod tests {
         assert_eq!(default_for(true, &a(&["play"])), "on", "on by default (owner, Dec 9)");
         assert_eq!(default_for(true, &a(&["play", "--headless"])), "off", "a headless run keeps the disc's menus");
         assert_eq!(default_for(false, &a(&["golden"])), "off", "other commands too");
+    }
+
+    #[test]
+    fn whose_menus_have_our_rows() {
+        assert!(ours(true, &a(&["play", "--iso", "x"])));
+        assert!(!ours(false, &a(&["play"])), "an agent's or a test's run, another command");
+        for f in ["--headless", "--replay", "--vanilla-only", "--online-test", "--netplay", "--spectate"] {
+            assert!(!ours(true, &a(&["play", f, "x"])), "{f}");
+        }
     }
 
     #[test]

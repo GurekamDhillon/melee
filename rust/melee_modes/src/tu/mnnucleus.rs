@@ -177,7 +177,7 @@ impl Drop for Picture {
 /// Texture memory was written, or is about to be freed.
 fn texels_changed(at: *mut u8, len: usize) {
     // `gxbridge::forget_range`, behind the hook the movie player uses
-    unsafe { melee_runtime::tu::lbmthp::ext::DCStoreRange(at.cast(), len as u32) };
+    melee_runtime::tu::lbmthp::ext::DCStoreRange(at.cast(), len as u32);
 }
 
 fn image_desc(image_ptr: *mut u8, w: usize, h: usize, format: u32) -> HSD_ImageDesc {

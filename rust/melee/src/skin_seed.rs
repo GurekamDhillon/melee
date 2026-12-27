@@ -162,12 +162,15 @@ pub(crate) fn resolve_seed_list(mods: &Path, site: Result<ApprovedList, String>)
             let _ = crate::nucleus::queue::write_atomic(&cache, crate::skin_drawer::to_json(&l).as_bytes());
             Ok(l)
         }
-        Err(e) if e.contains("HTTP 404") => {
-            let cached = std::fs::read_to_string(&cache).ok().and_then(|t| ApprovedList::parse(&t).ok());
-            Ok(cached.unwrap_or_else(crate::skin_drawer::builtin))
-        }
+        Err(e) if e.contains("HTTP 404") => Ok(saved_list(mods)),
         Err(e) => Err(e),
     }
+}
+
+/// The site's last answer, else the bundled list.
+pub(crate) fn saved_list(mods: &Path) -> ApprovedList {
+    let saved = std::fs::read_to_string(mods.join(".skins").join("approved.json")).ok().and_then(|t| ApprovedList::parse(&t).ok());
+    saved.unwrap_or_else(crate::skin_drawer::builtin)
 }
 
 /// The launch's background run (on by default; `MELEE_SKIN_SEEDS=0` or `skin_seeds=0` disables): fetches the approved
@@ -186,7 +189,9 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
             }
             let _s = melee_engine::arena::SysScope::enter();
             let st = crate::skin_store::Store::from_env(Some(mods.clone()));
-            let on_disk = crate::skin_store::installed_sources(&mods);
+            // a local copy of a seed does not count: other players cannot be shown it
+            let mut on_disk = crate::skin_store::installed_sources(&mods);
+            on_disk.retain(|s| !s.is_local());
             let list = resolve_seed_list(&mods, crate::skin_exchange::fetch_approved(&crate::ladder_api::base()));
             seed_skins(
                 &mods.join(".skins").join("seeded.json"),

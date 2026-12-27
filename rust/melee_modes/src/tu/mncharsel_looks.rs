@@ -233,6 +233,15 @@ pub(super) unsafe fn close_all(why: &str) {
     (0..4).for_each(|p| close(p, why));
 }
 
+pub(super) unsafe fn exit() {
+    close_all("exit");
+    if looks::shared() {
+        // both machines' logs say the same here (page_check.sh pair)
+        let worn: Vec<u8> = (0..doors()).filter(|d| kind_of(*d) != 3).map(|d| (*door(d)).costume).collect();
+        eprintln!("looks: shared select left, colours {worn:?}");
+    }
+}
+
 /// Every frame of the select, before anything else reads the pads.
 pub(super) unsafe fn frame() {
     AGE = AGE.saturating_add(1);

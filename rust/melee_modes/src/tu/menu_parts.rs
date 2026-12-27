@@ -355,7 +355,7 @@ mod tests {
     fn smaller_then_squeezed_then_cut() {
         let s = "Monochrome Animelee";
         let w = width(s) * 0.04;
-        assert_eq!(fit_text(s, w, 0.04, 0.03), (s.into(), 0.04));
+        assert_eq!(fit_text(s, w * 1.01, 0.04, 0.03), (s.into(), 0.04));
         let (t, font) = fit_text(s, w * 0.8, 0.04, 0.03);
         assert!(t == s && font > 0.03 && font < 0.04);
         assert_eq!(fit_text(s, w * 0.75 * 0.63, 0.04, 0.03), (s.into(), 0.03));

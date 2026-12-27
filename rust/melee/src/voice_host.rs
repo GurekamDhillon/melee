@@ -13,8 +13,8 @@
 
 use melee_platform::PadSystem;
 use melee_types::PADStatus;
-use melee_voice::Vec2;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use melee_voice::{Vec2, MUTE_SEEN, MUTE_WAS, SESSION_WAS};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use winit::keyboard::KeyCode;
 
@@ -174,10 +174,6 @@ pub fn keys() -> (Option<KeyCode>, Option<KeyCode>) {
 }
 
 // ---- each tick ------------------------------------------------------------------------------------------------------
-
-static MUTE_WAS: AtomicBool = AtomicBool::new(false);
-static MUTE_SEEN: AtomicU32 = AtomicU32::new(0);
-static SESSION_WAS: AtomicBool = AtomicBool::new(false);
 
 /// The mute key is voice chat's while a voice session runs (the practice overlays' F5 then waits: practice.rs).
 pub fn owns_key(k: KeyCode) -> bool {

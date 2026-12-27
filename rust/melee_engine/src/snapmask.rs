@@ -17,7 +17,7 @@
 //! `tools/rust-port/strip_snapmask.sh`), keyed by the GNU build-id both share (v2 below). Elsewhere `None`.
 
 /// Crates whose objects are host-only even though their names match the game prefix.
-const HOST_CRATES: &[&str] = &["melee_platform", "melee_audio", "melee_gx", "melee_fptrace", "melee_hoststate"];
+const HOST_CRATES: &[&str] = &["melee_platform", "melee_audio", "melee_gx", "melee_fptrace", "melee_hoststate", "melee_voice"];
 
 /// The host-only bytes of the static ranges, as a rollback load and MELEE_SNAP_CHECK see them: pages with no game
 /// byte are skipped whole, pages that mix game and host objects are visited only in their game spans. Indexed like
@@ -532,6 +532,8 @@ mod tests {
         assert!(is_game_crate("melee_world") && !is_game_crate("std") && !is_game_crate("melee_audio"));
         // the online select's host-written state (melee_hoststate) is never rewound
         assert!(!is_game_crate("melee_hoststate") && is_game_crate("melee_modes"));
+        // the microphone mute: a rollback to before the key press must not undo it
+        assert!(!is_game_crate("melee_voice"));
     }
 
     #[test]

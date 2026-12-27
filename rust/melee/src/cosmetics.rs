@@ -613,6 +613,10 @@ pub fn boot(iso: &str) -> Option<Shared> {
     if let Ok(mut d) = melee_engine::gcm::Gcm::open(iso) {
         crate::cosmetics_import::apply_pictures(&mut |f| d.read(f).ok());
     }
+    // the old skins are slots of their own then (cosmetics_convert.rs)
+    if crate::cosmetics_convert::looks() {
+        return None;
+    }
     let root = dir();
     let skins = list(&root);
     let pick = chosen(&skins);
@@ -666,7 +670,7 @@ pub fn booted() -> Option<Shared> {
     BOOTED.get().and_then(|m| m.lock().unwrap().clone())
 }
 
-/// `melee cosmetics list|import|select|check`.
+/// `melee cosmetics list|import|select|portrait|check|unconvert`.
 pub fn cli(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -679,11 +683,18 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
         Some("list") | None => {
             let skins = list(&root);
             let pick = chosen(&skins);
+            let mods = crate::skin_store::player_mods_dir();
+            let slots = mods.as_ref().and_then(|m| crate::cosmetics_convert::Record::load(m).ok()).unwrap_or_default();
             println!("catalog {} ({} skins)", root.display(), skins.len());
             for s in &skins {
                 let on = pick.get(&s.slot).is_some_and(|n| n.eq_ignore_ascii_case(&s.name));
                 let pics: Vec<&str> = ["csp", "stock"].into_iter().filter(|k| s.path.with_extension(format!("{k}.png")).is_file()).collect();
-                println!("  {} {:<12} {}{}", if on { "*" } else { " " }, slot_file(&s.slot), s.name, if pics.is_empty() { String::new() } else { format!(" [{}]", pics.join(", ")) });
+                let slot = slots.items.iter().rfind(|i| i.file == crate::cosmetics_convert::file_of(s)).map_or(String::new(), |i| match &i.made {
+                    Ok(id) if mods.as_ref().is_some_and(|m| m.join(id).is_dir()) => format!(" -> {id}"),
+                    Ok(id) => format!(" -> {id} (removed)"),
+                    Err(why) => format!(" -> no slot: {why}"),
+                });
+                println!("  {} {:<12} {}{}{slot}", if on { "*" } else { " " }, slot_file(&s.slot), s.name, if pics.is_empty() { String::new() } else { format!(" [{}]", pics.join(", ")) });
             }
             for (slot, k, _) in crate::cosmetics_import::slot_pictures(&root) {
                 println!("    {:<12} {k} picture (portrait_{slot}={})", slot_file(&slot), crate::cfg::text(&format!("portrait_{slot}")).unwrap_or_else(|| "on".into()));
@@ -768,7 +779,20 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             }
             if bad > 0 { ExitCode::from(2) } else { ExitCode::SUCCESS }
         }
-        Some(o) => fail(format!("unknown command '{o}' (list, import, select, portrait, check)")),
+        Some("unconvert") => {
+            let Some(mods) = crate::skin_store::player_mods_dir() else { return fail("no mods folder".into()) };
+            match crate::cosmetics_convert::unconvert(&mods) {
+                Ok(ids) => {
+                    ids.iter().for_each(|id| println!("moved {id} to .removed"));
+                    if crate::nucleus::install::subdirs(&mods).iter().any(|d| d.starts_with("skins-local-")) {
+                        println!("the rest go at the next launch: a game has them open");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e.to_string()),
+            }
+        }
+        Some(o) => fail(format!("unknown command '{o}' (list, import, select, portrait, check, unconvert)")),
     }
 }
 

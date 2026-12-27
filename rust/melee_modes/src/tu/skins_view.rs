@@ -17,6 +17,12 @@ pub static mut NAME: Option<fn(i32, i32) -> Option<&'static str>> = None;
 /// skins_host `OwnSourceCK(..).is_some()`: the skin's skeleton passed, so its wearer may show it online (sent to the
 /// other player only when it came from Nucleus).
 pub static mut ONLINE_SAFE: Option<fn(i32, i32) -> bool> = None;
+/// melee cosmetics_convert.rs, by external character: (retail colour, the costume that takes its place).
+pub static mut PICKS: Option<fn(i32) -> Vec<(u8, u8)>> = None;
+/// The player took a picked costume off.
+pub static mut DROP_PICK: Option<fn(i32, u8)> = None;
+/// The old skins that could not become slots: (name, reason).
+pub static mut BROKEN: Option<fn(i32) -> Vec<(String, String)>> = None;
 /// skins_host `generation()`: monotonically incremented whenever skin rows change.
 pub static mut GENERATION: Option<fn() -> u64> = None;
 

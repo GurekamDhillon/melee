@@ -187,3 +187,36 @@ fn the_music_stream_plays_through_every_block() {
     assert!((400..=460).contains(&sounding), "stream sounded for {sounding} sub-frames");
     assert!(!s.stream_check(), "the stream did not end at its last block");
 }
+
+/// A fighter's voice starts with a stop of its track (ft0881 `voice`: ft_80088770, then lbAudioAx_80023870). A rollback
+/// that runs that frame again makes the same stop, and it must not reach the voice the first run started: the rerun's
+/// start is answered with that voice and starts nothing.
+#[test]
+fn a_rerun_voice_start_keeps_its_voice() {
+    use melee_audio::sim;
+    const TRACK: i32 = 31;
+    let voice = || {
+        sim::lbaudioax_80023870(0x83D61, 0, 0x40, TRACK);
+        sim::lbaudioax_80023870(0, 0x7F, 0x40, TRACK)
+    };
+    sim::install(booted(vec![]));
+    sim::net_audio_on(true, true);
+    sim::net_frame_begin(10, false);
+    let first = voice();
+    sim::with(|s| run(s, 4)); // keyed on by the script
+    sim::net_frame_begin(11, false);
+    for f in [10, 11] {
+        sim::net_frame_begin(f, true);
+        if f == 10 {
+            assert_eq!(voice(), first, "the rerun starts nothing");
+        }
+    }
+    sim::net_frame_begin(12, false);
+    assert!(sim::sfx_check(first), "the rerun's stop silenced the voice");
+    // the next voice still replaces it
+    let next = voice();
+    sim::with(|s| run(s, 4));
+    assert!(!sim::sfx_check(first) && sim::sfx_check(next));
+    sim::net_audio_on(false, false);
+    sim::uninstall();
+}

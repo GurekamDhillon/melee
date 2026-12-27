@@ -330,6 +330,13 @@ pub(crate) fn net_start_repeat(id: i32, track: i32) -> (bool, Option<i32>) {
     })
 }
 
+/// Whether the voice `handle` is a start the running resimulation has not come to (again) yet. A fighter's voice first
+/// stops its track (ft0881 `voice`): the rerun of that stop would silence the voice the first run started right after it,
+/// and the start that follows is only answered with its handle.
+pub(crate) fn net_start_pending(handle: i32) -> bool {
+    NET.with(|n| n.borrow().starts.iter().flatten().any(|e| e.tentative && e.handle == handle))
+}
+
 /// Record a start made in the current frame (after [`net_start_repeat`] found none). Repeats counted in the old mode
 /// are not recorded again.
 pub(crate) fn net_start_made(id: i32, track: i32, handle: i32, repeat: bool) {

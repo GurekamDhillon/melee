@@ -11,7 +11,8 @@
 //! - a portable install: `portable.txt` next to the exe, or `MELEE_PORTABLE=1`;
 //! - the YouGame sandbox (its data folder is the app's);
 //! - agent and test runs (`MELEE_INPUT=n`, a hidden window, a pad script, `--headless`): never the owner's card,
-//!   settings or Slippi login; and the player's mods folder is read, never changed ([`settle_mods`]).
+//!   settings or Slippi login; and a player's settings.cfg beside the exe and mods folder are read, never changed
+//!   ([`may_save_settings`], [`settle_mods`]).
 //!
 //! Nothing is moved or copied: an existing card or settings file next to an exe stays where it is.
 use std::path::{Path, PathBuf};
@@ -214,6 +215,12 @@ pub const READS_ONLY: &str = "this run only reads the mods folder (MELEE_MODS_DI
 
 pub fn may_write(p: &Path) -> bool {
     !matches!(READ_ONLY.get(), Some(Some(d)) if p.starts_with(d))
+}
+
+/// Whether this run may save settings: a player's may, any other one only into a file it was given.
+pub fn may_save_settings() -> bool {
+    let env = |k: &str| std::env::var(k).ok();
+    cfg!(test) || env("MELEE_SETTINGS_CFG").is_some_and(|v| !v.is_empty()) || !agent_run(&std::env::args().skip(1).collect::<Vec<_>>(), &env)
 }
 
 /// The defaults for a run under `home` (`login`: the Slippi Launcher's user.json when it exists), as (name, value).

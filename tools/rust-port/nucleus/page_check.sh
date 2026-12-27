@@ -14,8 +14,8 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #            exe, on a quiet machine
 #   match    a visit, then the real menus to a VS match on Final Destination: 600 frames of it run
 #   norand   the sources of the page and the list never call the game's random numbers
-#   hidden   a hidden run that was given no folder of its own, beside a copy of the exe with a mods and a Cosmetics folder:
-#            both stay as they were, byte for byte (needs COSTUMES, see below)
+#   hidden   a hidden run that was given no folder of its own, beside a copy of the exe with a mods and a Cosmetics folder
+#            and a settings.cfg: they stay as they were, byte for byte, also when it changes a setting (needs COSTUMES, see below)
 #   visit NAME   (not by default) plays NAME_pad.txt (pad_keys.py) on port 1 and NAME_pad2.txt, if there is one, on port 2, with settings
 #            files of its own and no real restart: each "# want: TEXT" line of NAME_pad.txt is in the log, and every page
 #            closes with nothing left. LAB_WASM (default build/mods/lab.wasm) is the LAB's mod, for the LAB row;
@@ -137,13 +137,16 @@ while [ $# -gt 0 ]; do
     costumes hidden || continue
     d="$out/hidden"; h="$d/player"; mkdir -p "$h/mods/.removed" "$h/mods/gone/files" "$h/mods/.staging-new-x" "$h/Cosmetics/skins/plfxnr"
     cp "$exe" "$h/"; printf 'x' >"$h/mods/gone/files/x.dat"; printf 'gone\n' >"$h/mods/.removed/pending.txt"; printf 'other\n' >"$h/mods/enabled.txt"
+    printf 'music=100\n' >"$h/settings.cfg"
     for n in 1 2; do stamp "$COSTUMES/PlFxNr.dat" $n "$h/Cosmetics/skins/plfxnr/Old$n.dat"; done
-    { to_portrait; printf '3 0100 0 0\n300 0000 0 0\n'; } >"$d/pad.txt"
-    tree() { (cd "$h" && find mods Cosmetics -printf '%p %y %T@\n' && find mods Cosmetics -type f -exec sha256sum {} +) | sort; }
+    # the list, then the small list of settings: music down
+    { to_portrait; printf '3 0100 0 0\n300 0000 0 0\n3 0200 0 0\n60 0000 0 0\n3 1004 0 0\n60 0000 0 0\n3 0004 0 0\n20 0000 0 0\n3 0001 0 0\n60 0000 0 0\n'; } >"$d/pad.txt"
+    tree() { (cd "$h" && find mods Cosmetics settings.cfg -printf '%p %y %T@\n' && find mods Cosmetics settings.cfg -type f -exec sha256sum {} +) | sort; }
     before=$(tree)
-    exe="$h/$(basename "$exe")" play_looks hidden 900 --headless MELEE_MODS_DIR= MELEE_NUCLEUS_DIR= MELEE_SKIN_SEEDS=1 MELEE_SKIN_PLFXNR=Old1
+    exe="$h/$(basename "$exe")" play_looks hidden 1200 --headless MELEE_MODS_DIR= MELEE_NUCLEUS_DIR= MELEE_SKIN_SEEDS=1 MELEE_SKIN_PLFXNR=Old1
     grep -aq "^looks: open" "$d/run.log" && ok "the list was used" || bad "no list opened"
-    [ "$(tree)" = "$before" ] && ok "the player's folders are as they were" || bad "the player's folders changed: $(diff <(echo "$before") <(tree) | grep '^[<>]' | cut -d' ' -f2,3 | sort -u | head -5 | tr '\n' ' ')"
+    grep -aq "settings overlay: music = " "$d/run.log" && ok "a setting was changed" || bad "no setting was changed"
+    [ "$(tree)" = "$before" ] && ok "the player's folders and settings are as they were" || bad "the player's folders or settings changed: $(diff <(echo "$before") <(tree) | grep '^[<>]' | cut -d' ' -f2,3 | sort -u | head -5 | tr '\n' ' ')"
     ;;
   norand)
     src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/*looks.rs "$src"/{nucleus_page,menu_parts,menu_list,menu_rows,mnrows,mnsettings,mnreplays,mndirect}.rs)

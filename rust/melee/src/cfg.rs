@@ -20,6 +20,9 @@ type Change = Box<dyn FnOnce(&mut Settings) + Send>;
 static WORKER: SysStatic<Option<mpsc::Sender<Change>>> = SysStatic::new(|| None);
 
 fn apply(change: Change) {
+    if !crate::data_home::may_save_settings() {
+        return eprintln!("settings: not saved in this run (MELEE_SETTINGS_CFG gives it a file of its own)");
+    }
     let mut s = Settings::open_default();
     change(&mut s);
     if !s.last_save_ok() {

@@ -8,6 +8,7 @@
 
 use crate::cosmetics::{class_like, classical_scale_free, Archive, Walk, JOBJ_CLASSICAL_SCALE, JOBJ_PTCL, JOBJ_SPLINE, MAX_OBJS, RENDER_FLAGS};
 use crate::skin_share::{Cache, Entry};
+use melee_data::modreg;
 use melee_engine::dat_custom::Bounds;
 use melee_runtime::jobj::{make_matrix_local, JOBJ_USE_QUATERNION};
 use melee_runtime::mtx::{Quaternion, Vec3};
@@ -662,13 +663,22 @@ pub fn verdict(mods: &Path, name: &str, file: &Path, disc: &mut dyn FnMut(&str) 
     Verdict { sha256, why: answer.unwrap_or(Err(UNKNOWN)).err() }
 }
 
-/// Every file of the mod is a stage file that changes only the look.
+/// Every file of the mod is a stage file that changes only the look, and its mod.json brings nothing more.
 #[allow(dead_code)] // the search on Slippi asks
 pub fn mod_is_looks_only(mods: &Path, id: &str, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> bool {
     let (dir, mut files) = (mods.join(id), Vec::new());
+    let (mut set, mut m) = (modreg::ModSet::default(), modreg::Mod { id: id.into(), ..Default::default() });
+    set.load_meta(&mut m, &dir);
+    // a mod.json can bring clips and scripts, costumes (kind "skin") and a scene to start, which this game does not read yet
+    let more = m.kind == b"skin" || !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || !m.autostart.is_empty();
+    // where the reader says that something is wrong with the file
+    let wrong = !set.log.is_empty() || !m.anim_override_errors.is_empty() || !m.script_override_errors.is_empty() || !m.engine_miss.is_empty();
+    if more || wrong {
+        return false;
+    }
     crate::nucleus::install::list_files(&dir, "", 0, &mut files);
     files.retain(|f| f != "mod.json");
-    let stage = |f: &str| f.strip_prefix("files/").filter(|n| melee_data::modreg::skin_file_retail(n.as_bytes()) >= 0).map(str::to_string);
+    let stage = |f: &str| f.strip_prefix("files/").filter(|n| modreg::skin_file_retail(n.as_bytes()) >= 0).map(str::to_string);
     let Some(names) = files.iter().map(|f| stage(f)).collect::<Option<Vec<_>>>() else { return false };
     !names.is_empty() && names.iter().all(|n| verdict(mods, n, &dir.join("files").join(n), disc).why.is_none())
 }
@@ -1070,6 +1080,41 @@ mod tests {
         std::fs::remove_file(mods.0.join("m/files/GrOp.dat")).unwrap();
         mods.put("m/main.lua", "");
         assert!(!mod_is_looks_only(&mods.0, "m", &mut disc), "a script");
+    }
+
+    #[test]
+    fn a_mod_json_that_brings_more_is_no_look() {
+        use crate::nucleus::install::{install_loose, Env, LooseIn, Post};
+        let mods = Tmp::new("stage-mod-json");
+        let mut disc = |n: &str| (n == "GrOp.dat").then(|| Stage::new().dat());
+        // the second look of a stage names the first one as a conflict
+        for id in [1, 2] {
+            let post = Post { id, title: "Look", author: "", page: "", updated: "", installed_at: String::new() };
+            let file = LooseIn { file_id: 1, cat: crate::nucleus::catalog::FC_STAGE, filename: String::new(), stem: "GrOp.dat".into(), data: Stage::new().dat() };
+            install_loose(&mods.0, &post, &[file], &mut Env { reference: &mut disc, gate: &|_| Ok(()) }, &mut |_| ()).unwrap();
+        }
+        let mut look = || mod_is_looks_only(&mods.0, "nucleus-2-stage-grop", &mut disc);
+        assert!(look(), "as the installer writes it");
+        let passed: Vec<_> = [
+            r#"{"kind": "skin"}"#,
+            r#"{"anim_overrides": [{"fighter": "fox", "clip": "a", "file": "a.dat"}]}"#,
+            r#"{"script_overrides": [{"fighter": "fox", "clip": {"row": 1}, "file": "a.dat"}]}"#,
+            r#"{"autostart": "maze=7,12"}"#,
+            // the reader finds something wrong with these
+            r#"{"anim_overrides": [{}]}"#,
+            r#"{"script_overrides": [{}]}"#,
+            r#"{"engine": {"none": 1}}"#,
+            r#"{"kind": "none"}"#,
+            r#"{"id": "none"}"#,
+            r#"{"name": "none""#,
+        ]
+        .into_iter()
+        .filter(|json| {
+            mods.put("nucleus-2-stage-grop/mod.json", json);
+            look()
+        })
+        .collect();
+        assert!(passed.is_empty(), "{passed:#?}");
     }
 
     /// Every stage file of the disc against itself, then real skins. Needs `GW_ISO_VANILLA` and `MELEE_SKIN_CORPUS`, a

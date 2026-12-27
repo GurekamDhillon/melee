@@ -726,7 +726,8 @@ impl ModSet {
         s
     }
 
-    fn load_meta(&mut self, m: &mut Mod, moddir: &Path) {
+    /// Reads the mod.json in `moddir` into `m`; what is wrong with it goes to the log.
+    pub fn load_meta(&mut self, m: &mut Mod, moddir: &Path) {
         let files = moddir.join("files");
         if files.is_dir() {
             m.payload = files;

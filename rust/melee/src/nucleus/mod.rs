@@ -707,7 +707,7 @@ fn view_thread(sh: Arc<Shared>) {
 fn rescan(sh: &Shared) {
     let _one = sh.scan.lock();
     let loaded = sh.lock().loaded_mods.clone();
-    let mods = installed::scan(&sh.mods, &loaded);
+    let mods = installed::scan(&sh.mods, &loaded, &sh.iso);
     let mut g = sh.lock();
     if g.mods != mods {
         g.mods = mods;

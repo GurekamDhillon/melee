@@ -17,6 +17,7 @@
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
 use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
+use crate::stage_looks::is_look;
 use std::path::Path;
 
 /// The game's own files, read off the game thread (the worker's own disc handle).
@@ -263,13 +264,18 @@ pub fn enabled_edit(mods: &Path, on: &[String], off: &[String]) -> std::io::Resu
     let old = enabled_text(mods)?;
     on.iter().try_for_each(|id| keep(mods, id).map(|_| ()))?;
     let old = match old {
-        None if off.is_empty() => return Ok(()),
+        None if off.is_empty() => {
+            crate::stage_looks::changed(mods);
+            return Ok(());
+        }
         t => t.unwrap_or_else(|| subdirs(mods).iter().filter(|n| !n.eq_ignore_ascii_case("targettest")).map(|n| format!("{n}\n")).collect()),
     };
     // a comment outlives the mod it stood behind
     let mut lines: Vec<&str> = old.lines().map(|l| if has(off, line_id(l)) { l.find('#').map_or("", |h| &l[h..]) } else { l }).filter(|l| !l.is_empty()).collect();
     lines.extend(on.iter().map(String::as_str).filter(|id| !old.lines().any(|l| line_id(l).eq_ignore_ascii_case(id))));
-    super::queue::write_atomic(&mods.join("enabled.txt"), (lines.join("\n") + "\n").as_bytes())
+    super::queue::write_atomic(&mods.join("enabled.txt"), (lines.join("\n") + "\n").as_bytes())?;
+    crate::stage_looks::changed(mods);
+    Ok(())
 }
 
 /// Turn a mod on; the others that replace the same files (`over`, from [`conflicts`]) go off: the newest wins. Returns
@@ -287,9 +293,12 @@ pub fn turn_on(mods: &Path, id: &str, over: Vec<String>) -> std::io::Result<Vec<
 
 /// The mods that cannot be on with an installed one.
 pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
+    if is_look(id) {
+        return Vec::new();
+    }
     let (targets, own) = replaces(mods, id);
     let theirs = find_conflicts(mods, id, &targets);
-    subdirs(mods).into_iter().filter(|n| has(&own, n) || has(&theirs, n)).collect()
+    subdirs(mods).into_iter().filter(|n| !is_look(n) && has(&own, n) || has(&theirs, n)).collect()
 }
 
 fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
@@ -324,11 +333,12 @@ fn replaces(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
     (files, arr(j.get("conflicts")))
 }
 
-/// Other mod folders that replace any of `targets`, whatever the capitals, or that list `id` as a conflict.
+/// Other mod folders that replace any of `targets`, whatever the capitals, or that list `id` as a conflict. Never a
+/// stage's look: those take turns, and go before what is mounted.
 fn find_conflicts(mods: &Path, id: &str, targets: &[String]) -> Vec<String> {
     subdirs(mods)
         .into_iter()
-        .filter(|n| !n.eq_ignore_ascii_case(id))
+        .filter(|n| !n.eq_ignore_ascii_case(id) && !is_look(n))
         .filter(|n| {
             let (theirs, conf) = replaces(mods, n);
             targets.iter().any(|t| has(&theirs, t)) || has(&conf, id)
@@ -669,14 +679,13 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
                 targets.push(t);
             }
         }
-        let conf = find_conflicts(mods, &mod_id, &targets);
+        let conf = if cat == "stage" { Vec::new() } else { find_conflicts(mods, &mod_id, &targets) };
         let desc = format!(
             "By {}. From SSBM Nucleus: {}/post/{}.{}",
             if post.author.is_empty() { "unknown" } else { post.author },
             catalog::SITE,
             post.id,
             match cat {
-                "stage" => " Online, both players need the same skin for the stage to be offered.",
                 "menu" => " Menu files are global: one active per file.",
                 _ => "",
             }
@@ -715,7 +724,12 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
         return Err(if first_err.is_empty() { "Nothing in this post could be installed.".into() } else { first_err });
     }
     let note = turned_off(&off);
-    let msg = format!("Installed {installed} mod{}. Restart the game to use {}. {note}", if installed == 1 { "" } else { "s" }, if installed == 1 { "it" } else { "them" });
+    let when = match installed {
+        _ if plans.iter().all(|p| p.kind == "stage") => crate::stage_looks::WHEN,
+        1 => "Restart the game to use it.",
+        _ => "Restart the game to use them.",
+    };
+    let msg = format!("Installed {installed} mod{}. {when} {note}", if installed == 1 { "" } else { "s" });
     Ok(Done { msg: msg.trim_end().into(), note, good: installed, bad: input.len() - plans.len() + wanted - installed })
 }
 
@@ -882,6 +896,22 @@ mod tests {
         let r = install_bundle(&t.0, &post(3), crate::cosmetics_import::Zip::parse(zip).unwrap(), &mut env, &mut |_| {}).unwrap();
         assert_eq!((r.note.as_str(), r.good), ("Turned off Fast Waltz: it replaces the same file.", 1));
         assert!(!enabled_query(&t.0, "nucleus-2-audio").unwrap() && enabled_query(&t.0, "pack").unwrap());
+    }
+    #[test]
+    fn stage_looks_stay_on_together() {
+        let t = super::super::installed::tests::Tmp::new("looks");
+        let game = dat(&["map_head", "coll_data", "grGroundParam"]);
+        let look = |id| install_loose(&t.0, &post(id), &[LooseIn { file_id: 1, cat: FC_STAGE, filename: "GrOp.dat".into(), stem: "GrOp.dat".into(), data: game.clone() }], &mut Env { reference: &mut |p| (p == "GrOp.dat").then(|| game.clone()), gate: &|_| Ok(()) }, &mut |_| {}).unwrap();
+        // one from an older install names the other as a conflict; one is mounted by hand
+        t.put("by-hand/files/GrOp.dat", "x");
+        t.put("nucleus-1-stage-grop/mod.json", r#"{"kind":"stage","conflicts":["nucleus-2-stage-grop"],"nucleus":{"id":1}}"#);
+        t.put("nucleus-1-stage-grop/files/GrOp.dat", "x");
+        t.put("enabled.txt", "by-hand\nnucleus-1-stage-grop\n");
+        assert_eq!((look(2).note, look(3).msg.contains("Restart")), (String::new(), false));
+        for id in ["nucleus-1-stage-grop", "nucleus-3-stage-grop", "by-hand"] {
+            assert!(turn_on(&t.0, id, conflicts(&t.0, id)).unwrap().is_empty());
+        }
+        assert_eq!(t.on(), ["by-hand", "nucleus-1-stage-grop", "nucleus-2-stage-grop", "nucleus-3-stage-grop"]);
     }
     #[test]
     fn a_crash_between_renames_loses_nothing() {

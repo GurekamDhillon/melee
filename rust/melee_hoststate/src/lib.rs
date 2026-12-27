@@ -18,6 +18,8 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU64};
 pub static SELECT_SESSION: AtomicU64 = AtomicU64::new(0);
 /// Rollback games alive in this process (`slippi_css::RollbackLive`).
 pub static ROLLBACK_LIVE: AtomicU32 = AtomicU32::new(0);
+/// Matches set up so far (`melee_engine::swaps::match_no`): a rollback in one must not count it again.
+pub static MATCHES: AtomicU32 = AtomicU32::new(0);
 /// `slippi_css::ONLINE`'s cell (a `Mutex<Online>` on the system heap), set once.
 pub static SELECT_ONLINE: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 /// `slippi_css::USER`'s cell.

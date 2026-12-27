@@ -1571,7 +1571,7 @@ pub fn drain_pending() -> Result<usize, &'static str> {
     if pending_skins() == 0 {
         return Ok(0);
     }
-    rebuild_guard(launched_or_loaded(), rollback_live())?;
+    between_matches()?;
     let taken: Vec<SkinMod> = PENDING.with(|q| q.drain(..).collect());
     let n = taken.len();
     if engine_has_costumes() {
@@ -1789,8 +1789,18 @@ fn rollback_live() -> bool {
     melee_hoststate::ROLLBACK_LIVE.load(core::sync::atomic::Ordering::SeqCst) > 0
 }
 
+/// No match is on and no rollback game is alive.
+pub fn between_matches() -> Result<(), &'static str> {
+    rebuild_guard(launched_or_loaded(), rollback_live())
+}
+
+/// No rollback game is alive.
+pub fn no_session() -> Result<(), &'static str> {
+    rebuild_guard(false, rollback_live())
+}
+
 fn rebuild_allowed() -> Result<(), &'static str> {
-    rebuild_guard(launched_or_loaded(), rollback_live())?;
+    between_matches()?;
     if engine_has_costumes() {
         return Err("needs a restart");
     }
@@ -2047,7 +2057,7 @@ pub fn install() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! pc/tests/skins_core_test.c (the core) and gw_skins_tests.inc test_skins_parse (the mod.json reader).
     use super::*;
 
@@ -2606,7 +2616,7 @@ mod tests {
     // ---- the per-port presentation override (Task 3) ----
 
     /// The tests that install a registry share the process statics.
-    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn src(n: u8) -> SkinSource {
         SkinSource { nucleus_mod: 1, nucleus_file: n as i64, sha256: [n; 32], partner: None }

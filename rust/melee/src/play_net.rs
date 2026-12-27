@@ -1391,11 +1391,11 @@ fn mods_content_for(m: &crate::mods::Mods, order: &[usize], mode: melee_data::ne
     Ok(out)
 }
 
-/// Rule-4-shareable pure skin mods (no gameplay overrides, no geno.json, no non-`skins/` disc files) are cosmetic
-/// only and excluded from GD-netplay and spectate identity matching.
-fn is_excluded_skin_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
+/// Rule-4-shareable pure skin mods (no gameplay overrides, no geno.json, no non-`skins/` disc files) and stage files
+/// that pass the looks-only check are cosmetic only and excluded from GD-netplay and spectate identity matching.
+fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
     let md = &m.set.mods[idx];
-    if md.kind_str() != "skin" || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
+    if !matches!(md.kind_str().as_str(), "skin" | "stage") || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
         return false;
     }
     let root = if md.payload_is_mod_dir {
@@ -1403,7 +1403,13 @@ fn is_excluded_skin_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) ->
     } else {
         md.payload.parent().map(|p| p.to_path_buf()).unwrap_or_default()
     };
-    if root.join("geno.json").exists() || !m.files_in_skins_only(idx) {
+    if root.join("geno.json").exists() {
+        return false;
+    }
+    if md.kind_str() == "stage" {
+        return crate::stage_looks::mod_is_looks_only(&m.dir, &md.id_str(), iso);
+    }
+    if !m.files_in_skins_only(idx) {
         return false;
     }
     crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
@@ -1450,7 +1456,7 @@ pub fn mods_identity_mode(args: &[String], mode: melee_data::netid::Mode) -> Res
         .order
         .iter()
         .copied()
-        .filter(|&idx| !is_excluded_skin_mod(&m, idx, iso.as_deref()))
+        .filter(|&idx| !is_cosmetic_mod(&m, idx, iso.as_deref()))
         .collect();
     if kept.is_empty() {
         return no_mods();
@@ -3676,6 +3682,15 @@ mod skin_identity_tests {
 
         let args_disc = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-disc".into()];
         assert_ne!(mods_identity_mode(&args_disc, melee_data::netid::Mode::Force).unwrap().0, 0);
+
+        // a stage's look is only this machine's; the same file mounted by hand is checked
+        for (id, none) in [("nucleus-5-stage-grnba", true), ("by-hand", false)] {
+            std::fs::create_dir_all(d.join(id).join("files")).unwrap();
+            std::fs::write(d.join(id).join("files/GrNBa.dat"), b"no stage at all").unwrap();
+            std::fs::write(d.join(id).join("mod.json"), r#"{"kind":"stage","nucleus":{"id":5}}"#).unwrap();
+            let args = vec!["--mods".into(), d.display().to_string(), "--enable".into(), id.into()];
+            assert_eq!(mods_identity_mode(&args, melee_data::netid::Mode::Force).unwrap().0 == 0, none, "{id}");
+        }
 
         let _ = std::fs::remove_dir_all(&d);
     }

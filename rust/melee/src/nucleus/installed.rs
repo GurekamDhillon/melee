@@ -4,6 +4,7 @@ use super::catalog;
 use super::install::{conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
+use crate::stage_looks;
 use melee_data::modreg::ModSet;
 use melee_engine::skins_host::Verdict;
 use melee_modes::tu::nucleus_page::{State, Status};
@@ -32,8 +33,10 @@ pub struct Installed {
     pub on: bool,
     /// The game does not take it although it is on, and why, or "".
     pub refused: Option<String>,
-    /// A skin other players cannot be shown.
+    /// Not used online: a skin other players cannot be shown, a stage's look that changes more than looks.
     pub offline: bool,
+    /// When it shows, or "": for one that changes without a restart.
+    pub when: &'static str,
     pub removing: bool,
 }
 
@@ -49,8 +52,9 @@ fn post_of(dir: &Path, j: Option<&Json>) -> Option<i64> {
     loose.or_else(skin).or_else(zip).filter(|&p| p > 0)
 }
 
-pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
+pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
     let set = ModSet::load(mods, false);
+    let mut disc = set.mods.iter().any(stage_looks::owned).then(|| melee_engine::gcm::Gcm::open(iso).ok()).flatten();
     let pending = pending(mods);
     let mut out: Vec<Installed> = Vec::new();
     for (i, m) in set.mods.iter().enumerate() {
@@ -60,6 +64,7 @@ pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
         let kind = m.kind_str();
         let verdict = loaded.skins.iter().find(|s| s.0.eq_ignore_ascii_case(&id)).map(|s| s.1);
         let boot = has(&loaded.boot, &id);
+        let look = stage_looks::owned(m);
         // a skin counts only with a row in the game's registry, mounted or not
         let taken = verdict.is_some_and(|v| v != Verdict::Refused);
         let refused = match () {
@@ -76,10 +81,11 @@ pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
                 "stage" => "Stage skin",
                 _ => "Mod",
             },
-            now: if kind == "skin" { taken } else { boot },
+            now: if kind == "skin" { taken } else { boot || look && m.enabled_boot },
             on: m.enabled_boot,
             refused,
-            offline: verdict == Some(Verdict::Offline),
+            offline: verdict == Some(Verdict::Offline) || look && stage_looks::why_not(mods, m, &mut |n| disc.as_mut()?.read_vanilla(n).ok()).is_some(),
+            when: if look { stage_looks::WHEN } else { "" },
             // turned on again since, by another menu: then it stays
             removing: has(&pending, &id) && !m.enabled_boot,
             ids: vec![id],
@@ -117,7 +123,8 @@ pub fn status(q: Option<&queue::Item>, m: Option<&Installed>) -> Option<Status> 
         _ => return None,
     };
     let failed = q.map(|t| t.reason.clone()).filter(|r| !r.is_empty());
-    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).unwrap_or_default() })
+    let when = m.filter(|_| state == State::On).map(|m| m.when.to_string());
+    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).or(when).unwrap_or_default() })
 }
 
 /// On or off from the next launch. Ok: something to tell the player, or "".
@@ -319,7 +326,7 @@ pub(crate) mod tests {
             std::fs::read_dir(self.0.join(".removed")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()
         }
         fn one(&self, post: i64) -> Installed {
-            scan(&self.0, &Loaded::default()).into_iter().find(|m| m.post == post).expect("listed")
+            scan(&self.0, &Loaded::default(), "").into_iter().find(|m| m.post == post).expect("listed")
         }
     }
     impl Drop for Tmp {
@@ -366,7 +373,7 @@ pub(crate) mod tests {
             t.put(dot, "{}");
         }
         let l = Loaded { boot: ids(&["NUCLEUS-7-audio", "skins-nucleus-a", "skins-nucleus-b"]), skins: vec![("skins-nucleus-a".into(), Verdict::Refused), ("skins-nucleus-b".into(), Verdict::Offline)] };
-        let v = scan(&t.0, &l);
+        let v = scan(&t.0, &l, "");
         let get = |p: i64| v.iter().find(|m| m.post == p).unwrap();
         assert_eq!((v.len(), get(7).name.as_str(), get(7).author.as_str(), get(7).now, get(7).on), (5, "Slow Waltz", "Bo", true, true));
         assert_eq!((get(8).ids.len(), get(8).now, get(8).refused.is_none(), get(8).offline), (2, true, true, true));
@@ -374,12 +381,27 @@ pub(crate) mod tests {
         assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into() });
         let hand: Vec<_> = v.iter().filter(|m| m.post < 0).collect();
         assert!(hand.len() == 2 && hand[0].post != hand[1].post && hand[0].name == "by-hand" && !hand[0].now);
-        assert!(scan(&t.0, &l) == v);
+        assert!(scan(&t.0, &l, "") == v);
         // mounted, but no skin of it is in the game
         for skins in [vec![("skins-nucleus-a".to_string(), Verdict::Refused)], vec![]] {
-            let v = scan(&t.0, &Loaded { skins, ..l.clone() });
+            let v = scan(&t.0, &Loaded { skins, ..l.clone() }, "");
             assert!(v.iter().any(|m| m.post == 8 && m.refused.is_some() && !m.now));
         }
+    }
+
+    /// A stage's look needs no launch: it is on when it is ticked.
+    #[test]
+    fn a_stage_look_never_says_next_launch() {
+        let t = Tmp::new("look-state");
+        t.put("nucleus-7-stage-grnba/mod.json", r#"{"kind":"stage","nucleus":{"id":7}}"#);
+        t.put("nucleus-7-stage-grnba/files/GrNBa.dat", "x");
+        let id = ids(&["nucleus-7-stage-grnba"]);
+        // nothing vouches for this file: offline only
+        assert_eq!(status(None, Some(&t.one(7))).unwrap().state, State::Offline);
+        let checked = Installed { offline: false, ..t.one(7) };
+        assert_eq!(status(None, Some(&checked)).unwrap(), Status { state: State::On, note: stage_looks::WHEN.into() });
+        set_on(&t.0, &id, false).unwrap();
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Off, note: String::new() });
     }
 
     #[test]

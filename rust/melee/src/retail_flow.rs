@@ -566,6 +566,7 @@ impl RetailPlay {
             melee_engine::engine::CARD_ON = card;
             melee_engine::engine::BOOT_SKIP_INTRO = self.skip_intro;
         }
+        self.stage_look_rules();
         let t_pre = t_boot.elapsed();
         let e = melee_engine::Engine::boot_modes(disc, 64 << 20, PadSystem::headless(), first)?;
         if std::env::var_os("MELEE_BOOT_TIMES").is_some() {
@@ -641,6 +642,11 @@ impl RetailPlay {
 
     /// One engine tick with these pads: the mode loop, or the match frame(s) under the netplay / synctest session.
     /// Returns whether a new scene was entered.
+    fn stage_look_rules(&self) {
+        let demo = matches!(self.cur.0 as u32, melee_types::GM_TITLE | melee_types::GM_OPENING_MV);
+        crate::stage_looks::set_run(self.net.is_some() || self.feed.is_some() || self.spec_client.is_some(), demo);
+    }
+
     fn step(&mut self, mut four: [melee_types::PADStatus; 4]) -> bool {
         use crate::play_net::*;
         if let Some(nd) = self.net.as_mut() {
@@ -1223,6 +1229,7 @@ impl RetailPlay {
             melee_core::frameprof::test_tick(self.tick_no as u64);
         }
         let zstep = melee_core::tracy::zone("sim (engine step)");
+        self.stage_look_rules();
         let t_step = std::time::Instant::now();
         // MELEE_BOOT_TIMES' slow-tick line counts the tick's page faults (one system call a tick, only then)
         static BOOT_TIMES: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1274,6 +1281,7 @@ impl RetailPlay {
             let _h = SysHeap::enter();
             let _ = melee_engine::skins_host::drain_pending();
         }
+        crate::stage_looks::tick();
         // the online menu's ladder row and the ladder's select (ladder_ranked.rs; nothing in an online fight)
         let fight = self.ladder_fight();
         let notice = self.ladder_ranked_tick(fight);

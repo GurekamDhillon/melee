@@ -105,7 +105,8 @@ pub fn apply_args(args: &[String], replay: &str, fetch: bool) -> Option<Result<V
 }
 
 /// [`apply_args`], and with `from_metadata` (a local replay played without `--skins`, plan Task 7): the replay's own
-/// metadata `skins` key as the map, never fetched (shown only when the skin is already installed or cached).
+/// metadata `skins` key as the map, never fetched (shown only when the skin is already installed or cached). What goes wrong
+/// with that is logged, and the replay plays in the game's own colours; only a map the caller gave can fail the run.
 pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_metadata: bool) -> Option<Result<Vec<String>, String>> {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let path = get("--skins").or_else(|| get("--skin-map"));
@@ -118,7 +119,7 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
         return None;
     }
     let fetch = fetch && path.is_some();
-    Some((|| {
+    let r: Result<Vec<String>, String> = (|| {
         let data = data.ok_or("the replay cannot be read")?;
         let slp = melee_data::slp::parse(&data, false)?;
         let info = slp.info.as_ref().ok_or("the replay has no Game Start")?;
@@ -140,7 +141,7 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
                 m
             }
         };
-        let mods = get("--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::mods_dir).ok_or("--skins needs a mods folder: set MELEE_MODS_DIR")?;
+        let mods = get("--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::player_mods_dir).ok_or("--skins needs a mods folder: set MELEE_MODS_DIR")?;
         let store = crate::skin_store::Store::from_env(Some(mods.clone()));
         let mut ids = Vec::new();
         let explicit = get("--enable").is_some();
@@ -171,7 +172,14 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
         }
         skins_host::set_port_override(ov);
         Ok(ids)
-    })())
+    })();
+    match r {
+        Err(e) if path.is_none() => {
+            eprintln!("skins: the replay's skins are left out: {e}");
+            None
+        }
+        r => Some(r),
+    }
 }
 
 /// A mods folder made for one `--skins` run when none is set (no `--mods`, no `mods_dir=` / `MELEE_MODS_DIR`): removed

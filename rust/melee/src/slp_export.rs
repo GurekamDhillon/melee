@@ -1216,6 +1216,24 @@ mod game_number_tests {
         assert!(skins_of(&f).is_empty());
     }
 
+    /// The replay's own skins can't keep it from playing: no mods folder set, and a file with nothing but the key.
+    #[test]
+    fn a_replays_skins_never_stop_it() {
+        let _one = crate::skin_exchange::tests::REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        let t = crate::nucleus::installed::tests::Tmp::new("replay-skins");
+        let mut k = Vec::new();
+        write_skins_key(&mut k, &[(1, src(1, false))]);
+        let ask = |bytes: &[u8], args: &[&str]| {
+            let file = t.0.join("a.slp");
+            std::fs::write(&file, bytes).unwrap();
+            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            crate::skin_map::apply_args_or_metadata(&args, &file.to_string_lossy(), true, true)
+        };
+        assert!(!matches!(ask(&file_with(&k).0, &[]), Some(Err(_))));
+        assert_eq!(ask(&k, &[]), None);
+        assert!(matches!(ask(&k, &["--skins", "map.json"]), Some(Err(_))), "a map that was asked for");
+    }
+
     /// The Dec 6 ladder test: a Direct set's second game (index 1) carried game number 1 again.
     #[test]
     fn a_sets_game_numbers_count_up_from_one() {

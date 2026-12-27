@@ -1,7 +1,7 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
+use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use crate::cosmetics::Archive;
@@ -10,7 +10,7 @@ use crate::live_mods::{self, Kind};
 use crate::stage_looks;
 use melee_data::modreg::{Mod, ModSet};
 use melee_engine::skins_host::Verdict;
-use melee_modes::tu::nucleus_page::{State, Status};
+use melee_modes::tu::nucleus_page::{fit, State, Status};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -41,6 +41,7 @@ pub struct Installed {
     /// For one that needs no launch and is on: when it shows, or why not online.
     pub note: String,
     pub removing: bool,
+    pub mode: bool,
 }
 
 /// The post a mod came from, by its mod.json or the marker a GD mod zip leaves.
@@ -97,6 +98,7 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
             },
             // turned on again since, by another menu: then it stays
             removing: has(&pending, &id) && !m.enabled_boot,
+            mode: m.mode,
             ids: vec![id],
         };
         match out.iter_mut().find(|o| o.post == one.post) {
@@ -112,6 +114,7 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
                 o.on |= one.on;
                 o.offline |= one.offline;
                 o.removing |= one.removing;
+                o.mode |= one.mode;
                 o.ids.extend(one.ids);
             }
             None => out.push(one),
@@ -139,30 +142,46 @@ pub fn status(q: Option<&queue::Item>, m: Option<&Installed>) -> Option<Status> 
     };
     let failed = q.map(|t| t.reason.clone()).filter(|r| !r.is_empty());
     let when = m.filter(|_| matches!(state, State::On | State::Offline)).map(|m| m.note.clone());
-    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).or(when).unwrap_or_default() })
+    Some(Status { state, note: failed.or(m.and_then(|m| m.refused.clone())).or(when).unwrap_or_default(), mode: m.is_some_and(|m| m.mode) })
 }
 
 /// On or off from the next launch. Ok: something to tell the player, or "".
 pub fn set_on(mods: &Path, ids: &[String], on: bool) -> Result<String, String> {
     let _lock = lock(mods);
-    let r = if on { all_on(mods, ids) } else { enabled_edit(mods, &[], ids).map(|_| String::new()) };
-    r.map_err(|e| io_reason(&e).to_string())
+    turn(mods, ids, on).map(|[up, down]| came_along(on, &up, &down)).map_err(|e| io_reason(&e).to_string())
 }
 
-fn all_on(mods: &Path, ids: &[String]) -> io::Result<String> {
-    let mut off = Vec::new();
-    for id in ids {
-        off.extend(turn_on(mods, id, conflicts(mods, id))?);
+/// Mods on, with all they need, or off, with all that needs them, in one edit of enabled.txt. The newest wins: what
+/// replaces the same files as one that goes on goes off, unless that needs it. Returns the names of the others that went
+/// on and off. The caller holds the lock.
+pub fn turn(mods: &Path, ids: &[String], on: bool) -> io::Result<[Vec<String>; 2]> {
+    let mut set = ModSet::load(mods, false);
+    for at in ids.iter().filter_map(|id| set.find(id.as_bytes())).collect::<Vec<_>>() {
+        let was: Vec<bool> = set.mods.iter().map(|m| m.enabled).collect();
+        set.set_enable(at, on);
+        let new = (0..was.len()).filter(|&i| on && (i == at || set.mods[i].enabled && !was[i])).map(|i| set.mods[i].id_str());
+        for over in new.flat_map(|n| conflicts(mods, &n)).collect::<Vec<_>>() {
+            set.find(over.as_bytes()).map(|i| set.set_enable(i, false));
+        }
+        set.set_enable(at, on); // and what it needs, if that has just gone off
     }
-    Ok(turned_off(&off))
+    let along: Vec<&Mod> = set.mods.iter().filter(|m| m.enabled != m.enabled_boot && !has(ids, &m.id_str())).collect();
+    let goes_on = |id: &String| set.find(id.as_bytes()).map_or(on, |i| set.mods[i].enabled);
+    let (up, down): (Vec<_>, Vec<_>) = ids.iter().cloned().chain(along.iter().map(|m| m.id_str())).partition(goes_on);
+    enabled_edit(mods, &up, &down)?;
+    Ok([true, false].map(|on| along.iter().filter(|m| m.enabled == on).map(|m| String::from_utf8_lossy(&m.name).into_owned()).collect()))
 }
 
-/// For the player: the mods that went off for another one.
-pub fn turned_off(names: &[String]) -> String {
-    match names {
-        [] => String::new(),
-        [one] => format!("Turned off {}: it replaces the same file.", melee_modes::tu::nucleus_page::fit(one, 24)),
-        many => format!("Turned off {} mods that replace the same files.", many.len()),
+/// For the player: the mods that went on and off with those they turned on, or off (`on`).
+pub fn came_along(on: bool, up: &[String], down: &[String]) -> String {
+    let some = |names: &[String]| if let [one] = names { fit(one, 20) } else { format!("{} mods", names.len()) };
+    match (up, down) {
+        ([], []) => String::new(),
+        ([], [one]) if on => format!("Turned off {}: it replaces the same file.", fit(one, 24)),
+        ([], _) if on => format!("Turned off {} that replace the same files.", some(down)),
+        ([], _) => format!("Turned off {} too: not usable without it.", some(down)),
+        (_, []) => format!("Turned on {} too: needed by this mod.", some(up)),
+        _ => format!("Turned on {} and off {} with it.", some(up), some(down)),
     }
 }
 
@@ -221,7 +240,7 @@ pub fn slippi_block(mods: &Path, boot: &[String], iso: Option<&str>) -> Option<S
     let mut blocking = found.filter(|m| !m.is_some_and(&mut harmless)).peekable();
     blocking.peek()?;
     Some(match blocking.flatten().find(|m| m.enabled_boot) {
-        Some(m) => format!("Turn off {} to play on Slippi.", melee_modes::tu::nucleus_page::fit(&String::from_utf8_lossy(&m.name), 24)),
+        Some(m) => format!("Turn off {} to play on Slippi.", fit(&String::from_utf8_lossy(&m.name), 24)),
         None => "Restart the game to play on Slippi.".into(),
     })
 }
@@ -285,9 +304,9 @@ pub fn take_back(mods: &Path, ids: &[String]) -> Result<String, String> {
                 on.push(id.clone());
             }
         }
-        all_on(mods, &on)
+        turn(mods, &on, true)
     };
-    back().map_err(|e| io_reason(&e).to_string())
+    back().map(|[up, down]| came_along(true, &up, &down)).map_err(|e| io_reason(&e).to_string())
 }
 
 /// Move the removed mods to `.removed/<id>-<time>`; what cannot be moved stays pending. The caller holds the lock.
@@ -432,7 +451,7 @@ pub(crate) mod tests {
         assert_eq!((v.len(), get(7).name.as_str(), get(7).author.as_str(), get(7).now, get(7).on), (5, "Slow Waltz", "Bo", true, true));
         assert_eq!((get(8).ids.len(), get(8).now, get(8).refused.is_none(), get(8).offline), (2, true, true, true));
         assert_eq!((get(9).on, get(9).refused.as_deref()), (true, Some("It needs missing, not installed.")));
-        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into() });
+        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into(), mode: false });
         let hand: Vec<_> = v.iter().filter(|m| m.post < 0).collect();
         assert!(hand.len() == 2 && hand[0].post != hand[1].post && hand[0].name == "by-hand" && !hand[0].now);
         assert!(scan(&t.0, &l, "") == v);
@@ -506,16 +525,16 @@ pub(crate) mod tests {
         t.put("nucleus-7-stage-grnba/files/GrNBa.dat", "x");
         let id = ids(&["nucleus-7-stage-grnba"]);
         // nothing vouches for this file: offline only
-        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Offline, note: "Offline only: the game could not check it.".into() });
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Offline, note: "Offline only: the game could not check it.".into(), mode: false });
         let checked = Installed { offline: false, note: live_mods::when(Kind::Stage).into(), ..t.one(7) };
-        assert_eq!(status(None, Some(&checked)).unwrap(), Status { state: State::On, note: live_mods::when(Kind::Stage).into() });
+        assert_eq!(status(None, Some(&checked)).unwrap(), Status { state: State::On, note: live_mods::when(Kind::Stage).into(), mode: false });
         set_on(&t.0, &id, false).unwrap();
-        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Off, note: String::new() });
+        assert_eq!(status(None, Some(&t.one(7))).unwrap(), Status { state: State::Off, note: String::new(), mode: false });
         for (n, group, file, kind) in [(8, "audio", "audio/x.hps", Kind::Song), (9, "fx", "EfFxData.dat", Kind::Bank), (10, "menu", "MnSlChr.usd", Kind::Menu)] {
             t.put(&format!("nucleus-{n}-{group}/files/{file}"), "x");
             t.put(&format!("nucleus-{n}-{group}/mod.json"), &format!(r#"{{"nucleus":{{"id":{n}}}}}"#));
             set_on(&t.0, &ids(&[&format!("nucleus-{n}-{group}")]), true).unwrap();
-            assert_eq!(status(None, Some(&t.one(n))).unwrap(), Status { state: State::On, note: live_mods::when(kind).into() });
+            assert_eq!(status(None, Some(&t.one(n))).unwrap(), Status { state: State::On, note: live_mods::when(kind).into(), mode: false });
         }
     }
 
@@ -527,7 +546,7 @@ pub(crate) mod tests {
             t.put(&format!("nucleus-7-{part}/files/{file}"), "x");
         }
         let s = || status(None, Some(&t.one(7))).unwrap();
-        assert_eq!(s(), Status { state: State::On, note: String::new() });
+        assert_eq!(s(), Status { state: State::On, note: String::new(), mode: false });
         t.put("nucleus-7-audio/files/audio/us/fox.ssm", "x");
         assert_eq!(s().state, State::OnNext);
     }
@@ -623,6 +642,28 @@ pub(crate) mod tests {
         t.put("d/files/audio/x.hps", "a third");
         t.put("enabled.txt", "a\nb\n");
         assert_eq!(set_on(&t.0, &ids(&["d"]), true).unwrap(), "Turned off 2 mods that replace the same files.");
+    }
+
+    #[test]
+    fn what_it_needs_comes_along() {
+        let t = Tmp::new("needs");
+        t.put("a/mod.json", r#"{"requires":["b"]}"#);
+        t.put("b/mod.json", r#"{"name":"Big Blue","requires":["c"]}"#);
+        // a changes a file of b, which stays; d and c have the same one
+        for file in ["a/files/x.dat", "b/files/x.dat", "c/files/y.dat", "d/files/y.dat"] {
+            t.put(file, "x");
+        }
+        t.put("enabled.txt", "# mine\nd\n");
+        for (id, on, note, now) in [
+            ("a", true, "Turned on 2 mods and off d with it.", &["# mine", "a", "b", "c"][..]),
+            ("a", false, "", &["# mine", "b", "c"]),
+            ("c", false, "Turned off Big Blue too: not usable without it.", &["# mine"]),
+            ("a", true, "Turned on 2 mods too: needed by this mod.", &["# mine", "a", "b", "c"]),
+            ("d", true, "Turned off 3 mods that replace the same files.", &["# mine", "d"]),
+        ] {
+            assert_eq!(set_on(&t.0, &ids(&[id]), on).unwrap(), note);
+            assert_eq!(t.on(), now);
+        }
     }
 
     #[test]

@@ -17,7 +17,7 @@
 //!   .exe/.py/.sha256/.zip, never a path outside the folder), a `.nucleus-bundle` marker so only this post's own
 //!   earlier copy is ever replaced (the player's own folder of the same name is kept).
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
-use super::installed::{keep, pending, turned_off};
+use super::installed::{came_along, keep, pending, turn};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_FIGHTER, FC_MENU, FC_STAGE};
 use super::parts;
 use crate::live_mods::{self, is_look, Kind};
@@ -276,19 +276,6 @@ pub fn enabled_edit(mods: &Path, on: &[String], off: &[String]) -> std::io::Resu
     super::queue::write_atomic(&mods.join("enabled.txt"), (lines.join("\n") + "\n").as_bytes())?;
     crate::stage_looks::changed(mods);
     Ok(())
-}
-
-/// Turn a mod on; the others that replace the same files (`over`, from [`conflicts`]) go off: the newest wins. Returns
-/// the names of those. The caller holds [`lock`].
-pub fn turn_on(mods: &Path, id: &str, over: Vec<String>) -> std::io::Result<Vec<String>> {
-    let mut off = Vec::new();
-    for o in over {
-        if enabled_query(mods, &o)? {
-            off.push(o);
-        }
-    }
-    enabled_edit(mods, &[id.to_string()], &off)?;
-    Ok(off.into_iter().map(|o| meta(mods, &o).and_then(|j| Some(j.get("name")?.str()?.to_string())).unwrap_or(o)).collect())
 }
 
 /// The mods that cannot be on with an installed one.
@@ -720,9 +707,9 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
         );
         files.push(("mod.json".into(), json.into_bytes().into()));
         // on for the next boot; whatever else replaces the same files goes off (the newest install wins)
-        let put = put_dir(mods, &mod_id, &files, env.gate).and_then(|_| turn_on(mods, &mod_id, conf).map_err(|e| io_reason(&e).into()));
+        let put = put_dir(mods, &mod_id, &files, env.gate).and_then(|_| turn(mods, &[mod_id.clone()], true).map_err(|e| io_reason(&e).into()));
         match put {
-            Ok(names) => off.extend(names),
+            Ok([_, down]) => off.extend(down),
             Err(e) => {
                 log(format!("install {}: {mod_id}: {e}", post.id));
                 first_err = e;
@@ -744,7 +731,7 @@ pub fn install_loose(mods: &Path, post: &Post, input: &[LooseIn], env: &mut Env,
     if installed == 0 {
         return Err(if first_err.is_empty() { "Nothing in this post could be installed.".into() } else { first_err });
     }
-    let note = if off.is_empty() { left_out } else { turned_off(&off) };
+    let note = if off.is_empty() { left_out } else { came_along(true, &[], &off) };
     let set = melee_data::modreg::ModSet::load(mods, false);
     let when = |id: &String| {
         let m = &set.mods[set.find(id.as_bytes())?];
@@ -789,7 +776,7 @@ pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zi
         return Err("This zip carries more than 8 mods. Install them as separate packages.".into());
     }
     let tag = format!("post:{}", post.id);
-    let (mut done, mut kept, mut off) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut done, mut kept, mut on, mut off) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut total = 0usize;
     let _lock = lock(mods);
     for id in &ids {
@@ -820,7 +807,9 @@ pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zi
             files.push((rel.into(), data.into()));
         }
         put_dir(mods, id, &files, env.gate)?;
-        off.extend(turn_on(mods, id, conflicts(mods, id)).map_err(|e| io_reason(&e))?);
+        let [up, down] = turn(mods, std::slice::from_ref(id), true).map_err(|e| io_reason(&e))?;
+        on.extend(up);
+        off.extend(down);
         log(format!("bundle: mods/{id}: {} files", files.len() - 1));
         done.push(id.clone());
     }
@@ -831,7 +820,7 @@ pub fn install_bundle(mods: &Path, post: &Post, zip: crate::cosmetics_import::Zi
     for k in &kept {
         msg += &format!(" Kept your own {k}.");
     }
-    Ok(Done { msg, note: turned_off(&off), good: done.len(), bad: kept.len() })
+    Ok(Done { msg, note: came_along(true, &on, &off), good: done.len(), bad: kept.len() })
 }
 
 /// A crash mid-install leaves `.staging-*` folders: removed at the next start. The old copy goes back where the crash
@@ -936,7 +925,7 @@ pub mod tests {
         t.put("enabled.txt", "by-hand\nnucleus-1-stage-grop\n");
         assert_eq!((look(2).note, look(3).msg.contains("Restart")), (String::new(), false));
         for id in ["nucleus-1-stage-grop", "nucleus-3-stage-grop", "by-hand"] {
-            assert!(turn_on(&t.0, id, conflicts(&t.0, id)).unwrap().is_empty());
+            assert!(turn(&t.0, &[id.to_string()], true).unwrap().iter().all(Vec::is_empty));
         }
         assert_eq!(t.on(), ["by-hand", "nucleus-1-stage-grop", "nucleus-2-stage-grop", "nucleus-3-stage-grop"]);
     }

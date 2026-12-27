@@ -310,6 +310,8 @@ pub struct Mod {
     pub nfiles: i32,
     pub engine_miss: Bytes,
     pub skin_mask: u32,
+    /// TARGET_PC (Rust only): mod.json's kind says it adds a mode. `kind` is misc, as for every kind not known here.
+    pub mode: bool,
     /// TARGET_PC (Rust only, notes/anim-overrides.md): the `anim_overrides` entries of mod.json, in file order.
     pub anim_overrides: Vec<AnimOverrideDecl>,
     /// Problems in the `anim_overrides` list (a bad entry is reported, never silently dropped).
@@ -745,6 +747,7 @@ impl ModSet {
         if m.name.is_empty() {
             m.name = copy_str(&m.id, TEXT_MAX);
         }
+        m.mode = [&b"mode"[..], b"gamemode", b"game_mode"].contains(&m.kind.as_slice());
         let known = [&b"base"[..], b"fighter", b"stage", b"misc", b"script", b"skin"];
         if m.kind.is_empty() || !known.contains(&m.kind.as_slice()) {
             if !m.kind.is_empty() {
@@ -1411,6 +1414,21 @@ mod anim_override_tests {
             let _ = m.parse_json(j, &mut log);
             assert!(m.anim_override_errors.len() < 8 && m.script_override_errors.len() < 8, "{}", String::from_utf8_lossy(j));
         }
+    }
+
+    #[test]
+    fn a_mode_mod_stays_misc() {
+        let d = std::env::temp_dir().join(format!("modreg-mode-{}", std::process::id()));
+        for kind in ["mode", "gamemode", "game_mode", "tool"] {
+            for (id, kind) in [("a", kind), ("b", "base")] {
+                std::fs::create_dir_all(d.join(id)).unwrap();
+                std::fs::write(d.join(id).join("mod.json"), format!(r#"{{"kind":"{kind}"}}"#)).unwrap();
+            }
+            let s = ModSet::load(&d, false);
+            assert_eq!((s.mods[0].mode, s.mods[0].kind_str().as_str(), &s.order[..]), (kind != "tool", "misc", &[1, 0][..]));
+            assert_eq!(s.log, [format!("gw: mods: a: unknown kind \"{kind}\" - treated as misc")]);
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

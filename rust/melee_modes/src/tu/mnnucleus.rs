@@ -5,8 +5,9 @@
 //! panel (title tab, outline, description bar) stays in the scene; while the page is up it plays Event Match's windows
 //! with our title and without Event Match's table (see [`panel_before`] and [`panel_after`]).
 //! On screen: the table (menu_list.rs), the card, which hangs in the table's tree, and SIS texts in the disc's font.
-//! Y opens the Sort and filter page (mnnucleus_options.rs), Z the search keyboard (mnnucleus_search.rs). The list's
-//! objects go, its [`Page`] stays in `AWAY` and the host stays open until [`reopen`].
+//! Y opens the Sort and filter page (mnnucleus_options.rs), Z the search keyboard (mnnucleus_search.rs), A on a mod that
+//! adds a mode the choice what to do with it (`CHOICE`). The list's objects go, its [`Page`] stays in `AWAY` and the host
+//! stays open until [`reopen`].
 #![allow(non_snake_case, non_upper_case_globals, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::gm_1A36::gm_GetButtonsTriggered;
@@ -17,13 +18,14 @@ use super::menu_rows::NUCLEUS_SEL;
 use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, mn_8022EC18, mn_8022ED6C, HSD_GObjFree, HSD_JObjLoadJoint};
 use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainPanel_Top};
 use super::mnnamenew::ext::HSD_JObjAddChild;
-use super::mnrows::{self, MENU_KIND_ROWS};
+use super::mnrows::{self, Head, Line, Screen, Then, MENU_KIND_ROWS};
 use super::nucleus_card::{card_image, card_joint, card_joint_shape, first_tobj, set_card_image, Shape};
-use super::nucleus_page::{fit, host, rgba_to_gx, Feed, Host, Net, Page, PageQuery, Tab, PIC_H, PIC_W, TABS};
+use super::nucleus_page::{drawable, fit, host, rgba_to_gx, Act, Feed, Host, Net, Page, PageQuery, State, Tab, PIC_H, PIC_W, TABS};
 use core::ptr::{addr_of, addr_of_mut, null_mut};
 use core::sync::atomic::{AtomicBool, Ordering};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_types::*;
+use std::sync::Arc;
 use std::vec::Vec;
 
 /// The page's `cur_menu`: a kind the retail menu never enters (row 10 of `mn_803EB6B0` is empty).
@@ -127,7 +129,7 @@ static mut VIEW: Option<View> = None;
 static UP: AtomicBool = AtomicBool::new(false);
 /// The filters last used, kept until the game closes.
 static mut LAST: Option<PageQuery> = None;
-/// The list, while one of its two pages has the screen; the host is still open.
+/// The list, while one of its own pages has the screen; the host is still open.
 static mut AWAY: Option<Page> = None;
 
 // ---- open, leave
@@ -145,8 +147,8 @@ pub unsafe fn open() -> bool {
     true
 }
 
-/// Back from the Sort and filter page or the keyboard, which frees its own objects. The list is as it was left; another
-/// question is asked, once. `delay`: the frames the page in front needs to go.
+/// Back from one of the list's own pages, which frees its own objects. The list is as it was left; another question is
+/// asked, once. `delay`: the frames the page in front needs to go.
 pub unsafe fn reopen(q: PageQuery, delay: u8) {
     let mut page = AWAY.take().unwrap_or_else(|| Page::new(q.clone()));
     let asks = q != page.query;
@@ -288,15 +290,20 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         v.dirty = true;
     }
     let (sort, search) = (on(MenuInput_YButton), gm_GetButtonsTriggered(4) & PAD_TRIGGER_Z != 0);
-    if sort || search {
+    let mode = v.page.choice().filter(|_| on(MenuInput_Confirm));
+    if sort || search || mode.is_some() {
         lbAudioAx_80024030(1);
-        v.page.unask();
+        // A has read the notice, too
+        if mode.is_some() { _ = v.page.press() } else { v.page.unask() }
         let q = v.page.query.clone();
         leave(true);
         if sort {
             super::mnnucleus_options::open(&q);
-        } else {
+        } else if search {
             super::mnnucleus_search::open(&q);
+        } else {
+            CHOSEN = mode.unwrap_or_default();
+            mnrows::open(&CHOICE, 0, 0);
         }
         HSD_GObjFree(gobj);
         return;
@@ -329,6 +336,40 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     }
     v.pull_pic();
     v.draw();
+}
+
+// ---- the choice
+
+/// The mod it is about.
+static mut CHOSEN: i64 = 0;
+
+static CHOICE: Screen = Screen {
+    name: "nucleus mode",
+    light: NUCLEUS_SEL,
+    shown: 4,
+    head: || Head::Words(unsafe { AWAY.as_ref() }.and_then(Page::selected).map_or(String::new(), |r| fit(&r.title, 30)), String::new()),
+    lines: || Arc::new(unsafe { choices() }.unwrap_or_default()),
+    press: |_, line| {
+        let act = if line.step { Act::Press } else { Act::Start };
+        host().map_or(Then::Refused, |h| { (h.act)(act(unsafe { CHOSEN })); Then::Stay })
+    },
+    back: Some(|| unsafe { reopen(LAST.clone().unwrap_or_default(), 12) }),
+};
+
+/// None: the mod is gone.
+unsafe fn choices() -> Option<Vec<Line>> {
+    let page = AWAY.as_mut()?;
+    if let Some(f) = (host()?.feed)() {
+        page.take(f); // what came of a press
+    }
+    let s = page.status_of(page.selected().filter(|r| r.id == CHOSEN)?)?;
+    let line = |label: &str, value: &str, help: &str| {
+        let help = if s.note.is_empty() { help.into() } else { drawable(&s.note) };
+        Line { key: label.into(), label: label.into(), value: value.into(), step: !value.is_empty(), help, ..Line::default() }
+    };
+    let closed = super::menu_rows::host().is_some_and(|h| (h.closed)().is_some());
+    let on = if matches!(s.state, State::Off | State::OffNext) { "Off" } else { "On" };
+    Some(vec![Line { off: closed, ..line("Start", "", "Restarts the game with this mod.") }, line("Use this mod", on, "From the next launch.")])
 }
 
 impl View {
@@ -705,11 +746,11 @@ mod tests {
     /// Every sentence is whole: two lines, hardly squeezed.
     #[test]
     fn sentences_fit_the_bar() {
-        use super::super::nucleus_page::{Row, State, Status};
+        use super::super::nucleus_page::{Row, Status};
         let mut p = Page::new(PageQuery::default());
         let mut show = |why: &'static str, st: Option<(State, &str)>| {
             let row = Row { id: 1, title: "T".into(), author: "Somebody".into(), kind: "Captain Falcon".into(), downloads: 12345, why, ..Row::default() };
-            let states = st.map(|(state, note)| (1, Status { state, note: note.into() })).into_iter().collect::<std::collections::HashMap<_, _>>();
+            let states = st.map(|(state, note)| (1, Status { state, note: note.into(), mode: false })).into_iter().collect::<std::collections::HashMap<_, _>>();
             p.take(Feed { query: Some(p.query.clone()), rows: vec![row].into(), net: Net::Ready, states: states.into() });
             let s = wrap(&p.status());
             assert!((1..=2).contains(&s.lines().count()) && s.lines().all(|l| width(l) <= LINE_W * 1.3), "{s:?} {:?}", s.lines().map(|l| width(l) / LINE_W).collect::<Vec<_>>());

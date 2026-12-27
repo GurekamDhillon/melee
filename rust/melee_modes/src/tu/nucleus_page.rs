@@ -150,9 +150,16 @@ pub struct Status {
     pub state: State,
     /// The host's own sentence for it, or "".
     pub note: String,
+    /// It adds a mode.
+    pub mode: bool,
 }
 
 impl Status {
+    /// A opens the choice ([`Page::choice`]).
+    fn asks(&self) -> bool {
+        self.mode && matches!(self.state, State::On | State::OnNext | State::Off | State::OffNext)
+    }
+
     /// At the right end of the row.
     pub fn tag(&self) -> String {
         match self.state {
@@ -186,6 +193,7 @@ impl Status {
             State::Removing => ("Removed next launch.", "A: keep it."),
             State::Refused => ("Not usable.", "A: turn off. X: remove."),
         };
+        let keys = if !self.asks() { keys } else if self.state == State::OffNext { "A: options." } else { "A: options. X: remove." };
         let note = drawable(&self.note);
         if note.is_empty() {
             return format!("{is} {keys}");
@@ -196,17 +204,19 @@ impl Status {
     }
 }
 
-/// What the player asks for, by the row's id: A, and X pressed twice; `Get` installs whatever is there already.
+/// What the player asks for, by the row's id: A, and X pressed twice; `Get` installs whatever is there already; `Start`
+/// turns it on and restarts the game.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
     Press(i64),
     Remove(i64),
     Get(i64),
+    Start(i64),
 }
 
 impl Act {
     pub fn id(self) -> i64 {
-        let (Act::Press(id) | Act::Remove(id) | Act::Get(id)) = self;
+        let (Act::Press(id) | Act::Remove(id) | Act::Get(id) | Act::Start(id)) = self;
         id
     }
 }
@@ -350,6 +360,11 @@ impl Page {
             None if !r.why.is_empty() => None,
             _ => Some(Act::Press(r.id)),
         }
+    }
+
+    /// The selected mod, if it is here and adds a mode: A opens the choice to start it, or to turn it on or off.
+    pub fn choice(&self) -> Option<i64> {
+        self.selected().filter(|r| self.status_of(r).is_some_and(Status::asks)).map(|r| r.id)
     }
 
     /// X on the selected mod: the first press asks (see [`Page::asking`]), the second removes.
@@ -526,7 +541,19 @@ mod tests {
     const STATES: [State; 10] =
         [State::Waiting, State::Running(45), State::Failed, State::On, State::Offline, State::OnNext, State::Off, State::OffNext, State::Removing, State::Refused];
     fn with(p: &Page, state: State, note: &str) -> Feed {
-        Feed { states: Arc::new(HashMap::from([(1, Status { state, note: note.into() })])), ..feed(p, 1..=3) }
+        Feed { states: Arc::new(HashMap::from([(1, Status { state, note: note.into(), mode: false })])), ..feed(p, 1..=3) }
+    }
+
+    #[test]
+    fn a_on_a_mode_mod_asks() {
+        let mut p = page();
+        for (state, mode) in STATES.into_iter().flat_map(|s| [(s, false), (s, true)]) {
+            p.take(Feed { states: Arc::new(HashMap::from([(1, Status { state, note: String::new(), mode })])), ..feed(&p, 1..=3) });
+            let asks = mode && matches!(state, State::On | State::OnNext | State::Off | State::OffNext);
+            assert_eq!((p.choice(), p.status().contains("A: options.")), (asks.then_some(1), asks), "{state:?}");
+        }
+        p.step(1); // one that is not installed
+        assert_eq!(p.choice(), None);
     }
 
     #[test]

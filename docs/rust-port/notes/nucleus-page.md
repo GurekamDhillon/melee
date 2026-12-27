@@ -38,7 +38,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
   a panic hook parks that thread instead.
 - `melee/src/nucleus/installed.rs`: what is in the mods folder, and each mod's state. `Engine::act` takes the page's A and X.
 - The page never calls `HSD_Rand`, so replays keep their hashes.
-- Every close logs `nucleus <page|options|search>: closed, gobjs 0, texts 0`. Any other number is a leak.
+- Every close logs `nucleus <page|options|search|mode>: closed, gobjs 0, texts 0`. Any other number is a leak.
 - Look joints up with `lb_80011E24` directly, not through the slice helper: that one allocates on every call.
 - The main menu's preview hides its own parts from its animation. Hiding it for the NUCLEUS row must remember which
   joints it hid (`preview_hide`, `preview_show`); clearing the flag everywhere draws every picture at once.
@@ -47,6 +47,10 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 A installs; on a mod that waits or loads it cancels; on an installed one it turns it off or on. X twice removes.
 
+- A mod goes on with all it needs, and off with all that needs it; what replaces the same files as one that goes on goes
+  off (`installed::turn`, one edit of `enabled.txt`). The mod's row names the others.
+- A mod of the kind `mode`, `gamemode` or `game_mode` adds a mode (`Mod::mode`; to the mount it is a misc mod). A on it
+  opens a page of two rows (`CHOICE`): Start turns it on and restarts the game with the same options.
 - The page says "Installed" only for what the running game has: a folder it mounted when it started, a skin the registry
   took (`skins_host::verdicts`), or a mod that needs no launch (below). Everything else is "Next launch", "Turning off" or "Not loaded".
 - Files are written into `.staging-*` and renamed into place under `mods/.write-lock`, an OS file lock that covers every

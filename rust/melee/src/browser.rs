@@ -265,6 +265,9 @@ impl RetailPlay {
         for l in e.pump() {
             log(&format!("nucleus: {l}"));
         }
+        if e.take_start() {
+            let _ = MENUS.with(|m| m.ask(&Start::Again)); // as a menu's row asks: not where nothing may restart
+        }
         // skins a worker installed join the skin registry here, between matches on the game thread (skins_host refuses in a
         // match or a rollback game and keeps them queued)
         use melee_engine::skins_host;

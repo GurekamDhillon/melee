@@ -143,7 +143,7 @@ while [ $# -gt 0 ]; do
     play "visit-$v" 120 0 "$n" "$fast" MELEE_TURBO=1 MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$(ls "$here/${v}_pad2.txt" 2>/dev/null)" \
       MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d/mods" MELEE_SETTINGS_CFG="$d/settings.cfg" MELEE_AUDIO_CFG="$d/audio.cfg"
     while read -r want; do grep -aqF -- "$want" "$l" && ok "$v: $want" || bad "$v: not in the log: $want"; done < <(sed -n 's/^# want: //p' "$d/pad.txt")
-    n=$(grep -a ": closed, gobjs" "$l" | grep -vc "gobjs 0, texts 0")
+    n=$(grep -aE ": closed( \(.*\))?, gobjs" "$l" | grep -vc "gobjs 0, texts 0")
     [ "$n" = 0 ] && ok "$v: every page closed with nothing left" || bad "$v: $n pages left something"
     ;;
   looks)

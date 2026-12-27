@@ -95,6 +95,8 @@ struct Inner {
     acts: Vec<Act>,
     /// What the last press or install led to, where that needs saying, on that post's row. The next one replaces it.
     note: Option<(i64, String)>,
+    /// A mod's mode is to start: it is on now, and the game has to restart.
+    start: bool,
     states: Arc<HashMap<i64, Status>>,
     query: Query,
     query_ver: u64,
@@ -410,6 +412,11 @@ impl Engine {
     /// The menu page's A and X. False: a worker holds the lock, call again.
     pub fn act(&mut self, a: Act) -> bool {
         self.sh.act(a)
+    }
+
+    /// The game is to restart, for a mod's mode; said once.
+    pub fn take_start(&self) -> bool {
+        self.sh.st.try_lock().is_ok_and(|mut g| std::mem::take(&mut g.start))
     }
 
     /// A on a mod: queue it, or take it out again.
@@ -741,13 +748,16 @@ fn run_acts(sh: &Shared) {
         let r = match a {
             _ if sh.online.load(Relaxed) => Err(ONLINE.into()),
             Act::Remove(_) => installed::mark_removed(&sh.mods, &m.ids).map(|_| String::new()),
+            Act::Start(_) => installed::set_on(&sh.mods, &m.ids, true),
             _ if m.removing => installed::take_back(&sh.mods, &m.ids),
             // one that is in use but blocked from the next launch reads "A: keep on."
             _ => installed::set_on(&sh.mods, &m.ids, !m.on || (m.now && m.refused.is_some())),
         };
         rescan(sh);
-        let (Ok(note) | Err(note)) = r;
         let mut g = sh.lock();
+        // not for a mod the game would refuse
+        g.start |= matches!(a, Act::Start(_)) && r.is_ok() && g.mods.iter().any(|m| m.post == id && m.refused.is_none());
+        let (Ok(note) | Err(note)) = r;
         g.note = Some((id, note)).filter(|n| !n.1.is_empty());
         g.mods_ver += 1;
     }
@@ -763,7 +773,7 @@ fn states_of(g: &Inner) -> HashMap<i64, Status> {
         }
     }
     if let Some((id, note)) = &g.note {
-        all.entry(*id).or_insert(Status { state: State::Failed, note: String::new() }).note = note.clone();
+        all.entry(*id).or_insert(Status { state: State::Failed, note: String::new(), mode: false }).note = note.clone();
     }
     all
 }
@@ -1858,6 +1868,24 @@ mod tests {
             e.act(Act::Press(id));
             assert!(state(&mut e, id).unwrap().0 == State::OffNext && e.sh.lock().mods[0].on);
         }
+    }
+
+    #[test]
+    fn start_turns_it_on_then_restarts_once() {
+        let t = Tmp::new("start-mode");
+        let (mut e, _) = installer(&t, pack());
+        t.put("mods/m/mod.json", r#"{"kind":"mode"}"#);
+        t.put("mods/n/mod.json", r#"{"kind":"mode","requires":["gone"]}"#);
+        rescan(&e.sh);
+        let id = |m| -(fnv32(m) as i64);
+        let mut start = |m| (e.act(Act::Start(id(m))), state(&mut e, id(m)).unwrap(), e.take_start(), e.take_start());
+        // a folder in its place: enabled.txt cannot be written
+        std::fs::create_dir(t.0.join("mods/enabled.txt")).unwrap();
+        assert_eq!(start("m"), (true, (State::OnNext, install::NO_WRITE.into()), false, false));
+        std::fs::remove_dir(t.0.join("mods/enabled.txt")).unwrap();
+        t.put("mods/enabled.txt", "");
+        assert_eq!(start("m"), (true, NEXT.unwrap(), true, false));
+        assert_eq!(start("n"), (true, (State::Refused, "It needs gone, not installed.".into()), false, false));
     }
 
     /// A queued or restored entry never swaps a folder the game reads from.

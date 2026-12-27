@@ -26,6 +26,8 @@ BUDGET = 180    # seconds
 OFFLINE = {"MELEE_LADDER_CLIENT_ID": "?", "MELEE_LADDER_ISSUER": "http://127.0.0.1:9", "MELEE_LADDER_NO_BROWSER": "1",
            "MELEE_LADDER_ACCOUNT": (OUT / "no-account.json").as_posix(), "MELEE_LADDER_API_LOOPBACK": "9"}
 KEEP_MB = int(os.environ.get("GATE_KEEP_MB", 2000))  # left free for the machine's other programs
+# builds through a compiler wrapper (notes/buildspeed.md): it starts more than one compile only into free memory
+WRAPPED = os.environ.get("RUSTC_WORKSPACE_WRAPPER", (REPO / "rust/.cargo/config.toml").is_file())
 
 GOLDEN = '"$EXE" golden --engine tu --iso "$GW_ISO_VANILLA" --out "$OUT/a.csv" --scenario {0} --frames {1}'
 SAME = GOLDEN + ' && "$PY" "$T/compare_golden.py" docs/rust-port/golden/{0}.csv "$OUT/a.csv"'
@@ -92,6 +94,8 @@ class Step:
     def __init__(self, name, mb, cmd, after=(), env=None, cwd=REPO, limit=600, quiet=False):
         self.name, self.mb, self.cmd, self.after, self.env, self.cwd = name, mb, cmd, after, env or {}, cwd
         self.limit, self.quiet, self.ok = limit, quiet, None
+        if WRAPPED and name.startswith("build"):
+            self.mb = min(mb, 2000)
 
     def start(self, port):
         self.dir = OUT / self.name.replace("/", "_")
@@ -99,7 +103,7 @@ class Step:
         self.dir.mkdir(parents=True)
         self.log = self.dir / "log.txt"
         env = {**os.environ, "EXE": EXE.as_posix(), "OUT": self.dir.as_posix(), "PORT": str(port), "PY": Path(sys.executable).as_posix(),
-               "T": (REPO / "tools/rust-port").as_posix(), **self.env}
+               "T": (REPO / "tools/rust-port").as_posix(), "MELEE_DESYNC_DIR": (self.dir / "desyncs").as_posix(), **self.env}
         cmd = [BASH, "-c", self.cmd] if isinstance(self.cmd, str) else self.cmd
         build = self.name.startswith("build")
         kw = {"creationflags": 0x08000000 | (0x4000 if build else 0)} if WIN else {"start_new_session": True}  # no window; builds below normal

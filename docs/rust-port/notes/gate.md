@@ -9,6 +9,8 @@ goal is **3 minutes at most** (owner, Dec 26 2026). The old gate ran the same ch
   after a larger rebuild.
 - How many run at a time follows the free memory; two compiles run together only when both fit. Every check has its own
   directory and UDP ports.
+- While you work: `--only 'build,lint-*,golden-*,synctest'`, the source rules, the recorded matches and a rollback run on
+  the new exe. All of it before a merge.
 - `--only 'np-*,slippi-*'`, `--skip build`, `--list`. A failed check's log and outputs stay in `build/gate/<step>/`.
 
 ## What makes it fast

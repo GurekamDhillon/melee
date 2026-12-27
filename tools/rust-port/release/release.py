@@ -242,6 +242,11 @@ def package(v, plat, exe, out):
         "THIRD_PARTY_NOTICES.txt": third_party_notices().encode(),
         "README.txt": README.format(v=v).encode(),
     }
+    if plat == "windows-x64":
+        # rollback needs the exe's host mask, and players have no PDB (melee_engine/src/snapmask.rs). 0.1.8 went out without
+        # it: online play decoded GX in the tick, and a load restored every statics byte. Linux: in the exe
+        subprocess.check_call([exe, "--write-snapmask"])
+        files["melee.snapmask"] = open(os.path.splitext(exe)[0] + ".snapmask", "rb").read()
     browser_wasm = os.path.join(REPO, "build", "mods", "browser.wasm")
     if os.path.isfile(browser_wasm):
         files["mods/browser.wasm"] = open(browser_wasm, "rb").read()

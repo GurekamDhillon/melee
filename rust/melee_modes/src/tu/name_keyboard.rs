@@ -173,7 +173,12 @@ pub(super) unsafe fn typed(who: &Typist, hov: *mut u16) -> bool {
                 leave(who, false);
                 return false;
             }
-            (1, Some('\u{3}')) => lbAudioAx_80024030(if (who.erase)() { 0 } else { 3 }),
+            // a held key goes on erasing, so nothing left to erase makes no sound
+            (1, Some('\u{3}')) => {
+                if (who.erase)() {
+                    lbAudioAx_80024030(0);
+                }
+            }
             (3, Some(c)) if c.is_ascii_alphanumeric() || " -.".contains(c) => {
                 press(who, fullwidth(c.to_ascii_uppercase() as u8).encode_utf8(&mut [0; 4]).as_bytes(), hov);
             }

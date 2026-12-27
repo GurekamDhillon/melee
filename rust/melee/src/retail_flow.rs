@@ -1175,8 +1175,9 @@ impl RetailPlay {
             crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
             chat_taken = crate::chat::filter_pads(&mut four);
         }
-        // the keyboard's owners, in order: the settings overlay, a UI mod's capture, the Nucleus page's search
-        let searching = unsafe { melee_modes::tu::mnnucleus_search::active() };
+        // the keyboard's owners, in order: a link's prompt (it reads the pads' keys), the settings overlay, a UI mod's
+        // capture, the Nucleus page's search
+        let searching = !link_owns && unsafe { melee_modes::tu::mnnucleus_search::active() };
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
             u.set_session(pres_frame.session);
@@ -1685,14 +1686,17 @@ impl RetailPlay {
         }
         o.ticker_low = self.cur.1 as u32 == melee_types::GS_CSS;
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
-        let f1 = (pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::F1)) || melee_platform::yougame::take_menu_request();
-        let was_open = o.open;
+        let f1_key = winit::keyboard::KeyCode::F1;
+        let (was_open, searching) = (o.open, unsafe { melee_modes::tu::mnnucleus_search::active() });
+        let f1 = (pads.focused && pads.keys_down.contains(&f1_key)) || melee_platform::yougame::take_menu_request()
+            // the search holds the keyboard, so its F1 is not among the pads' keys
+            || (searching && !was_open && pads.ui_key_pressed.take_if(|k| *k == f1_key).is_some());
         let keys: Vec<u32> = if was_open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
         if held {
             // not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it
-            pads.hold_keyboard(true, Some(winit::keyboard::KeyCode::F1));
-        } else if unsafe { melee_modes::tu::mnnucleus_search::active() } {
+            pads.hold_keyboard(true, Some(f1_key));
+        } else if searching {
             if was_open {
                 pads.ui_key_pressed = None; // the key that closed the overlay does not repeat into the search
             }

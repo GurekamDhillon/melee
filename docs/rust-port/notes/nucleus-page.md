@@ -21,6 +21,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 - A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
   nor a mod's capture has the keyboard. Keys bound to a pad move nothing meanwhile (`PadSystem::hold_keyboard`). The
   Slippi connect code is entered with the pad only: a player whose keyboard is their pad would lose A there.
+  `--record` keeps pads only, so a typed search is not in a recording.
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine

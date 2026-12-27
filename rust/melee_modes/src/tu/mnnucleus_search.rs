@@ -154,14 +154,20 @@ unsafe fn leaving(data: *mut NameNewEntry) {
     }
 }
 
-unsafe fn left(confirmed: bool) {
-    let Some(s) = SEARCH.as_mut() else { return };
-    let data = (*KEYBOARD).user_data as *mut NameNewEntry;
-    leaving(data);
+/// The question the search goes back with: the old one, unless it was confirmed.
+fn answer(s: &Search, confirmed: bool) -> PageQuery {
     let mut q = s.q.clone();
     if confirmed {
         q.text = searched(&s.text);
     }
+    q
+}
+
+unsafe fn left(confirmed: bool) {
+    let Some(s) = SEARCH.as_mut() else { return };
+    let data = (*KEYBOARD).user_data as *mut NameNewEntry;
+    leaving(data);
+    let q = answer(s, confirmed);
     eprintln!("nucleus search: {} {:?}", if confirmed { "confirmed" } else { "cancelled" }, q.text);
     mn_804A04F0.x10 = 0; // the keyboard starts its exit
     reopen(q, 0x14);
@@ -299,7 +305,7 @@ mod tests {
     fn typed_keys_type() {
         assert_eq!(real_keys("", &chars("fOx 2-")), ("FOX 2-".into(), vec![1; 6], None, 0));
         assert_eq!(real_keys("FOX", &[BACKSPACE, 2 << 24 | 3]), ("FO".into(), vec![0], None, 0));
-        assert_eq!(real_keys("", &[BACKSPACE]), ("".into(), vec![3], None, 0));
+        assert_eq!(real_keys("", &[BACKSPACE]), ("".into(), vec![], None, 0));
     }
 
     #[test]
@@ -318,5 +324,7 @@ mod tests {
         let then_more = |k: u32| [chars("x"), vec![k], chars("yz")].concat();
         assert_eq!(real_keys("FO", &then_more(ENTER)), ("FOX".into(), vec![1, 1], Some(true), 0));
         assert_eq!(real_keys("FO", &then_more(ESCAPE)), ("FOX".into(), vec![1, 0], Some(false), 0));
+        let s = Search { q: PageQuery { text: "old".into(), ..Default::default() }, text: "FOX ".into(), left: None };
+        assert_eq!((answer(&s, true).text, answer(&s, false).text), ("fox".into(), "old".into()));
     }
 }

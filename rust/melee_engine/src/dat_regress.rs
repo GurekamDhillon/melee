@@ -9,7 +9,7 @@ use melee_runtime::dat::DatBuilder;
 /// What [`crate::archive::decode`] must answer for a case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Want {
-    /// The file is refused (`Err`): a bad header, or a count past the decode's allocation cap.
+    /// The file is refused (`Err`): a bad header, a count past the decode's allocation cap, or a table cut by the end.
     Refused,
     /// The file decodes (the count is cut to what the data block holds).
     Decodes,
@@ -77,7 +77,7 @@ pub fn cases() -> Vec<Case> {
         name: "map_texg slot count 0xFFFFFFFF",
         was: "ptcl_tex sized one group's slot table from its u32 `num`: a 32 GiB image",
         file: texg(1, &[(8, 0xFFFF_FFFF)], 64),
-        want: Want::Decodes,
+        want: Want::Refused,
     });
     {
         // 16000 groups that all name one group of 16000 slots: each slot table is in the data, the image is not

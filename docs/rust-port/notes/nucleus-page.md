@@ -74,7 +74,7 @@ and mods with a file the game keeps from its boot on (`.ssm`, `EfCoData`, `EfMnD
   `stage_check`, no effect banks. Menu files not in replays, recordings or hosted runs, nor with `--np-css`. Stadium's other shapes (`GrPs1` to `GrPs4`)
   stay the disc's online until a changed one has been proven.
 - `.looks/stages.json`: what each stage has shown, and whether the disc's look is ticked. `.looks/stage-checks.json`: the
-  check's answers, for one `STAGE_RULE`. Which looks are ticked is in `enabled.txt`, read again when another program writes it.
+  check's answers, for one `STAGE_RULE` and one disc. Which looks are ticked is in `enabled.txt`, read again when another program writes it.
 - `installed::slippi_block`: no Slippi search while a mounted mod could change the match. An `IfAll` passes only with the
   disc's countdown, whose animation the match waits for.
 - `tools/rust-port/stages/looks_proof.py`: real looks against the disc's file, frame by frame. Run it after a change to the

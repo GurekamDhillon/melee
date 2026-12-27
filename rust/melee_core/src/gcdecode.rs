@@ -236,7 +236,7 @@ pub struct GcDecoder<'a> {
     array_bytes: usize,
     /// The largest single array so far: (native bytes, records, element type). Diagnostics for the caps.
     largest: (usize, usize, &'static str),
-    /// Why the decode failed (an allocation cap was hit): the archive host refuses the file.
+    /// Why the decode failed (an allocation cap was hit, or [`GcDecoder::refuse`]): the archive host refuses the file.
     failed: Option<String>,
 }
 
@@ -727,7 +727,12 @@ impl<'a> GcDecoder<'a> {
         self.charge::<u8>(target, bytes)
     }
 
-    /// Why the decode failed, if it did: an array over an allocation cap ([`ARRAY_CAP_MIN`]).
+    /// A custom decoder found data that the game cannot load: the decode is failed.
+    pub fn refuse(&mut self, why: String) {
+        self.failed.get_or_insert(why);
+    }
+
+    /// Why the decode failed, if it did: an array over an allocation cap ([`ARRAY_CAP_MIN`]), or [`GcDecoder::refuse`].
     pub fn failure(&self) -> Option<&str> {
         self.failed.as_deref()
     }

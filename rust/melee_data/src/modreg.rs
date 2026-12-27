@@ -725,7 +725,8 @@ impl ModSet {
         s
     }
 
-    fn load_meta(&mut self, m: &mut Mod, moddir: &Path) {
+    /// Reads the mod.json in `moddir` into `m`; what is wrong with it goes to the log.
+    pub fn load_meta(&mut self, m: &mut Mod, moddir: &Path) {
         let files = moddir.join("files");
         if files.is_dir() {
             m.payload = files;
@@ -1348,6 +1349,10 @@ impl Overlay {
         let Ok(rd) = std::fs::read_dir(host_dir) else { return };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
+            // the players' identities leave these out (`netid::walk`): they must not change one player's game
+            if name.starts_with('.') {
+                continue;
+            }
             if skip_meta && rel.is_empty() && name.eq_ignore_ascii_case("mod.json") {
                 continue;
             }

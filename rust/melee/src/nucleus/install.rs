@@ -7,10 +7,10 @@
 //!   Climbers and Zelda take their Nana / Sheik file from the same post as one unit. The Cosmetics catalog is no
 //!   longer written (what is in it stays).
 //! * STAGE SKIN / EFFECT / MENU / AUDIO (loose overrides): `mods/nucleus-<post>-<group>/{mod.json, files/<disc path>}`,
-//!   each file identified by its CONTENT against the game's own copy (HSD public symbols, >= 55% alike, no structural
-//!   symbol missing), written through a `.staging-*` folder swapped in whole; other mods replacing the same file are
-//!   recorded in `conflicts` and turned off (the newest install wins); enabled for the next boot. The same layout and
-//!   mod.json as the C, which `melee_data::modreg`'s overlay mounts.
+//!   each file identified by its CONTENT against the game's own copy (a stage by its `outline`, the others
+//!   by HSD public symbols: >= 55% alike, no structural symbol missing), written through a `.staging-*` folder swapped
+//!   in whole; other mods replacing the same file are recorded in `conflicts` and turned off (the newest install wins);
+//!   enabled for the next boot. The same layout and mod.json as the C, which `melee_data::modreg`'s overlay mounts.
 //! * FIGHTER FILE: only its looks (parts.rs), `mods/nucleus-<post>-looks/{mod.json, looks/<Pl>-<slot>-<file>.dat}`. The
 //!   file itself is never written there, and nothing in the folder has the name of a disc file.
 //! * GD MOD ZIP (a post whose archive carries `mods/<id>/mod.json`): each folder to `mods/<id>/` (never the exe, never
@@ -21,6 +21,7 @@ use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_FIGHTER, FC_MENU, FC_STAGE};
 use super::parts;
 use crate::live_mods::{self, is_look, Kind};
+use crate::stage_check::outline;
 use melee_modes::tu::nucleus_page::{drawable, fit, usable};
 use std::path::Path;
 
@@ -314,10 +315,11 @@ pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
 pub(crate) fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = format!("{pre}{}", e.file_name().to_string_lossy());
-        if !e.path().is_dir() {
-            out.push(name);
-        } else if depth < 8 {
-            list_files(&e.path(), &format!("{name}/"), depth + 1, out);
+        match e.path().is_dir() {
+            true if depth < 8 => list_files(&e.path(), &format!("{name}/"), depth + 1, out),
+            // a folder further down stands for its files: the game mounts them
+            true => out.push(name + "/"),
+            false => out.push(name),
         }
     }
 }
@@ -577,39 +579,21 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
     if f.cat != FC_STAGE && f.cat != FC_EFFECT && f.cat != FC_MENU {
         return Err(catalog::cat_why_not(f.cat, false).into());
     }
-    let cs = dat_symbols(&f.data).map_err(|e| format!("{bn}: {e}"))?;
     if f.cat == FC_STAGE {
-        if !["map_head", "coll_data", "grGroundParam"].iter().all(|s| cs.iter().any(|c| c == s)) {
-            return Err(format!("{bn} is not a stage file (no map_head / coll_data / grGroundParam)"));
-        }
-        let stem = f.stem.split('.').next().unwrap_or("").to_string();
+        let (own, materials) = outline(&f.data).ok_or("This file is not a stage the game can load.")?;
+        let is = |disc: &Vec<u8>| outline(disc).is_some_and(|(theirs, n)| theirs == own && (materials == 0 || materials == n));
+        let stem = f.stem.split('.').next().unwrap_or("");
         let ext = if has_ext(&f.stem, ".usd") { ".usd" } else { ".dat" };
-        let (mut best, mut bsim, mut hint, mut size) = (String::new(), -1i64, -1i64, 0);
-        let cands: Vec<&str> = std::iter::once(stem.as_str()).chain(STAGE_PROBE.iter().copied().filter(|c| *c != stem)).filter(|c| !c.is_empty()).collect();
-        for (i, cand) in cands.iter().enumerate() {
-            let Some(rb) = (env.reference)(&format!("{cand}.dat")) else { continue };
-            let Ok(rs) = dat_symbols(&rb) else { continue };
-            let (sim, miss) = similarity(&cs, &rs);
-            let first = i == 0 && !stem.is_empty();
-            if first {
-                hint = if miss == 0 { sim as i64 } else { 0 };
-            }
-            if miss == 0 && sim as i64 > bsim {
-                bsim = sim as i64;
-                best = cand.to_string();
-                size = rb.len();
-            }
-            if first && miss == 0 && sim >= SIM_MIN {
-                break; // the name told the truth
-            }
-        }
-        if bsim < SIM_MIN as i64 {
-            return Err(if stem.is_empty() { format!("{bn}: could not tell which stage this is") } else { format!("{bn} does not look like {} (it matches {}% of the game's own file)", stage_name(&stem), hint.max(0)) });
-        }
-        fits(&bn, &format!("{best}{ext}"), size, f.data.len())?;
-        let note = if !stem.is_empty() && stem != best { format!("{bn} is named {stem} but is really {} - installed as {}", stage_name(&best), stage_name(&best)) } else { String::new() };
-        let fam = if best.starts_with("GrPs") && best.len() == 5 { "GrPs".to_string() } else { best.clone() };
-        return Ok(Plan { input: 0, group: format!("stage-{}", fam.to_ascii_lowercase()), kind: "stage", targets: vec![format!("{best}{ext}")], what: stage_name(&best).chars().take(47).collect(), note, looks: Vec::new() });
+        // the stage it is named after, or the one of these that it really is
+        let (best, size) = std::iter::once(stem)
+            .chain(STAGE_PROBE)
+            .find_map(|s| (env.reference)(&format!("{s}.dat")).filter(is).map(|disc| (s, disc.len())))
+            .ok_or_else(|| format!("This is not a look for {}.", stage_name(stem)))?;
+        let target = format!("{best}{ext}");
+        fits(&bn, &target, size, f.data.len())?;
+        let note = if stem != best { format!("{bn} is named {stem} but is {}", stage_name(best)) } else { String::new() };
+        let fam = if best.starts_with("GrPs") { "GrPs" } else { best };
+        return Ok(Plan { input: 0, group: format!("stage-{}", fam.to_ascii_lowercase()), kind: "stage", targets: vec![target], what: stage_name(best).chars().take(47).collect(), note, looks: Vec::new() });
     }
     // an effect or a menu file: the game's own copy of the same name exists and has this file's structure
     let target = f.stem.clone();
@@ -617,6 +601,7 @@ fn plan_file(f: &LooseIn, env: &mut Env) -> Result<Plan, String> {
         return Err(format!("{bn}: not a game file name"));
     }
     let rb = (env.reference)(&target).ok_or(format!("this game has no {target} to replace"))?;
+    let cs = dat_symbols(&f.data).map_err(|e| format!("{bn}: {e}"))?;
     let rs = dat_symbols(&rb).map_err(|_| format!("the game's {target} could not be read"))?;
     let (sim, miss) = similarity(&cs, &rs);
     if miss > 0 {
@@ -934,6 +919,7 @@ pub fn clean_staging(mods: &Path) -> usize {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::stage_check::tests::Stage;
     use std::path::PathBuf;
     pub fn dat(syms: &[&str]) -> Vec<u8> {
         // header, no data, no relocs, n public roots, string table
@@ -962,31 +948,57 @@ pub mod tests {
     }
     #[test]
     fn loose_stage_is_typed_by_content_and_enabled() {
-        let dir = std::env::temp_dir().join(format!("nc-loose-{}", std::process::id()));
-        rmtree(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let game = dat(&["map_head", "coll_data", "grGroundParam", "a_image", "x"]);
-        let skin = dat(&["map_head", "coll_data", "grGroundParam", "b_image", "x"]);
-        let post = Post { id: 7, title: "Pumpkin", author: "a", page: "p", updated: "u", installed_at: "i".into() };
-        let input = [LooseIn { file_id: 1, cat: FC_STAGE, filename: "Pumpkin - GrOp.dat".into(), stem: "GrOp.dat".into(), data: skin }];
-        let mut reference = |p: &str| (p == "GrOp.dat").then(|| game.clone());
+        let t = super::super::installed::tests::Tmp::new("loose");
+        t.put("enabled.txt", "");
+        // Dream Land, Battlefield and one that the game does not have: each has another number of lights
+        let [land, field, other] = [0, 1, 2].map(|lights| {
+            let mut s = Stage::new();
+            s.put("head", 0x1C, lights);
+            s.put("head", 0x2C, 1);
+            s
+        });
+        let mut reference = |p: &str| match p {
+            "GrOp.dat" => Some(land.dat()),
+            "GrNBa.dat" => Some(field.dat()),
+            _ => None,
+        };
         let mut env = Env { reference: &mut reference, gate: &|_| Ok(()) };
-        let mut logs = Vec::new();
-        let r = install_loose(&dir, &post, &input, &mut env, &mut |l| logs.push(l));
-        assert!(r.is_ok(), "{r:?} {logs:?}");
-        assert!(dir.join("nucleus-7-stage-grop/files/GrOp.dat").is_file());
-        assert!(dir.join("nucleus-7-stage-grop/mod.json").is_file());
-        rmtree(&dir);
+        let mut install = |id, data: Vec<u8>| {
+            let file = LooseIn { file_id: 1, cat: FC_STAGE, filename: "Pumpkin - GrOp.dat".into(), stem: "GrOp.dat".into(), data };
+            install_loose(&t.0, &post(id), &[file], &mut env, &mut |_| {}).map(|_| ())
+        };
+        assert_eq!(install(7, land.dat()), Ok(()));
+        let edited = |edit: fn(&mut Stage)| {
+            let mut s = land.clone();
+            edit(&mut s);
+            s.dat()
+        };
+        assert_eq!(install(7, edited(|s| s.put("head", 0x2C, 0))), Ok(()), "no shadow materials");
+        // under another stage's name, and its tool left out the pictures' names
+        let mut bare = field.clone();
+        bare.names.retain(|n| !is_tex(n.0));
+        assert_eq!(install(8, bare.dat()), Ok(()));
+        // the second has joints in other models, as Stadium's shapes
+        for file in [other.dat(), edited(|s| s.cut("models", 0x34)), edited(|s| s.put("head", 0x2C, 2))] {
+            assert_eq!(install(9, file), Err("This is not a look for Dream Land.".into()));
+        }
+        for file in [vec![0; 64], edited(|s| s.names.retain(|n| n.0 != "yakumono_param"))] {
+            assert_eq!(install(9, file), Err("This file is not a stage the game can load.".into()));
+        }
+        assert_eq!(t.on(), ["nucleus-7-stage-grop", "nucleus-8-stage-grnba"]);
+        assert!(["nucleus-7-stage-grop/files/GrOp.dat", "nucleus-8-stage-grnba/files/GrNBa.dat"].iter().all(|f| t.0.join(f).is_file()));
     }
     /// Install these files of post 7, by their names and what makes each its own. The game has each of them.
     fn versions(t: &Path, title: &str, cat: usize, names: &[&str]) -> Done {
-        let game: &[&str] = if cat == FC_STAGE { &["map_head", "coll_data", "grGroundParam"] } else { &["effDataTable"] };
+        let game = if cat == FC_STAGE { Stage::new().dat() } else { dat(&["effDataTable"]) };
         let stem = |n: &str| {
             let at = n.find(if cat == FC_STAGE { "Gr" } else { "Ef" }).unwrap();
             format!("{}.{}", n[at..].split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap(), n.rsplit('.').next().unwrap())
         };
-        let input: Vec<_> = names.iter().enumerate().map(|(i, n)| LooseIn { file_id: i as i64, cat, filename: n.to_string(), stem: stem(n), data: [dat(game), vec![i as u8]].concat() }).collect();
-        let mut reference = |_: &str| Some(dat(game));
+        // the archive's version, which nothing reads
+        let numbered = |n: u8| [&game[..0x14], &[n], &game[0x15..]].concat();
+        let input: Vec<_> = names.iter().enumerate().map(|(i, n)| LooseIn { file_id: i as i64, cat, filename: n.to_string(), stem: stem(n), data: numbered(i as u8) }).collect();
+        let mut reference = |_: &str| Some(game.clone());
         install_loose(t, &Post { title, ..post(7) }, &input, &mut Env { reference: &mut reference, gate: &|_| Ok(()) }, &mut |_| {}).unwrap()
     }
     /// Every folder of the post, with its name, the files in it and whether it is on.
@@ -1062,7 +1074,7 @@ pub mod tests {
     #[test]
     fn stage_looks_stay_on_together() {
         let t = super::super::installed::tests::Tmp::new("looks");
-        let game = dat(&["map_head", "coll_data", "grGroundParam"]);
+        let game = Stage::new().dat();
         let look = |id| install_loose(&t.0, &post(id), &[LooseIn { file_id: 1, cat: FC_STAGE, filename: "GrOp.dat".into(), stem: "GrOp.dat".into(), data: game.clone() }], &mut Env { reference: &mut |p| (p == "GrOp.dat").then(|| game.clone()), gate: &|_| Ok(()) }, &mut |_| {}).unwrap();
         // one from an older install names the other as a conflict; one is mounted by hand
         t.put("by-hand/files/GrOp.dat", "x");

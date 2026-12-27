@@ -226,13 +226,10 @@ fn check(mods: &Path, name: &str, path: &Path, disc: Disc) -> stage_check::Verdi
     if let Some(v) = SEEN.with(|s| s.get(&key).cloned()) {
         return v;
     }
-    let (mut asked, mut there) = (false, false);
-    let v = stage_check::verdict(mods, name, path, &mut |n| {
-        asked = true;
-        disc(n).inspect(|_| there = true)
-    });
+    let mut there = false;
+    let v = stage_check::verdict(mods, name, path, &mut |n| disc(n).inspect(|_| there = true));
     // a file or a disc that could not be read now is not remembered
-    if v.sha256 != [0; 32] && (there || !asked) {
+    if there {
         SEEN.with(|s| s.insert(key, v.clone()));
     }
     v
@@ -241,11 +238,6 @@ fn check(mods: &Path, name: &str, path: &Path, disc: Disc) -> stage_check::Verdi
 /// Why a look is not used online. None: it is. A worker's.
 pub fn why_not(mods: &Path, m: &Mod, disc: Disc) -> Option<&'static str> {
     (0..RETAIL.len()).filter(|r| m.skin_mask >> r & 1 != 0).flat_map(|r| files_of(m, r)).find_map(|(name, path)| check(mods, &name, &path, disc).why)
-}
-
-/// A mod that is mounted at boot replaces only stage files, and only their looks. Not for the game thread in a match.
-pub fn mod_is_looks_only(mods: &Path, id: &str, iso: Option<&str>) -> bool {
-    stage_check::mod_is_looks_only(mods, id, &mut disc_of(iso))
 }
 
 /// Reads the disc's own files.

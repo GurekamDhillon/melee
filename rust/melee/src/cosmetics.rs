@@ -141,19 +141,22 @@ impl<'a> Archive<'a> {
             }
             relocs.insert(at);
         }
-        let name = |no: u32| -> Result<String, String> {
+        // names can overlap, and each is copied: together they are not longer than the file
+        let mut room = dat.len();
+        let mut name = |no: u32| -> Result<String, String> {
             let s = strings.checked_add(no as usize).and_then(|o| dat.get(o..)).ok_or("a symbol name past the end")?;
-            let n = s.iter().position(|&c| c == 0).ok_or("an unterminated symbol name")?;
+            let n = s.iter().take(room).position(|&c| c == 0).ok_or("an unterminated symbol name, or names longer than the file")?;
+            room -= n + 1;
             Ok(String::from_utf8_lossy(&s[..n]).into_owned())
         };
-        let entry = |i: usize| -> Result<(String, u32), String> {
+        let mut entry = |i: usize| -> Result<(String, u32), String> {
             let (off, no) = (be32(dat, roots + i * 8).unwrap_or(u32::MAX), be32(dat, roots + i * 8 + 4).unwrap_or(u32::MAX));
             if off as usize >= body.len() {
                 return Err(format!("symbol {i} at {off:#x} is outside the data"));
             }
             Ok((name(no)?, off))
         };
-        let roots_v = (0..nroot).map(entry).collect::<Result<Vec<_>, _>>()?;
+        let roots_v = (0..nroot).map(&mut entry).collect::<Result<Vec<_>, _>>()?;
         let externs = (nroot..nroot + nref).map(entry).collect::<Result<Vec<_>, _>>()?;
         Ok(Archive { data: body, relocs, roots: roots_v, externs, lax: false })
     }
@@ -703,6 +706,21 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Names can overlap: a small file could ask for more memory than the PC has.
+    #[test]
+    fn names_longer_than_the_file_are_refused() {
+        let mut b = melee_runtime::dat::DatBuilder::new();
+        b.alloc(4, 4);
+        b.public(&"x".repeat(1000), 0);
+        (0..99).for_each(|_| b.public("", 0));
+        let mut file = b.finish();
+        let taken = |f: &[u8]| (Archive::parse(f).is_ok(), melee_runtime::dat::DatArchive::parse(f).is_ok());
+        assert_eq!(taken(&file), (true, true));
+        // all hundred have the first one's text now
+        (0..100).for_each(|i| file[0x28 + 8 * i..][..4].fill(0));
+        assert_eq!(taken(&file), (false, false));
+    }
 
     /// A test HSD archive: data, relocation sites, root and extern symbols.
     #[derive(Clone, Default)]

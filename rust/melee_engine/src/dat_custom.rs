@@ -483,23 +483,24 @@ thread_local! { static ARTICLE_TABLES: core::cell::RefCell<Vec<(usize, usize, us
 /// for every state), so the native copy must hold them all.
 thread_local! { static ARTICLE_STATES: core::cell::RefCell<Vec<(*mut melee_types::Article, *mut melee_types::ItemStateDesc, usize)>> = const { core::cell::RefCell::new(Vec::new()) }; }
 
-/// Articles with an `x14_dynamics` block: (article, image base, data offset of the block). The header types it `ItemDynamics
+/// Articles with an `x14_dynamics` block: (article, image, data offset of the block). The header types it `ItemDynamics
 /// {count, descs}` but the C (`it_8027163C`) reads `ItCollDynamics {pad[8], count, descs}`: rebuilt from the image by [`fix_articles`].
-thread_local! { static ARTICLE_DYNAMICS: core::cell::RefCell<Vec<(*mut melee_types::Article, usize, u32)>> = const { core::cell::RefCell::new(Vec::new()) }; }
+thread_local! { static ARTICLE_DYNAMICS: core::cell::RefCell<Vec<(*mut melee_types::Article, *const [u8], u32)>> = const { core::cell::RefCell::new(Vec::new()) }; }
 
 /// Articles with an `x8_hurtbones` list `{count, descs}`: the decoder gives `descs` room for one `ItHurtBoneDesc`, the C
-/// indexes it up to `count` (Klap Klap has 2). Rebuilt from the image by [`fix_articles`]: (article, image base, data offset).
-thread_local! { static ARTICLE_HURTBONES: core::cell::RefCell<Vec<(*mut melee_types::Article, usize, u32)>> = const { core::cell::RefCell::new(Vec::new()) }; }
+/// indexes it up to `count` (Klap Klap has 2). Rebuilt from the image by [`fix_articles`]: (article, image, data offset).
+thread_local! { static ARTICLE_HURTBONES: core::cell::RefCell<Vec<(*mut melee_types::Article, *const [u8], u32)>> = const { core::cell::RefCell::new(Vec::new()) }; }
 
 /// Queue the full-extent state array of the article at data offset `ta` when its states run past 8 entries.
 fn note_article_states(d: &mut GcDecoder<'_>, b: &Bounds, ta: u32) {
+    let image = core::ptr::slice_from_raw_parts(b.1 as *const u8, d.data_len());
     if let Some(hb) = d.target(ta + 0x8) {
         let art = d.object::<melee_types::Article>(ta);
-        unsafe { ARTICLE_HURTBONES.with_borrow_mut(|x| x.push((art, b.1, hb))) };
+        unsafe { ARTICLE_HURTBONES.with_borrow_mut(|x| x.push((art, image, hb))) };
     }
     if let Some(dy) = d.target(ta + 0x14) {
         let art = d.object::<melee_types::Article>(ta);
-        unsafe { ARTICLE_DYNAMICS.with_borrow_mut(|x| x.push((art, b.1, dy))) };
+        unsafe { ARTICLE_DYNAMICS.with_borrow_mut(|x| x.push((art, image, dy))) };
     }
     let Some(ts) = d.target(ta + 0xC) else { return };
     let cnt = (b.extent(ts) / 0x10) as usize;
@@ -605,12 +606,17 @@ fn rtable_articles(d: &mut GcDecoder<'_>, b: &Bounds, at: u32) -> *mut *mut mele
     tbl
 }
 
-/// An article's `x14_dynamics` rebuilt as the C reads it (`ItCollDynamics`) from the big-endian image at `base`: the
-/// block at data offset `off`.
+/// The big-endian word at `at` of a raw image. 0 past its end, as the decoder reads: an offset can lead anywhere.
+fn image_word(image: &[u8], at: usize) -> u32 {
+    image.get(at..at + 4).map_or(0, |w| u32::from_be_bytes(w.try_into().unwrap()))
+}
+
+/// An article's `x14_dynamics` rebuilt as the C reads it (`ItCollDynamics`) from the big-endian `image`: the block at
+/// data offset `off`.
 /// # Safety
-/// `a` is a decoded Article; `base + off` and the descs it names are inside the image.
-pub unsafe fn fix_article_dynamics(a: *mut melee_types::Article, base: usize, off: u32) {
-    let be = |at: usize| u32::from_be_bytes(*((base + at) as *const [u8; 4]));
+/// `a` is a decoded Article.
+pub unsafe fn fix_article_dynamics(a: *mut melee_types::Article, image: &[u8], off: u32) {
+    let be = |at: usize| image_word(image, at);
     let off = off as usize;
     let count = be(off + 8) as usize;
     let descs_off = be(off + 0xC) as usize;
@@ -626,15 +632,15 @@ pub unsafe fn fix_article_dynamics(a: *mut melee_types::Article, base: usize, of
         }
     }
     let dd = Box::leak(v.into_boxed_slice());
-    let nd = Box::leak(Box::new(melee_items::tu::itcoll::ItCollDynamics { _pad: [0; 8], count: count.min(8) as i32, descs: dd.as_mut_ptr() }));
+    let nd = Box::leak(Box::new(melee_items::tu::itcoll::ItCollDynamics { _pad: [0; 8], count: dd.len() as i32, descs: dd.as_mut_ptr() }));
     (*a).x14_dynamics = nd as *mut _ as *mut melee_types::ItemDynamics;
 }
 
-/// An article's `x8_hurtbones` list with all `count` descs, from the image at `base` (the list at data offset `off`).
+/// An article's `x8_hurtbones` list with all `count` descs, from the `image` (the list at data offset `off`).
 /// # Safety
 /// As [`fix_article_dynamics`].
-pub unsafe fn fix_article_hurtbones(a: *mut melee_types::Article, base: usize, off: u32) {
-    let be = |at: usize| u32::from_be_bytes(*((base + at) as *const [u8; 4]));
+pub unsafe fn fix_article_hurtbones(a: *mut melee_types::Article, image: &[u8], off: u32) {
+    let be = |at: usize| image_word(image, at);
     let off = off as usize;
     let count = be(off) as usize;
     let descs_off = be(off + 4) as usize;
@@ -652,24 +658,23 @@ pub unsafe fn fix_article_hurtbones(a: *mut melee_types::Article, base: usize, o
         }
     }
     let dd = Box::leak(v.into_boxed_slice());
-    let nl = Box::leak(Box::new(melee_types::ItHurtBoneList { count: count.min(8) as i32, descs: dd.as_mut_ptr() }));
+    let nl = Box::leak(Box::new(melee_types::ItHurtBoneList { count: dd.len() as i32, descs: dd.as_mut_ptr() }));
     (*a).x8_hurtbones = nl as *mut _;
 }
 
 /// An m-ex custom article decoded on its own (mex_guest's MEX_IndexFighterItem): the dynamics and hurt bones
 /// rebuilt as [`fix_articles`] does for an archive's (Diddy's article 259 read a raw `ItemDynamics` as the C layout
-/// and asserted). `base` is the raw data block, `ta` the article's data offset.
+/// and asserted). `image` is the raw data block, `ta` the article's data offset.
 /// # Safety
 /// As [`fix_article_dynamics`].
-pub unsafe fn fix_custom_article(a: *mut melee_types::Article, base: usize, ta: u32) {
-    let be = |at: u32| u32::from_be_bytes(*((base + at as usize) as *const [u8; 4]));
-    let hb = be(ta + 0x8);
+pub unsafe fn fix_custom_article(a: *mut melee_types::Article, image: &[u8], ta: u32) {
+    let hb = image_word(image, ta as usize + 0x8);
     if hb != 0 {
-        fix_article_hurtbones(a, base, hb);
+        fix_article_hurtbones(a, image, hb);
     }
-    let dy = be(ta + 0x14);
+    let dy = image_word(image, ta as usize + 0x14);
     if dy != 0 {
-        fix_article_dynamics(a, base, dy);
+        fix_article_dynamics(a, image, dy);
     }
 }
 
@@ -683,12 +688,12 @@ pub fn fix_articles() {
         unsafe { (*a).x4_specialAttributes = t as *mut melee_types::ItemSpecialAttributes };
     }
     let dyns = unsafe { ARTICLE_DYNAMICS.with_borrow_mut(core::mem::take) };
-    for (a, base, off) in dyns {
-        unsafe { fix_article_dynamics(a, base, off) };
+    for (a, image, off) in dyns {
+        unsafe { fix_article_dynamics(a, &*image, off) };
     }
     let hurts = unsafe { ARTICLE_HURTBONES.with_borrow_mut(core::mem::take) };
-    for (a, base, off) in hurts {
-        unsafe { fix_article_hurtbones(a, base, off) };
+    for (a, image, off) in hurts {
+        unsafe { fix_article_hurtbones(a, &*image, off) };
     }
     let states = unsafe { ARTICLE_STATES.with_borrow_mut(core::mem::take) };
     for (a, arr, cnt) in states {
@@ -1401,34 +1406,38 @@ pub fn ptcl_cmd(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
     })
 }
 
+/// How many places a group's table in the particle texture bank has: one for each picture and, in the formats with
+/// palettes, for each palette after them. `pal`: {how many palettes, flag}.
+pub fn ptcl_places(pictures: u32, format: u32, pal: u32) -> u64 {
+    let palettes = match (format, pal >> 16) {
+        (8..=10, _) if pal & 1 != 0 => 1,
+        (8..=10, 0) => pictures,
+        (8..=10, n) => n,
+        _ => 0,
+    };
+    pictures as u64 + palettes as u64
+}
+
 /// The particle texture bank at data offset `off`: `{ group count, group offsets }` + `HSD_PSTexGroup` records whose
 /// texture / palette slots become offsets from the image start to the (raw, big-endian) image bytes.
 pub fn ptcl_tex(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
     memo((b.1, off), || {
-        // the group table and each group's slot table lie in the data block: counts past it are the file's error, cut
-        // to what is there (a u32 group count of 0xFFFFFFFF asked for a 16 GB table, a slot count for 32 GB per group)
+        // the group table lies in the data block: a count past it is the file's error, cut to what is there (a u32
+        // group count of 0xFFFFFFFF asked for a 16 GB table)
         let dlen = d.data_len() as u64;
         let room = move |at: u64| dlen.saturating_sub(at) / 4;
         let n = (d.u32_at(off) as u64).min(room(off as u64 + 4)) as usize;
         let rel: Vec<u32> = (0..n).map(|i| d.u32_at(off + 4 + 4 * i as u32)).collect();
-        // slot count of group record `g`: `num`, plus the palette entries `psInitDataBankLocate` relocates
-        let slots_of = |d: &mut GcDecoder<'_>, g: u32| -> usize {
-            let num = d.u32_at(off + g);
-            let fmt = d.u32_at(off + g + 4);
-            let palnum = d.u16_at(off + g + 0x14) as u32;
-            let palflag = d.u16_at(off + g + 0x16) as u32;
-            let end = if fmt != 8 && fmt.wrapping_sub(9) > 1 {
-                num as u64
-            } else if palflag & 1 != 0 {
-                num as u64 + 1
-            } else if palnum != 0 {
-                num as u64 + palnum as u64
-            } else {
-                num as u64 * 2
-            };
-            end.min(room(off as u64 + g as u64 + 0x18)) as usize
+        let slots_of = |d: &mut GcDecoder<'_>, g: u32| {
+            let at = off + g;
+            ptcl_places(d.u32_at(at), d.u32_at(at + 4), d.u32_at(at + 0x14))
         };
-        let sizes: Vec<usize> = rel.iter().map(|&g| if g == 0 { 0 } else { 24 + 8 * slots_of(d, g).max(1) }).collect();
+        // a group's count cannot be cut: `psInitDataBankLocate` writes to every place it stands for
+        if let Some(&g) = rel.iter().find(|&&g| g != 0 && slots_of(d, g) > room(off as u64 + g as u64 + 0x18)) {
+            d.refuse(format!("the particle pictures at {:#x} run past the end of the data", off as u64 + g as u64));
+            return core::ptr::null_mut();
+        }
+        let sizes: Vec<usize> = rel.iter().map(|&g| if g == 0 { 0 } else { 24 + 8 * slots_of(d, g).max(1) as usize }).collect();
         let total = 8 + 8 * n + sizes.iter().sum::<usize>();
         if !d.reserve(off, total) {
             return core::ptr::null_mut(); // groups sharing slot tables past the decode's cap: the file is refused
@@ -1442,7 +1451,7 @@ pub fn ptcl_tex(d: &mut GcDecoder<'_>, b: &Bounds, off: u32) -> *mut c_void {
                 continue;
             }
             unsafe { (img.add(8 + 8 * i) as *mut isize).write(cur as isize) };
-            let slots = slots_of(d, g);
+            let slots = slots_of(d, g) as usize;
             let at = off + g;
             unsafe {
                 for (o, src) in [(0usize, 0u32), (4, 4), (8, 8), (12, 12), (16, 16)] {

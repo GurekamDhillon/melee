@@ -133,13 +133,16 @@ impl DatArchive {
         }
         // C: `symbols` exists only when the tables end before file_size.
         let symbols: &[u8] = if ext_end < file.len() { &file[ext_end..] } else { &[] };
-        let sym = |tab: usize, n: u32| -> Result<Vec<DatSymbol>, DatError> {
+        // names can overlap, and each is copied: together they are not longer than the file
+        let mut room = file.len();
+        let mut sym = |tab: usize, n: u32| -> Result<Vec<DatSymbol>, DatError> {
             (0..n as usize)
                 .map(|i| {
                     let offset = be32(file, tab + 8 * i);
                     let s = be32(file, tab + 8 * i + 4) as usize;
                     let rest = symbols.get(s..).ok_or(DatError::BadSymbol { index: i })?;
-                    let end = rest.iter().position(|&c| c == 0).ok_or(DatError::BadSymbol { index: i })?;
+                    let end = rest.iter().take(room).position(|&c| c == 0).ok_or(DatError::BadSymbol { index: i })?;
+                    room -= end + 1;
                     Ok(DatSymbol { offset, _pad: 0, name: String::from_utf8_lossy(&rest[..end]).into_owned() })
                 })
                 .collect()

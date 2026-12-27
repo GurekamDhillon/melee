@@ -435,7 +435,8 @@ impl<'a> Copier<'a> {
     /// Err: outside the file, or a list that loops (the game would follow it for ever).
     fn copy(&mut self, k: Kind, at: u32) -> Result<u32, String> {
         if let Some(&(new, _)) = self.done.get(&(k, at)) {
-            if self.open.contains(&(k, at)) && self.open.last().is_some_and(|o| o.0 == k) {
+            // a mesh can name a joint it is under
+            if self.open.contains(&(k, at)) && (k != Joint || self.open.last().is_some_and(|o| o.0 == Joint)) {
                 return Err("a list that loops".into());
             }
             return Ok(new);
@@ -461,7 +462,7 @@ impl<'a> Copier<'a> {
         }
         self.done.insert((k, at), (new, 0));
         self.open.push((k, at));
-        let mut made = !plain as u32;
+        let mut made = if k == WeightList { len / 8 } else { !plain as u32 };
         for (o, kind) in pointers {
             if let Some(t) = self.from.ptr(at + o)? {
                 let to = self.copy(kind, t)?;
@@ -520,7 +521,7 @@ fn parse(dat: &[u8]) -> Result<Archive, String> {
     Archive::parse(dat).map(|a| Archive { lax: true, ..a })
 }
 
-/// The most things one model or animation makes in the game. The disc's largest makes 446.
+/// The most things one model or animation makes in the game. The largest on the disc or in the sample makes 704.
 const MAX_MADE: u32 = 1 << 12;
 
 /// The largest file read or written, many times what a fighter's is.
@@ -937,7 +938,7 @@ pub(crate) mod tests {
                 last = x;
             }
         }
-        let much: [(&str, Edit); 3] = [
+        let much: [(&str, Edit); 4] = [
             ("meshes that share their textures", |b, at| {
                 chain(b, at.texture[0], 0x5C, 4, &[0x4C, 0x50], 200);
                 chain(b, at.mesh[0], 0x10, 4, &[8, 0xC], 200);
@@ -949,6 +950,7 @@ pub(crate) mod tests {
                 b.put_u32(at.track[0] + 4, 3 << 20);
                 chain(b, at.texture_anim[0], 0x18, 0, &[8, 0xC, 0x10], 6);
             }),
+            ("meshes that share their weights", |b, at| chain(b, at.skinned[0], 0x18, 4, &[8, 0x10, 0x14], 900)),
             ("a wait that is too long", |b, at| {
                 let keys = b.alloc(8, 4);
                 b.data[keys as usize..].copy_from_slice(&[1, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]);
@@ -959,6 +961,25 @@ pub(crate) mod tests {
         for (what, edit) in much {
             assert_eq!(after(edit).err().as_deref(), Some("Part 0: this part doesn't work yet."), "{what}");
         }
+        // a joint that is copied from inside a mesh, as the mesh names it, and has that mesh again
+        let beside = |b: &mut DatBuilder, at: &At, mesh: bool| {
+            let joint = b.alloc(0x40, 4);
+            (0..3).for_each(|k| b.put_f32(joint + 0x20 + 4 * k, 1.0));
+            let bind = b.alloc(0x30, 4);
+            b.put_ptr(joint + 0x38, bind);
+            let root = u32::from_be_bytes(b.data[at.weight[0] as usize..][..4].try_into().unwrap());
+            b.put_ptr(root + 0xC, joint);
+            b.put_ptr(at.weight[0] + 8, joint);
+            if mesh {
+                let again = b.alloc(0x10, 4);
+                b.put_ptr(again + 0xC, at.skinned[0]);
+                b.put_ptr(joint + 0x10, again);
+            }
+        };
+        let own = fighter(|b, at| beside(b, at, false));
+        let with = |mesh: bool| take(18, &own, &fighter(|b, at| (beside(b, at, mesh), b.put_u8(at.picture[0], 7)).0));
+        assert_eq!(with(false).map(|r| (r.taken.len(), r.left_out)), Ok((1, vec![])));
+        assert_eq!(with(true).err().as_deref(), Some("Part 0: this part doesn't work yet."));
         // a place in a picture that the file calls a pointer is part of the picture
         assert!(after(|b, at| b.put_ptr(at.picture[0] + 4, at.mesh[0])).is_ok());
         // every word of the file in turn leads somewhere else

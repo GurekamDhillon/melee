@@ -359,7 +359,8 @@ pub struct NcMod {
     pub tries: u32,
 }
 
-/// The fighter's code, the colour's or "", and whether the name says no more: "PlFx.dat", not "PlFxAJ.dat".
+/// The fighter's code, the colour's or "", and whether it can be the whole fighter: "PlFx.dat", not
+/// "PlFxAJ.dat" or "PlKbCpFx.dat".
 fn slot_from_filename(fn_: &str) -> Option<(String, String, bool)> {
     let b = fn_.as_bytes();
     for p in 0..b.len() {
@@ -375,7 +376,9 @@ fn slot_from_filename(fn_: &str) -> Option<(String, String, bool)> {
         } else {
             String::new()
         };
-        return Some((pl, col, !b.get(p + 4).is_some_and(|c| c.is_ascii_alphabetic())));
+        let more = b.get(p + 4).is_some_and(|c| c.is_ascii_uppercase()) && [p + 5, p + 6].iter().any(|&i| b.get(i).is_some_and(|c| c.is_ascii_uppercase()));
+        let whole = col.is_empty() && !more;
+        return Some((pl, col, whole));
     }
     None
 }
@@ -1185,7 +1188,9 @@ mod tests {
             (c.m[0].files[0].cat, c.m[0].files[0].stem.clone(), why_not(&c.m[0]))
         };
         for (typ, kind) in [("effects", "effect_dat"), ("effects", "other"), ("other", "other")] {
-            assert_eq!(file(typ, "Blue PlFx.dat", kind), (FC_FIGHTER, "PlFx.dat".into(), ""));
+            for name in ["Blue PlFx.dat", "PlFx Red.dat", "PlFxLaser.dat"] {
+                assert_eq!(file(typ, name, kind), (FC_FIGHTER, "PlFx.dat".into(), ""));
+            }
         }
         assert_eq!(file("costume", "PlFx.dat", "other").0, FC_COSTUME);
         assert_eq!(file("effects", "PlFxNr.dat", "other").0, FC_COSTUME);

@@ -209,8 +209,9 @@ fused value, so those two are fused by the IR alone.
 - `gm_80166CCC`: the second team loop runs to 6 over the 5-entry `team_standings`, so it reads
   `team_standings[5].active`, a byte inside `player_standings[0]`. The Rust reads that byte by offset
   from the MatchEnd base. MatchEnd has no pointers before it, so this is the same byte on the GC.
-- `checkStringRest` (mnname.c): the full-width space literal is compiled from a UTF-8 source, so the
-  shipping build compares E3 80, not the GameCube's Shift-JIS 81 40 (`mn_ptr::FULLWIDTH_SPACE`).
+- `checkStringRest_fp` (mnname.c): the C oracle compiled the full-width space from a UTF-8 source, so this test copy
+  compares E3 80 (`mn_ptr::FULLWIDTH_SPACE`). The game's `checkStringRest` and the name letters use the GameCube's
+  Shift-JIS (81 40): the letters' third UTF-8 byte ran a two-letter name past `namedata` (the 0.1.8 crash, Dec 16).
 - `un_802FE918_update_x3`: `new_x3` is uninitialised in the C when nothing matches. The shipping
   build's `-ftrivial-auto-var-init=zero` makes it 0.
 - `lbColl_80008D30`: `damage` is a u32 -> f32 conversion.

@@ -488,15 +488,15 @@ pub unsafe extern "C" fn checkStringRest(
 ) -> bool_0 {
     melee_core::ct!("checkStringRest");
     let mut c: ::core::ffi::c_char = ::core::mem::transmute::<
-        [u8; 4],
-        [::core::ffi::c_char; 4],
-    >(*b"\xE3\x80\x80\0")[0 as ::core::ffi::c_int as usize];
+        [u8; 3],
+        [::core::ffi::c_char; 3],
+    >(*b"\x81\x40\0")[0 as ::core::ffi::c_int as usize];
     while terminator as ::core::ffi::c_int != *ptr as ::core::ffi::c_int {
         if c as ::core::ffi::c_int != *ptr as ::core::ffi::c_int
             || ::core::mem::transmute::<
-                [u8; 4],
-                [::core::ffi::c_char; 4],
-            >(*b"\xE3\x80\x80\0")[1 as ::core::ffi::c_int as usize] as ::core::ffi::c_int
+                [u8; 3],
+                [::core::ffi::c_char; 3],
+            >(*b"\x81\x40\0")[1 as ::core::ffi::c_int as usize] as ::core::ffi::c_int
                 != *ptr.offset(1 as ::core::ffi::c_int as isize) as ::core::ffi::c_int
         {
             return false_0;

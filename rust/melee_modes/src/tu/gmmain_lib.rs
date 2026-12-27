@@ -1321,6 +1321,8 @@ pub unsafe fn gmMainLib_8015F600(arg0: i32, arg1: i32) {
             let data = nametag_slot(bank, (idx as u8) as i32);
             let src = ext::mnName_8023749C((idx as u8) as i32);
             if !src.is_null() {
+                // by pointer, as CopyCurrentNameToNametag
+                let name = (&raw mut (*data).namedata).cast::<i8>();
                 let mut k = 0usize;
                 let mut p = src as *const i8;
                 loop {
@@ -1328,11 +1330,11 @@ pub unsafe fn gmMainLib_8015F600(arg0: i32, arg1: i32) {
                     if gmMainLib_804D3EE4[0] == c {
                         break;
                     }
-                    (*data).namedata[k] = c;
+                    *name.add(k) = c;
                     k += 1;
                     p = p.add(1);
                 }
-                (*data).namedata[k] = gmMainLib_804D3EE4[0];
+                *name.add(k) = gmMainLib_804D3EE4[0];
             } else {
                 (*data).namedata[0] = gmMainLib_804D3EE4[0];
             }

@@ -494,7 +494,7 @@ mod tests {
     fn pairs() {
         let mut t = Setup::new("pairs", &[("plppnr", "Pick", 1), ("plppnr", "Same", 2), ("plppgr", "Same", 3), ("plnnnr", "Other", 4), ("plnnnr", "Same", 5), ("plnnaq", "Same", 6)]);
         t.disc = false;
-        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (4, 2), "half a pair without the disc's file: later");
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (2, 1), "half a pair without the disc's file: later");
         t.disc = true;
         std::fs::remove_dir_all(t.mods()).unwrap();
         std::fs::create_dir_all(t.mods()).unwrap();

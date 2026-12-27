@@ -1,11 +1,12 @@
 //! The setup window: what `melee` shows when it starts with no arguments (a double-click), before the game window
-//! opens. dblclick.rs calls [`choose`] first thing; its own steps (settings.txt, the defaults, the Slippi login,
-//! iso-path.txt, the disc check) then run on what the window saved.
+//! opens. dblclick.rs calls [`choose`] once settings.txt and the player's settings.cfg are in place; its other steps
+//! (the Slippi login, the defaults, iso-path.txt, the disc check) then run on what the window saved.
 //!
 //! One small native window (egui on the engine's own winit + wgpu): the disc image (a path field, Browse with the
 //! system file dialog, and the engine's own header check, `disc::identify`, as a status line), display mode, aspect,
 //! quality, volume, replays, the FPS counter, the Slippi sign-in state, and PLAY. Everything is remembered between
-//! runs in dblclick's files beside the exe (settings.txt, iso-path.txt), so the second start is one click or Enter.
+//! runs (the game's own rows in its settings.cfg, the rest in settings.txt and iso-path.txt beside the exe), so the
+//! second start is one click or Enter.
 //! With "Skip this window next time" the game starts straight away; holding Shift at start (Windows) or
 //! `MELEE_SETUP=1` brings the window back. `MELEE_SETUP=0` never shows it (the double-click then runs as dblclick.rs
 //! alone does).
@@ -22,7 +23,7 @@
 //! * `MELEE_SETUP_SHOT=<png>` (+ `MELEE_SETUP_SHOT_SCALE=1.5`): no window at all; the window's contents are drawn
 //!   into an offscreen texture at that scale factor and saved, then the process ends. `MELEE_SETUP_REDACT=1` shows
 //!   the disc field as a placeholder path in the picture.
-//! * `MELEE_SETUP_DIR=<dir>`: where settings.txt / iso-path.txt are read and written (default: beside the exe).
+//! * `MELEE_SETUP_DIR=<dir>`: the double-click's folder: settings.txt, iso-path.txt, the log (default: the exe's).
 //! * `MELEE_SETUP_SLIPPI_LOGIN=<file>`: the login file to look for instead of the Slippi Launcher's.
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,6 +49,8 @@ pub enum Quality {
     Low,
     Medium,
     High,
+    /// A scale and MSAA of no preset, picked in the game: no button is lit.
+    Custom,
 }
 
 impl Quality {
@@ -56,29 +59,17 @@ impl Quality {
     /// (render scale in 480-line steps, MSAA samples); None: Auto, the engine decides (display.rs defaults).
     pub fn preset(self) -> Option<(u32, u32)> {
         match self {
-            Quality::Auto => None,
+            Quality::Auto | Quality::Custom => None,
             Quality::Low => Some((1, 1)),
             Quality::Medium => Some((2, 2)),
             Quality::High => Some((3, 4)),
         }
     }
 
-    /// The preset a render scale / MSAA pair is (Auto when they are unset or match none).
+    /// The preset a render scale / MSAA pair is (unset: automatic, and off).
     pub fn from_knobs(scale: Option<u32>, msaa: Option<u32>) -> Quality {
-        match (scale, msaa) {
-            (None, None) => Quality::Auto,
-            (Some(s), m) => Quality::ALL.into_iter().find(|q| q.preset().is_some_and(|(ps, pm)| ps == s && pm == m.unwrap_or(1))).unwrap_or(Quality::Auto),
-            (None, Some(_)) => Quality::Auto,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Quality::Auto => "Auto",
-            Quality::Low => "Low",
-            Quality::Medium => "Medium",
-            Quality::High => "High",
-        }
+        let pair = |q: &Quality| q.preset().map_or((None, 1), |(s, m)| (Some(s), m));
+        Quality::ALL.into_iter().find(|q| pair(q) == (scale, msaa.unwrap_or(1))).unwrap_or(Quality::Custom)
     }
 }
 
@@ -107,13 +98,13 @@ impl Default for Settings {
     }
 }
 
-/// The environment keys [`Settings`] maps to. `MELEE_WIDESCREEN` is only read (an older settings.txt's, or the real
-/// environment's) and stripped from settings.txt on save: the window's Widescreen / 4:3 is kept in settings.cfg with
-/// the Aspect ratio row (display.rs `save_widescreen_choice`), so an in-game pick is not overridden at every start.
-pub const KEYS: [&str; 9] = ["GW_ISO_VANILLA", "MELEE_FULLSCREEN", "MELEE_WIDESCREEN", "MELEE_RENDER_SCALE", "MELEE_MSAA", "MELEE_VOLUME", "MELEE_SLP_RECORD", "MELEE_SHOW_FPS", "MELEE_SETUP_SKIP"];
+/// This window's lines in settings.txt. `MELEE_WIDESCREEN` is only read (an older settings.txt's, or the real
+/// environment's) and stripped on save: the window's Widescreen / 4:3 is kept in settings.cfg with the Aspect ratio
+/// row (display.rs `save_widescreen_choice`), so an in-game pick is not overridden at every start.
+const KEYS: [&str; 4] = ["MELEE_WIDESCREEN", "MELEE_SLP_RECORD", "MELEE_SHOW_FPS", "MELEE_SETUP_SKIP"];
 
-/// Those of them that are rows of the game's own settings; settings.txt only holds their defaults (dblclick.rs
-/// `settings_env`).
+/// The choices that are rows of the game's own settings. Their lines in settings.txt (an older window wrote some) are
+/// only defaults (dblclick.rs `settings_env`), and stay as they are.
 pub const ROWS: [&str; 4] = ["MELEE_FULLSCREEN", "MELEE_RENDER_SCALE", "MELEE_MSAA", "MELEE_VOLUME"];
 
 fn truthy(v: &str) -> bool {
@@ -167,13 +158,10 @@ impl Settings {
         }
         // a record this window wrote leaves out the keys that are off / Auto: there, a missing key means that
         let whole = lookup("MELEE_SETUP_SKIP").is_some();
-        let scale = lookup("MELEE_RENDER_SCALE");
-        let msaa = lookup("MELEE_MSAA");
-        if scale.is_some() || msaa.is_some() {
-            let num = |v: &Option<String>| v.as_deref().and_then(|v| v.trim().parse::<u32>().ok());
-            s.quality = Quality::from_knobs(num(&scale), num(&msaa));
-        } else if whole {
-            s.quality = Quality::Auto;
+        let (scale, msaa) = (lookup("MELEE_RENDER_SCALE"), lookup("MELEE_MSAA"));
+        if whole || scale.is_some() || msaa.is_some() {
+            let num = |v: Option<String>| v.and_then(|v| v.trim().parse::<u32>().ok()).filter(|&n| n > 0);
+            s.quality = Quality::from_knobs(num(scale), num(msaa));
         }
         if let Some(v) = lookup("MELEE_VOLUME").and_then(|v| v.trim().parse::<i32>().ok()) {
             s.volume = v.clamp(0, 100) as u8;
@@ -195,10 +183,11 @@ impl Settings {
     }
 
     /// The rows that differ from `was`, as the game saves them. One left alone is not among them: what the game saved
-    /// holds, also a scale and MSAA of no preset, which show as Auto here.
+    /// holds. A picked quality is both of its rows, so Auto also clears a scale and MSAA of no preset.
     fn changed(&self, was: &Settings) -> Vec<(&'static str, String)> {
         let old = was.to_env();
-        let new = self.to_env().into_iter().filter(|row| ROWS.contains(&row.0) && !old.contains(row));
+        let picked = self.quality != was.quality;
+        let new = self.to_env().into_iter().filter(|row| ROWS.contains(&row.0) && (!old.contains(row) || picked && row.1.is_none()));
         new.map(|(k, v)| (k, v.unwrap_or_else(|| if k == "MELEE_MSAA" { "1" } else { "auto" }.into()))).collect()
     }
 
@@ -226,11 +215,6 @@ impl Settings {
 // iso-path.txt the disc path.
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The folder the files live in: beside the exe (dblclick.rs), or `MELEE_SETUP_DIR` (tests).
-fn store_dir(exe_dir: &Path) -> PathBuf {
-    std::env::var_os("MELEE_SETUP_DIR").filter(|d| !d.is_empty()).map(PathBuf::from).unwrap_or_else(|| exe_dir.to_path_buf())
-}
-
 /// The remembered choices: settings.txt's MELEE_* pairs, and GW_ISO_VANILLA from iso-path.txt.
 pub fn store_load(dir: &Path) -> Vec<(String, String)> {
     let mut v = crate::dblclick::parse_settings(&std::fs::read_to_string(dir.join(crate::dblclick::SETTINGS_FILE)).unwrap_or_default());
@@ -240,10 +224,9 @@ pub fn store_load(dir: &Path) -> Vec<(String, String)> {
     v
 }
 
-/// settings.txt with this window's keys replaced (a key with no value is removed); every other line kept.
+/// settings.txt with this window's lines replaced (a key with no value is removed); every other line kept.
 pub fn merge_settings(old: &str, s: &Settings) -> String {
-    let env = s.to_env();
-    let ours = |k: &str| KEYS.contains(&k) && k != "GW_ISO_VANILLA";
+    let ours = |k: &str| KEYS.contains(&k);
     let mut out: String = old
         .trim_start_matches('\u{feff}')
         .lines()
@@ -253,7 +236,7 @@ pub fn merge_settings(old: &str, s: &Settings) -> String {
     if out.is_empty() {
         out.push_str("# GD's Melee: the setup window's choices (MELEE_* values the game reads); other MELEE_* lines are kept\n");
     }
-    for (k, v) in env {
+    for (k, v) in s.to_env() {
         if let (true, Some(v)) = (ours(k), v) {
             out.push_str(&format!("{k}={v}\n"));
         }
@@ -289,18 +272,18 @@ pub fn defaults(stored: &[(String, String)]) -> Settings {
     Settings::from_env(&base, &mut lookup)
 }
 
-/// The no-argument start (dblclick.rs, before it reads iso-path.txt): show the window, then save the choices and hand them
-/// to the game. None: carry on (the choices are saved, or the window is off or skipped); Some: stop with that outcome
-/// (the window was closed, or a test shot was taken).
-pub fn choose(exe_dir: &Path) -> Option<crate::dblclick::Outcome> {
+/// The no-argument start (dblclick.rs, before it reads iso-path.txt; `dir`: its folder): show the window, then save the
+/// choices and hand them to the game. None: carry on (the choices are saved, or the window is off or skipped); Some: stop
+/// with that outcome (the window was closed, or a test shot was taken).
+pub fn choose(dir: &Path) -> Option<crate::dblclick::Outcome> {
     use crate::dblclick::Outcome;
     let force = match std::env::var("MELEE_SETUP").ok().as_deref().map(str::trim) {
         Some("0") | Some("off") => return None,
         Some("1") | Some("on") => true,
         _ => shift_held(),
     };
-    let dir = store_dir(exe_dir);
-    let was = defaults(&store_load(&dir));
+    let stored = store_load(dir);
+    let was = defaults(&stored);
     if let Some(shot) = std::env::var_os("MELEE_SETUP_SHOT").filter(|s| !s.is_empty()) {
         let scale = std::env::var("MELEE_SETUP_SHOT_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).unwrap_or(1.0);
         return Some(match screenshot(was, Path::new(&shot), scale) {
@@ -326,15 +309,21 @@ pub fn choose(exe_dir: &Path) -> Option<crate::dblclick::Outcome> {
             }
         }
     };
-    if let Err(e) = store_save(&dir, &chosen) {
+    if let Err(e) = store_save(dir, &chosen) {
         eprintln!("setup: {e}");
     }
-    crate::display::save_widescreen_choice(chosen.widescreen);
+    if chosen.widescreen != was.widescreen {
+        // the player's answer, over one typed for this start
+        ["MELEE_ASPECT", "MELEE_WIDESCREEN"].map(|k| std::env::remove_var(k));
+        crate::display::save_widescreen_choice(chosen.widescreen);
+    } else if let Some((_, old)) = stored.iter().find(|(k, _)| k == "MELEE_WIDESCREEN") {
+        // an older settings.txt's, whose line is gone now
+        crate::display::save_widescreen_choice(truthy(old));
+    }
     chosen.apply(&was);
-    let q = chosen.quality.preset().map_or("auto".to_string(), |(s, m)| format!("render_scale {s} msaa {m}"));
     eprintln!(
-        "setup: play: display {:?} widescreen {} quality {} ({q}) volume {} replays {} show_fps {}",
-        chosen.display, chosen.widescreen, chosen.quality.name(), chosen.volume, chosen.save_replays, chosen.show_fps
+        "setup: play: display {:?} widescreen {} quality {:?} volume {} replays {} show_fps {}",
+        chosen.display, chosen.widescreen, chosen.quality, chosen.volume, chosen.save_replays, chosen.show_fps
     );
     None
 }
@@ -1022,9 +1011,12 @@ mod tests {
             let (s, m) = q.preset().map_or((None, None), |(s, m)| (Some(s), Some(m)));
             assert_eq!(Quality::from_knobs(s, m), q);
         }
-        // a scale with no msaa reads as msaa 1; unknown pairs are Auto
+        // no msaa reads as msaa 1; a pair of no preset is none of the buttons
         assert_eq!(Quality::from_knobs(Some(1), None), Quality::Low);
-        assert_eq!(Quality::from_knobs(Some(5), Some(8)), Quality::Auto);
+        assert_eq!(Quality::from_knobs(None, Some(1)), Quality::Auto);
+        for (s, m) in [(Some(5), 8), (Some(1), 4), (None, 4)] {
+            assert_eq!(Quality::from_knobs(s, Some(m)), Quality::Custom);
+        }
         // Auto sets neither knob; a preset sets both, as display.rs reads them
         let mut s = Settings { quality: Quality::Auto, ..Default::default() };
         let env = s.to_env();
@@ -1102,40 +1094,32 @@ mod tests {
     #[test]
     fn store_files() {
         let s = Settings { iso: "C:\\Spiele und Filme\\Mel\u{e9}e.iso".into(), display: DisplayMode::Fullscreen, quality: Quality::High, volume: 12, save_replays: false, ..Default::default() };
-        // settings.txt keeps the lines that are not ours, replaces ours, and drops ours that are now unset
+        // settings.txt keeps the lines that are not ours and an older window's rows, replaces ours, drops ours that are
+        // now unset, and an older window's MELEE_WIDESCREEN (settings.cfg's Aspect ratio holds it now)
         let old = "# slow PC\nMELEE_VRR=off\nMELEE_SHOW_FPS=1\nMELEE_FULLSCREEN=off\nMELEE_WIDESCREEN=0\n";
-        let text = merge_settings(old, &s);
-        assert!(text.starts_with("# slow PC\nMELEE_VRR=off\n"), "{text}");
-        assert!(!text.contains("MELEE_SHOW_FPS") && !text.contains("MELEE_FULLSCREEN=off") && !text.contains("GW_ISO"));
-        // an older window's MELEE_WIDESCREEN is dropped (settings.cfg's Aspect ratio holds it now)
-        assert!(!text.contains("MELEE_WIDESCREEN"), "{text}");
-        // read back through dblclick's own parser
-        let pairs = crate::dblclick::parse_settings(&text);
-        assert!(pairs.iter().any(|(k, v)| k == "MELEE_VRR" && v == "off"));
-        let mut look = |k: &str| if k == "GW_ISO_VANILLA" { Some(s.iso.clone()) } else { pairs.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.clone()) };
-        assert_eq!(Settings::from_env(&Settings::default(), &mut look), s);
-        // and the files on disk (iso-path.txt keeps spaces and Unicode)
+        assert_eq!(merge_settings(old, &s), "# slow PC\nMELEE_VRR=off\nMELEE_FULLSCREEN=off\nMELEE_SLP_RECORD=off\nMELEE_SETUP_SKIP=0\n");
+        // read back from the files on disk (iso-path.txt keeps spaces and Unicode)
         let dir = std::env::temp_dir().join(format!("setupwin_store_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(crate::dblclick::SETTINGS_FILE), old).unwrap();
         store_save(&dir, &s).unwrap();
         let back = store_load(&dir);
-        let mut look = |k: &str| back.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.clone());
-        assert_eq!(Settings::from_env(&Settings::default(), &mut look), s);
+        let get = |k: &str| back.iter().find(|(pk, _)| pk == k).map(|(_, v)| v.as_str());
+        assert_eq!([get("GW_ISO_VANILLA"), get("MELEE_SLP_RECORD"), get("MELEE_VRR")], [Some(s.iso.as_str()), Some("off"), Some("off")]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A row changed here is the player's newest choice; one left alone is not saved, so what the game saved holds.
     #[test]
     fn only_changed_rows_are_saved() {
-        // a pair picked in the game, which shows as Auto
-        let was = Settings { quality: Quality::from_knobs(Some(4), Some(8)), ..Default::default() };
+        // a pair picked in the game, which is no preset
+        let was = Settings { quality: Quality::Custom, ..Default::default() };
         let saved = |s: Settings| s.changed(&was).into_iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(" ");
         assert_eq!(saved(was.clone()), "");
         assert_eq!(saved(Settings { display: DisplayMode::Window, show_fps: true, ..was.clone() }), "MELEE_FULLSCREEN=off");
         assert_eq!(saved(Settings { quality: Quality::Low, volume: 70, ..was.clone() }), "MELEE_RENDER_SCALE=1 MELEE_MSAA=1 MELEE_VOLUME=70");
-        // back to Auto: the game's own defaults
-        assert_eq!(was.changed(&Settings { quality: Quality::High, ..was.clone() }), [("MELEE_RENDER_SCALE", "auto".to_string()), ("MELEE_MSAA", "1".to_string())]);
+        // Auto: the game's own defaults
+        assert_eq!(saved(Settings { quality: Quality::Auto, ..was.clone() }), "MELEE_RENDER_SCALE=auto MELEE_MSAA=1");
     }
 
     #[test]

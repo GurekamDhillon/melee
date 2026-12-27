@@ -149,27 +149,58 @@ pub fn apply_mix_settings() {
     }
 }
 
-/// The output-driver settings: the environment, plus settings.cfg `audio_device` (Hero's key; a device name, empty =
-/// the system default) and the AUDIO page's `audio_mode` / `audio_buffer_ms` (`MELEE_AUDIO_MODE` /
-/// `MELEE_AUDIO_BUFFER_MS` win, as every key's environment does). Read once at boot: a change applies on the next
-/// launch, as in Hero's settings page.
+/// The output device the launcher's port-settings.ini names (`audio_device`, a WASAPI endpoint id), looked up once. None:
+/// the system default, also for an id we cannot find (a log line either way).
+fn launcher_device() -> Option<String> {
+    static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let find = || {
+        let id = std::env::var("MELEE_AUDIO_DEVICE_ID").ok().filter(|v| !v.trim().is_empty())?;
+        let names = melee_audio::output::list_devices();
+        let (name, why) = melee_platform::audio_endpoint::choose_device(&id, &names, &melee_platform::audio_endpoint::friendly_name);
+        eprintln!("audio: {why}");
+        name
+    };
+    NAME.get_or_init(find).clone()
+}
+
+/// settings.cfg `audio_device` (Hero's key; a device name, empty = the system default, which is a pick too), else what
+/// `launcher` says.
+fn device(cfg: &mut melee_data::settings::Settings, launcher: impl FnOnce() -> Option<String>) -> Option<String> {
+    match cfg.get_str("audio_device", 4096, None) {
+        (true, name) => Some(String::from_utf8_lossy(&name).into_owned()).filter(|n| !n.is_empty()),
+        _ => launcher(),
+    }
+}
+
+/// The output device by name (None: the system default), as the game opens it and "Output device" shows it.
+pub fn output_device() -> Option<String> {
+    device(&mut crate::cfg::open(), launcher_device)
+}
+
+/// The output-driver settings: the environment, plus [`output_device`] and the AUDIO page's `audio_mode` /
+/// `audio_buffer_ms` (`MELEE_AUDIO_MODE` / `MELEE_AUDIO_BUFFER_MS` win, as every key's environment does). Read once at
+/// boot: a change applies on the next launch, as in Hero's settings page.
 fn driver_config() -> melee_audio::output::DriverConfig {
     let mut cfg = melee_audio::output::DriverConfig::from_lookup(false, &audio_lookup);
-    if cfg.device_name.is_none() {
-        // the launcher's port-settings.ini `audio_device` (a WASAPI endpoint id) counts until the player picked one in the
-        // game (System default is a pick: a saved empty name); an id we cannot find falls back to the system default,
-        // with a log line either way
-        let picked = crate::cfg::open().get_str("audio_device", 1, None).0;
-        if let Some(id) = std::env::var("MELEE_AUDIO_DEVICE_ID").ok().filter(|v| !picked && !v.trim().is_empty()) {
-            let names = melee_audio::output::list_devices();
-            let (name, why) = melee_platform::audio_endpoint::choose_device(&id, &names, &melee_platform::audio_endpoint::friendly_name);
-            eprintln!("audio: {why}");
-            cfg.device_name = name;
-        } else {
-            cfg.device_name = crate::cfg::text("audio_device");
-        }
-    }
+    cfg.device_name = cfg.device_name.or_else(output_device);
     cfg
+}
+
+#[cfg(test)]
+mod tests {
+    /// The launcher's device plays until the player picked one in the game.
+    #[test]
+    fn the_players_output_device_wins() {
+        let p = std::env::temp_dir().join(format!("audio_device_{}.cfg", std::process::id()));
+        let plays = |saved: &str| {
+            std::fs::write(&p, saved).unwrap();
+            super::device(&mut melee_data::settings::Settings::with_env(&p, Box::new(|_| None)), || Some("Launcher's".into()))
+        };
+        assert_eq!(plays("music=80\n").as_deref(), Some("Launcher's"));
+        assert_eq!(plays("audio_device=Headset\n").as_deref(), Some("Headset"));
+        assert_eq!(plays("audio_device=\n"), None);
+        let _ = std::fs::remove_file(&p);
+    }
 }
 
 /// A driver setting by its environment name: the two the AUDIO page saves from settings.cfg (the environment first:

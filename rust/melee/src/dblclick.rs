@@ -169,6 +169,7 @@ fn detach_own_console() {}
 /// Everything a double-click needs before the game starts. Call only when the command line is empty.
 pub fn prepare() -> Outcome {
     let exe = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_else(|| PathBuf::from("."));
+    let exe = exe.join(std::env::var_os("MELEE_SETUP_DIR").unwrap_or_default()); // tests
     let _ = std::env::set_current_dir(&exe); // saves and settings land beside the exe, wherever it was started from
     // roll a huge log before the redirect opens it
     let log = exe.join(LOG_FILE);
@@ -331,6 +332,55 @@ mod tests {
         let env = settings_env("MELEE_WIDESCREEN=0\nMELEE_VRR=off\n");
         let want = [("MELEE_VRR", "off"), ("MELEE_DEFAULT_FULLSCREEN", "borderless"), ("MELEE_DEFAULT_VOLUME", "30")];
         assert_eq!(env, want.map(|(k, v)| (k.to_string(), v.to_string())));
+    }
+
+    /// settings.txt, then the player's settings.cfg, then the setup window (skipped) on both, in processes of their own:
+    /// a start sets its environment.
+    #[test]
+    fn a_start_reads_its_files_in_order() {
+        const CHILD: &str = "DBLCLICK_TEST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            prepare();
+            return;
+        }
+        let d = tmp("start");
+        let home = d.join(if cfg!(target_os = "macos") { "Library/Application Support/melee-rs" } else { "melee-rs" });
+        std::fs::create_dir_all(&home).unwrap();
+        // a disc by its header only
+        let mut disc = b"GALE01\0\x02".to_vec();
+        disc.resize(0x0020_0000, 0);
+        disc[0x1C..0x20].copy_from_slice(&[0xC2, 0x33, 0x9F, 0x3D]);
+        std::fs::write(d.join("fake.iso"), disc).unwrap();
+        write_iso_path(&d.join(ISO_FILE), &d.join("fake.iso")).unwrap();
+        let (txt, cfg) = (d.join(SETTINGS_FILE), home.join("settings.cfg"));
+        let start = |typed: &[(&str, &str)], shows: &str| {
+            let mut c = std::process::Command::new(std::env::current_exe().unwrap());
+            for (k, _) in std::env::vars_os().filter(|(k, _)| k.to_string_lossy().starts_with("MELEE_")) {
+                c.env_remove(k);
+            }
+            for k in ["APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "HOME"] {
+                c.env(k, &d);
+            }
+            // AUTOPLAY: a window that should not be there closes itself
+            c.env(CHILD, "1").env("MELEE_SETUP_DIR", &d).env("MELEE_AUDIO_CFG", d.join("audio.cfg")).env("MELEE_NO_DIALOG", "1").env("MELEE_SETUP_AUTOPLAY", "1");
+            let out = c.envs(typed.iter().copied()).args(["--exact", "dblclick::tests::a_start_reads_its_files_in_order", "--nocapture"]).output().unwrap();
+            let log = String::from_utf8_lossy(&out.stderr);
+            assert!(log.contains(&format!("setup: play: display {shows}")), "{log}");
+        };
+        // an older window's Low, and 4x MSAA picked in the game since: both are kept, and nothing typed is saved
+        let low = "MELEE_RENDER_SCALE=1\nMELEE_MSAA=1\nMELEE_VOLUME=55\n";
+        std::fs::write(&txt, format!("{low}MELEE_SETUP_SKIP=1\n")).unwrap();
+        std::fs::write(&cfg, "fullscreen=off\nmsaa=4\n").unwrap();
+        for _ in 0..2 {
+            start(&[("MELEE_WIDESCREEN", "0")], "Window widescreen false quality Custom volume 55");
+        }
+        assert!(std::fs::read_to_string(&txt).unwrap().starts_with(low));
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "fullscreen=off\nmsaa=4\n");
+        // an older window's 4:3 moves to settings.cfg; a settings.cfg that settings.txt names is the player's
+        std::fs::write(&txt, "MELEE_SETUP_SKIP=1\nMELEE_WIDESCREEN=0\nMELEE_SETTINGS_CFG=other.cfg\n").unwrap();
+        start(&[], "Borderless widescreen false quality Auto volume 30");
+        assert!(std::fs::read_to_string(d.join("other.cfg")).unwrap().contains("widescreen=0"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

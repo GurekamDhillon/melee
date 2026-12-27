@@ -6,7 +6,8 @@
 `melee_data::settings`), else **`MELEE_DEFAULT_<KEY>`** (our own start files: the double-click, settings.txt, the
 launcher's port-settings.ini), else the default. `--save-display` writes the resolved values back to settings.cfg.
 The renderer, the presenter and the loop read the answer as `MELEE_RUN_<KEY>` (`melee_gx::run_setting`), so a
-`MELEE_<KEY>` in the environment is always somebody's option.
+`MELEE_<KEY>` in the environment is always somebody's option: the start sets it for a flag that decided something, and
+the settings row then shows the flag's value with "A launch option sets this one.".
 
 | flag | env / settings key | values | default |
 |---|---|---|---|

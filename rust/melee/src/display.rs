@@ -4,7 +4,7 @@
 //! beside the executable (`MELEE_SETTINGS_CFG` moves it; the C build's key=value file, see cfg.rs), else what our own
 //! start files say (`MELEE_DEFAULT_<KEY>`: dblclick.rs, launcher_compat.rs), else the default. `--save-display` writes
 //! the resolved values back to settings.cfg. The layers below (melee_gx's renderer, melee_platform's presenter) read
-//! one answer (`melee_gx::run_setting`).
+//! one answer (`melee_gx::run_setting`); the settings rows take a flag as its `MELEE_<KEY>` ([`setup`]).
 //!
 //! None of these reach the simulation: the headless engine (golden, gate) installs fixed view values of its own, and
 //! the windowed view hooks (melee_engine view.rs) only shape cameras' projections and the render target, as the C
@@ -258,6 +258,13 @@ impl Display {
         ]
     }
 
+    /// The rows the command line decided: what the same start has without it (`bare`) differs. They count as the player's
+    /// `MELEE_<KEY>` from then on, so the settings rows show what runs, and say why.
+    fn typed(&self, bare: Option<Display>) -> Vec<(&'static str, String)> {
+        let bare = bare.map_or(Vec::new(), |b| b.rows());
+        self.rows().into_iter().filter(|row| !bare.contains(row)).collect()
+    }
+
     /// Export to the environment the lower layers read, and to melee_engine's view state.
     pub fn apply(&self) {
         for (k, v) in self.rows() {
@@ -292,7 +299,7 @@ impl Display {
     }
 }
 
-/// `MELEE_<KEY>`: the player's, or a launcher's command line (an empty value is no value, as cfg.rs reads it).
+/// `MELEE_<KEY>`: the player's, or a command line's (an empty value is no value, as cfg.rs reads it).
 pub fn launch_env(k: &str) -> Option<String> {
     std::env::var(format!("MELEE_{}", k.to_ascii_uppercase())).ok().filter(|v| !v.trim().is_empty())
 }
@@ -352,9 +359,8 @@ fn unreadable_aspect() -> Option<String> {
     crate::cfg::text("aspect").filter(|v| melee_gx::render::PresentAspect::parse(v).is_none())
 }
 
-/// The entry the settings overlay's row (and the setup window) starts at: the launch's resolution without its command
-/// line (the starting environment, then settings.cfg). A bad widescreen value shows 16:9 (the game would not have
-/// started with it).
+/// The entry the settings overlay's row (and the setup window) starts at: the launch's resolution (the environment, then
+/// settings.cfg). A bad widescreen value shows 16:9 (the game would not have started with it).
 pub fn aspect_setting() -> melee_gx::render::PresentAspect {
     resolve_aspect(&[], &mut file_lookup(), &launch_env).unwrap_or(melee_gx::render::PresentAspect::Wide)
 }
@@ -529,6 +535,9 @@ pub fn apply_window_size(window: &winit::window::Window, v: &str) -> bool {
 /// Resolve, apply and log the display options for `melee play` (and `--save-display`). Err: a bad value.
 pub fn setup(args: &[String]) -> Result<Display, String> {
     let d = Display::from_args(args)?;
+    for (k, v) in d.typed(Display::from_args(&[]).ok()) {
+        std::env::set_var(format!("MELEE_{}", k.to_ascii_uppercase()), v);
+    }
     d.apply();
     if let Some(v) = unreadable_aspect() {
         eprintln!("display: aspect '{}' is not 16:9 / 4:3 / 73:60 / stretch: ignored (now {})", v.trim(), d.aspect.name());
@@ -588,6 +597,14 @@ mod tests {
         assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "8".to_string())).unwrap().anisotropy, 8);
         assert_eq!(Display::resolve(&a(&[]), &mut |k: &str| (k == "anisotropy").then(|| "junk".to_string())).unwrap().anisotropy, 16);
         assert!(Display::resolve(&a(&["--window", "big"]), &mut { none }).is_err());
+    }
+
+    /// A flag that changes something is a launch option in the settings, one that changes nothing is not.
+    #[test]
+    fn flags_are_launch_options() {
+        let resolve = |v: &[&str]| Display::resolve(&a(v), &mut |k: &str| (k == "fps_cap").then(|| "144".to_string())).unwrap();
+        let typed = resolve(&["--interp", "on", "--vsync", "off", "--fps-cap", "144"]).typed(Some(resolve(&[])));
+        assert_eq!(typed, [("vsync", "off".to_string()), ("interp", "on".to_string())]);
     }
 
     #[test]

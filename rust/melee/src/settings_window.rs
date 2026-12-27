@@ -329,7 +329,7 @@ pub fn run(args: &[String]) -> ExitCode {
         std::env::set_var("MELEE_PORT_SETTINGS", p);
     }
     // his file as a game he starts takes it: where the player saved none of ours
-    for (k, v) in crate::launcher_compat::map_settings(&ini.pairs()).into_iter().filter(|(k, _)| k.starts_with("MELEE_DEFAULT_")) {
+    for (k, v) in crate::launcher_compat::map_settings(&ini.pairs()).into_iter().filter(|(k, _)| k.starts_with("MELEE_DEFAULT_") || k == "MELEE_AUDIO_DEVICE_ID") {
         std::env::set_var(k, v);
     }
     let mut o = Overlay::new(melee_audio::output::load_volume()).into_window(opts.tab.as_deref());

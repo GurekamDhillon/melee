@@ -127,18 +127,17 @@ fn run(link: Link, play_opts: Vec<String>) -> ExitCode {
 /// The `play` arguments a link starts the game with: the CLI's own play options; else `play` alone when
 /// GW_ISO_VANILLA names the disc; else the double-click setup (dblclick.rs: iso-path.txt, settings.txt, defaults).
 fn base_play_args(play_opts: Vec<String>) -> Result<Vec<String>, ExitCode> {
-    if !play_opts.is_empty() {
-        let mut a = vec!["play".to_string()];
-        a.extend(play_opts.into_iter().skip_while(|x| x == "play"));
-        return Ok(a);
+    if play_opts.is_empty() && !std::env::var_os("GW_ISO_VANILLA").is_some_and(|v| !v.is_empty()) {
+        return match crate::dblclick::prepare() {
+            crate::dblclick::Outcome::Play(a) => Ok(a),
+            crate::dblclick::Outcome::Stop(c) => Err(ExitCode::from(c)),
+        };
     }
-    if std::env::var_os("GW_ISO_VANILLA").is_some_and(|v| !v.is_empty()) {
-        return Ok(vec!["play".to_string()]);
-    }
-    match crate::dblclick::prepare() {
-        crate::dblclick::Outcome::Play(a) => Ok(a),
-        crate::dblclick::Outcome::Stop(c) => Err(ExitCode::from(c)),
-    }
+    let mut a = vec!["play".to_string()];
+    a.extend(play_opts.into_iter().skip_while(|x| x == "play"));
+    // the player's settings.cfg and card, as `melee play` itself (main.rs asked for the link's arguments)
+    crate::data_home::apply(&a);
+    Ok(a)
 }
 
 /// `play --replay F` plus the link's frames: `--replay-seek mS` (match frame S) and `--replay-end E` (pause there).

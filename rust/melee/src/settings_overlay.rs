@@ -214,7 +214,7 @@ fn slider(key: &str, label: &str, dflt: i32, help: &str) -> Row {
 
 /// Hero's "Output device": the system default or one device by name (`audio_device`); applies on the next launch.
 fn device_row(devices: &[String]) -> Row {
-    let cur = cfg_val("audio_device").unwrap_or_default();
+    let cur = crate::audio::output_device().unwrap_or_default();
     let mut c: Vec<(String, String)> = vec![("System default".into(), String::new())];
     c.extend(devices.iter().map(|d| (d.clone(), d.clone())));
     if !cur.is_empty() && !devices.contains(&cur) {
@@ -474,8 +474,8 @@ pub fn window_choices(now: (u32, u32)) -> (Vec<(String, String)>, i32) {
     (c, at as i32)
 }
 
-/// The window size the row starts at: `MELEE_WINDOW`, else the saved one, else the default (a `--window` flag is this
-/// run's only and is not shown; a bad saved value shows the default).
+/// The window size the row starts at: `--window` or `MELEE_WINDOW`, else the saved one, else the default (which a bad
+/// saved value shows too).
 fn window_row() -> Row {
     let saved = |k: &str| matches!(k, "window" | "widescreen" | "aspect").then(|| crate::cfg::text(k)).flatten();
     let now = crate::display::Display::resolve(&[], &mut { saved }).map_or((1280, 960), |d| d.window);
@@ -930,7 +930,7 @@ impl Overlay {
         };
         // 90: the owner's sentence about replays, the one text longer than two lines
         let mut help = text(if now.is_empty() { &r.help } else { &now }, 90);
-        if !r.live && crate::display::launch_env(&r.key).is_some() {
+        if crate::display::launch_env(&r.key).is_some() {
             help = "A launch option sets this one.".into();
         } else if !r.live && !help.contains("Next launch") {
             help += " Next launch.";
@@ -1731,10 +1731,12 @@ mod tests {
         for (r, l) in o.pages.iter().flat_map(|p| p.rows.iter().zip(o.lines(p.name))) {
             assert_eq!(l.help.ends_with(" Next launch."), !r.live, "{}", r.key);
         }
-        std::env::set_var("MELEE_LEDGE_GRAB_LIMIT", "1");
-        let l = o.lines("GAME").into_iter().find(|l| l.key == "ledge_grab_limit").unwrap();
-        std::env::remove_var("MELEE_LEDGE_GRAB_LIMIT");
-        assert_eq!(l.help, "A launch option sets this one.");
+        for (page, key, name) in [("GAME", "ledge_grab_limit", "MELEE_LEDGE_GRAB_LIMIT"), ("VIDEO", "interp_mode", "MELEE_INTERP_MODE")] {
+            std::env::set_var(name, "1");
+            let l = o.lines(page).into_iter().find(|l| l.key == key).unwrap();
+            std::env::remove_var(name);
+            assert_eq!(l.help, "A launch option sets this one.");
+        }
     }
 
     /// The game hands its own answers down at the start: they are no launch options of the player's.

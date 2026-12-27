@@ -612,9 +612,9 @@ impl View {
         show(child(GOBJS[MODEL], 2), below);
         self.turn *= 0.8;
         super::hsd::HSD_JObjSetRotationY(part(CARD), CARD_TILT + self.turn);
-        super::hsd::HSD_JObjSetTranslateX(part(CARD), CARD_X + self.turn.sin() * CARD_ASIDE);
+        super::hsd::HSD_JObjSetTranslateX(part(CARD), CARD_X + self.turn.sin() * CARD_ASIDE); // semantics: allow(menu drawing)
         // forward by as much as its left side turns back (see CARD_Z)
-        super::hsd::HSD_JObjSetTranslateZ(part(CARD), CARD_Z - self.turn.sin() * 9.0 * CARD_SCALE.x);
+        super::hsd::HSD_JObjSetTranslateZ(part(CARD), CARD_Z - self.turn.sin() * 9.0 * CARD_SCALE.x); // semantics: allow(menu drawing)
     }
 
     unsafe fn draw_texts(&mut self) {
@@ -997,7 +997,7 @@ const LETTER_GAP: usize = 3;
 
 /// The slant of the title letters: how far row `y` is moved right.
 fn slant(y: usize) -> i32 {
-    ((14.0 - y as f32) * 0.25).round() as i32
+    ((14.0 - y as f32) * 0.25).round() as i32 // semantics: allow(menu drawing)
 }
 
 fn i4(img: &[u8], x: usize, y: usize) -> (usize, u32) {
@@ -1019,7 +1019,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
                 return 0;
             }
             let (at, sh) = i4(&src, x as usize, y);
-            src[at] >> sh & 15
+            src[at] >> sh & 15 // semantics: allow(sh is 0 or 4)
         };
         let ink = |c: usize| (0..TITLE_H).map(|y| px(c as i32 + slant(y), y) as u32).sum::<u32>();
         if ink(a - 1) > 24 || ink(b + 1) > 24 || (a..=b).map(ink).sum::<u32>() < 300 {
@@ -1030,7 +1030,7 @@ fn title_texels(title: impl Fn(usize) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
                 let x = (x0 + c - a) as i32 + slant(y);
                 if (0..TITLE_W as i32).contains(&x) {
                     let (at, sh) = i4(&out, x as usize, y);
-                    out[at] |= px(c as i32 + slant(y), y) << sh;
+                    out[at] |= px(c as i32 + slant(y), y) << sh; // semantics: allow(sh is 0 or 4)
                 }
             }
         }
@@ -1104,7 +1104,7 @@ pub(super) fn width(s: &str) -> f32 {
 fn tab_places() -> [f32; TABS.len()] {
     let room = (COUNT_X - TABS_X) / TABS_FONT - width("99999") - 40.0;
     let names: f32 = TABS.iter().map(|t| width(t.1)).sum();
-    let gap = ((room - names) / (TABS.len() - 1) as f32).min(40.0);
+    let gap = ((room - names) / (TABS.len() - 1) as f32).min(40.0); // semantics: allow(menu drawing)
     let mut x = 0.0;
     TABS.map(|t| {
         let at = x;
@@ -1122,7 +1122,7 @@ fn wrap(s: &str) -> String {
     if s.contains('\n') {
         return s.into();
     }
-    let longest = |at: usize| width(&s[..at]).max(width(&s[at + 1..]));
+    let longest = |at: usize| width(&s[..at]).max(width(&s[at + 1..])); // semantics: allow(menu drawing)
     let breaks = || s.match_indices(' ').map(|(at, _)| at);
     let sentence = breaks().filter(|&at| s[..at].ends_with('.')).last().filter(|&at| longest(at) <= LINE_W * 1.3);
     let at = match sentence {

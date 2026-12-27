@@ -1662,12 +1662,13 @@ pub fn lookup_live_file(path: &str) -> Option<Vec<u8>> {
 /// The disc's own file for a skin file that cannot be read any more: its colour's costume.
 pub fn stand_in(path: &str) -> Option<String> {
     let path = path.trim_start_matches(['/', '\\']);
-    let row = unsafe { (*core::ptr::addr_of!(REG)).as_ref()? }.c.iter().find(|c| c.file.eq_ignore_ascii_case(path))?;
+    let reg = unsafe { (*core::ptr::addr_of!(REG)).as_ref()? };
+    let row = reg.c.iter().find(|c| c.file.eq_ignore_ascii_case(path))?;
     let strings = *unsafe { &*core::ptr::addr_of!(melee_fighter::tu::ftdata::ftData_803C2360) }.get(row.fk as usize)?;
     if strings.is_null() {
         return None;
     }
-    let name = unsafe { (*strings.add(row.like.max(0) as usize)).dat_filename };
+    let name = unsafe { (*strings.add(reg.like(row.fk, row.index).max(0) as usize)).dat_filename };
     (!name.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned())
 }
 

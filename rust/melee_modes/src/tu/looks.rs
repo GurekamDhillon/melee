@@ -136,9 +136,12 @@ pub fn looks(fighter: u8, worn: u8, have: &[Have], posts: &[nucleus_page::Row], 
     out
 }
 
-/// An installed skin's name without the colour some installers put behind it.
+/// An installed skin's name without the colour some installers put behind it, which may be cut off: they keep 23 letters.
 fn without_colour(h: &Have) -> &str {
-    h.name.strip_suffix(h.colour).and_then(|n| n.strip_suffix(' ')).filter(|n| !n.is_empty()).unwrap_or(&h.name)
+    match h.name.rsplit_once(' ') {
+        Some((name, end)) if !name.is_empty() && (end == h.colour || (end, h.colour) == ("Gray", "Grey") || h.name.len() == 23 && h.colour.starts_with(end)) => name,
+        _ => &h.name,
+    }
 }
 
 /// What the door's portrait shows for the row under the cursor.
@@ -237,6 +240,7 @@ pub struct Room {
 
 const UNUSABLE: &str = "The game can't use it.";
 const OFFLINE: &str = "Install skins from an offline menu.";
+const TEAMS: &str = "Team colors are on.";
 
 /// `free`: no other door wears that costume.
 pub fn on_a(l: &Look, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
@@ -246,7 +250,7 @@ pub fn on_a(l: &Look, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
     }
     match &l.state {
         State::Broken(why) => no(why),
-        State::Worn(_) | State::Have(_) if room.teams => no("Team colors are on."),
+        State::Worn(_) | State::Have(_) if room.teams => no(TEAMS),
         State::Worn(_) => Act::TakeOff,
         State::Have(c) if !free(*c) => no("Another player is wearing that."),
         State::Have(c) => Act::Wear(*c),
@@ -261,6 +265,7 @@ pub fn line(l: &Look, room: &Room) -> String {
     let mark = if l.safe { "ONLINE SAFE" } else { "OFFLINE ONLY" };
     let by = if l.by.is_empty() { String::new() } else { format!("by {}", nucleus_page::fit(&l.by, 20)) };
     match &l.state {
+        State::Worn(_) | State::Have(_) if room.teams => format!("{mark}\n{TEAMS}"),
         // its row says "On" where the others have their colour
         State::Worn(_) if !l.colour.is_empty() => format!("{}, {mark}\nA: take off", l.colour),
         State::Worn(_) => format!("{mark}\nA: take off"),
@@ -334,7 +339,9 @@ impl Page {
     /// Where it goes from row `i` when the page was built again as `now`.
     pub fn follow(&self, i: usize, now: &Page) -> usize {
         let (Page::Skins(was), Page::Skins(now)) = (self, now);
-        was.get(i).and_then(|w| now.iter().position(|l| w.is(l))).unwrap_or(i)
+        let Some(w) = was.get(i) else { return i };
+        // a post that is only partly here has rows of both kinds
+        now.iter().position(|l| w.is(l) && l.costume() == w.costume()).or_else(|| now.iter().position(|l| w.is(l))).unwrap_or(i)
     }
 }
 
@@ -530,7 +537,8 @@ mod tests {
         }
         assert_eq!(no(State::Have(5), online(), true), "");
         for s in [State::Have(5), State::Worn(5)] {
-            assert_eq!(no(s, Room { teams: true, ..ROOM }, true), "Team colors are on.");
+            assert_eq!(line(&look(s.clone()), &Room { teams: true, ..ROOM }), "ONLINE SAFE\nTeam colors are on.");
+            assert_eq!(no(s, Room { teams: true, ..ROOM }, true), TEAMS);
         }
         assert_eq!(no(State::Have(5), ROOM, false), "Another player is wearing that.");
         assert_eq!(no(State::Broken("Too big.".into()), ROOM, true), "Too big.");
@@ -550,6 +558,8 @@ mod tests {
         assert_eq!(to(l(1, "Pack", State::Get)), 0, "just installed");
         assert_eq!((to(l(0, "Bad", State::Broken("why".into()))), to(l(3, "Gone", State::Get))), (4, 0));
         assert_eq!((now.start(), now.follow(9, &now)), (0, 9));
+        let some = page(&[l(1, "Pack", State::Have(4)), l(1, "Pack", State::Part(1, 2))]);
+        assert_eq!(some.follow(1, &some), 1, "the rest of a pack");
     }
 
     /// A pack's rows stand together by colour, with the colour beside the name.
@@ -560,6 +570,13 @@ mod tests {
         let l = looks(FOX, 6, &have, &[], &HashMap::new(), &[]);
         let rows = l.iter().map(|l| (l.name.as_str(), l.row().right)).collect::<Vec<_>>();
         assert_eq!(rows, [("Goku", "Default".to_string()), ("Goku", "Orange".into()), ("Mono", "On".into()), ("mono", "Red".into()), ("Red", "Red".into()), ("Zero", String::new())]);
+    }
+
+    #[test]
+    fn a_name_loses_its_colour() {
+        let n = |name: &str, colour| without_colour(&Have { name: name.into(), colour, ..have(FOX, 4, 0, [0, 0]) }).to_string();
+        assert_eq!(n("Monochrome Animelee Lav", "Lavender"), "Monochrome Animelee");
+        assert_eq!((n("Suit Gray", "Grey"), n("Plan B", "Blue"), n("Red", "Red")), ("Suit".into(), "Plan B".into(), "Red".into()));
     }
 
     /// Left and right go a screen, the way they point.

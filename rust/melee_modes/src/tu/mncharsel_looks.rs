@@ -54,6 +54,11 @@ const NEARER: f32 = 0.989;
 static mut LISTS: [Option<Open>; 4] = [const { None }; 4];
 static mut SHARED: Option<Shared> = None;
 static mut ORDERS: [Option<Ordered>; 4] = [None; 4];
+
+/// No door waits for `post` any more.
+unsafe fn forget(post: i64) {
+    ORDERS.iter_mut().filter(|o| o.is_some_and(|o| o.post == post)).for_each(|o| *o = None);
+}
 static mut CANVAS: i32 = -1;
 /// Frames since the select opened.
 static mut AGE: u32 = 0;
@@ -446,11 +451,12 @@ impl Open {
                 wear(d, looks::without(skins_view::retail_color(self.ck, worn as i32) as u8, n, &picks, &mut |c| free_on(d, c)));
             }
             Act::Install(post) => {
+                forget(post); // another door's that failed
                 ORDERS[d] = Some(Ordered { ck: self.ck, post, from: costumes(d as i32).0, worn: (*door(d)).costume });
                 send(nucleus_page::Act::Get(post));
             }
             Act::Stop(post) => {
-                ORDERS.iter_mut().filter(|o| o.is_some_and(|o| o.post == post)).for_each(|o| *o = None);
+                forget(post);
                 send(nucleus_page::Act::Press(post));
             }
             Act::Refuse(why) => {

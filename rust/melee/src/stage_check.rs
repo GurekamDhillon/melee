@@ -888,13 +888,23 @@ fn ends(f: &File) -> Check {
     Ok(())
 }
 
-/// The same for a costume: the joints of its `joint` with what hangs on them, and each animation of its materials.
+/// The same for a costume: the joints of its `joint` with what hangs on them, and each animation of its materials. The
+/// fighter code stops at more than 124 meshes (`ftParts_80074194`) or 30 joints below each other (`ftanim.rs`), and has
+/// room for 255 joints.
 pub(crate) fn costume_endless(file: &[u8], joint: &str) -> bool {
     let walk = |arc: &Archive| {
         let f = File::new(arc)?;
         let sets: Vec<_> = arc.roots.iter().filter(|r| r.0.contains("matanim")).map(|r| [None, Some(r.1), None]).collect();
         let loops = vec![0; sets.len()];
-        Model::new(&f, f.root(joint), sets, loops).map(drop)
+        let model = Model::new(&f, f.root(joint), sets, loops)?;
+        let (mut meshes, mut depths) = (0, Vec::<usize>::new());
+        for joint in &model.joints {
+            depths.push(joint.above.map_or(1, |i| depths[i] + 1));
+            if f.word(joint.at + 4)? & (JOBJ_PTCL | JOBJ_SPLINE) == 0 {
+                meshes += f.list(f.ptr(joint.at + 0x10)?, 4)?.len();
+            }
+        }
+        need(meshes <= 124 && depths.len() <= 255 && depths.iter().all(|d| *d <= 30), UNKNOWN)
     };
     parse(file).is_none_or(|arc| walk(&arc).is_err())
 }

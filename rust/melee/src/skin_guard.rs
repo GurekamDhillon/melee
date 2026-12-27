@@ -149,10 +149,10 @@ fn envelopes(d: &Dat, t: &Tree, j: usize) -> Result<Vec<Env>, String> {
             if d.u16(pob + 0xC)? & POBJ_TYPE_MASK == POBJ_ENVELOPE {
                 let list = d.ptr(pob + 0x14)?;
                 let mut k = 0;
-                while let (Some(list), true) = (list, k < 1024) {
+                while let Some(list) = list {
                     let Some(ed) = d.ptr(list + 4 * k)? else { break };
                     let (mut js, mut first_w, mut m) = (Vec::new(), 0.0f32, 0);
-                    while m < 64 {
+                    loop {
                         let Some(jj) = d.ptr(ed + 8 * m)? else { break };
                         if m == 0 {
                             first_w = d.f32(ed + 4)?;
@@ -217,9 +217,9 @@ fn bindable(d: &Dat, t: &Tree, i: usize) -> Result<bool, String> {
 pub fn check(skin: &[u8], joint: &str, fighter: Option<&[u8]>) -> Result<usize, String> {
     // it refuses two symbols of the same name: the game would take the other one
     crate::cosmetics::Archive::parse(skin)?;
-    // before anything else reads it: the worker that decodes files ahead would not get through it either
+    // before the lists below are read. The worker that decodes files ahead would not get through it either
     if crate::stage_check::costume_endless(skin, joint) {
-        return Err("a list in it runs in a circle, or it has more joints, meshes or pictures than the game can load".into());
+        return Err("the game could not load it: a list runs in a circle, or it has too many joints, meshes or pictures, or something that no costume has".into());
     }
     let sd = Dat::parse(skin)?;
     let top = sd.root(|n| n == joint).ok_or_else(|| format!("no {joint} root in the file"))?;
@@ -504,10 +504,10 @@ mod tests {
         assert!(refused(&|b, [_, _, _, _, change_of, _]| b.put_ptr(change_of, change_of)), "a material's animations");
         assert!(refused(&|b, [_, _, _, _, _, follows]| b.put_ptr(follows + 8, follows)), "the joint that one follows");
         assert!(refused(&|b, [joint, _, _, picture, ..]| b.put_ptr(joint + 0x3C, picture)), "a constraint, which leads to lists of its own");
-        // 64 pictures on one material, which `meshes` name
-        let shared = |meshes: usize| {
+        // so many pictures on one material, which `meshes` name
+        let shared = |meshes: usize, pictures: usize| {
             refused(&|b, [_, mut mesh, material, mut picture, ..]| {
-                for _ in 1..64 {
+                for _ in 1..pictures {
                     let next = b.alloc(0x5C, 4);
                     b.put_ptr(picture + 4, next);
                     picture = next;
@@ -520,7 +520,20 @@ mod tests {
                 }
             })
         };
-        assert_eq!([shared(252), shared(253)], [false, true]);
+        assert_eq!([shared(120, 130), shared(120, 140)], [false, true]);
+        assert_eq!([shared(124, 1), shared(125, 1)], [false, true], "meshes, as the fighter code has room for");
+        // the second joint is one deep below the root
+        let more = |at: usize, n: usize| {
+            refused(&|b, [mut joint, ..]| {
+                for _ in 0..n {
+                    let next = b.alloc(0x40, 4);
+                    b.put_ptr(joint + at as u32, next);
+                    joint = next;
+                }
+            })
+        };
+        assert_eq!([more(8, 28), more(8, 29)], [false, true], "joints below each other");
+        assert_eq!([more(0xC, 253), more(0xC, 254)], [false, true], "joints");
     }
 
     /// The corpus, when it is on this machine (MELEE_SKIN_CORPUS=<dir of .dat files>, plus GW_ISO_VANILLA for the

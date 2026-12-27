@@ -683,7 +683,15 @@ impl Rd<'_> {
         let v = ck.verdict(&f, COSTUME_FILE_MAX, &check, || match melee_core::inlimits::read_capped(&f, COSTUME_FILE_MAX) {
             // a read error is not a verdict on the bytes: not cached
             Err(e) => (Err(format!("cannot be read ({e})")), false),
-            Ok(b) => (crate::archive::check_loadable(&b, syms).map(|()| 0), true),
+            Ok(b) => {
+                // the decode reads a symbol as what its name says
+                let other = |(k, v): &&(&str, &str)| {
+                    let want = if k.ends_with("joint") { "HSD_Joint" } else { "HSD_MatAnimJoint" };
+                    crate::dat_types::type_of(v).is_some_and(|t| !matches!(t, crate::dat_types::RootType::Record(t) if t == want))
+                };
+                let typed = syms.iter().find(other).map_or(Ok(0), |(k, v)| Err(format!("has \"{v}\" for its {k}, which is something else")));
+                (crate::archive::check_loadable(&b, syms).and(typed), true)
+            }
         });
         let why = match v {
             Ok(_) => return true,
@@ -2632,11 +2640,14 @@ pub(crate) mod tests {
             b.public("PlyCaptain5K_Share_joint", j);
             std::fs::write(root.join("s/huge.dat"), b.finish()).unwrap();
         }
+        std::fs::write(root.join("s/other.dat"), dat(&["PlyCaptain5K_Share_joint", "PlyCaptain5K_Share_shapeanim_joint"], b"")).unwrap();
         let cos = |file: &str, joint: &str, extra: &str| {
             format!(r#"{{"skin":{{"format":1,"target":{{"retail":"captain"}},"costumes":[{{"file":"{file}","joint":"{joint}"{extra}}}]}}}}"#)
         };
         let cases = [
             (cos("s/ca.dat", "PlyCaptain5K_Share_joint", r#","matanim":"PlyCaptain5K_Share_matanim_joint""#), "has no symbol \"PlyCaptain5K_Share_matanim_joint\" (its matanim)"),
+            (cos("s/other.dat", "PlyCaptain5K_Share_joint", r#","matanim":"PlyCaptain5K_Share_shapeanim_joint""#), "for its matanim, which is something else"),
+            (cos("s/other.dat", "PlyCaptain5K_Share_shapeanim_joint", ""), "for its joint, which is something else"),
             (cos("s/ca.dat", "PlyCaptain5KRe_Share_joint", ""), "has no symbol \"PlyCaptain5KRe_Share_joint\" (its joint)"),
             (cos("s/junk.dat", "PlyCaptain5K_Share_joint", ""), "is not an archive the game can load"),
             (cos("s/huge.dat", "PlyCaptain5K_Share_joint", ""), "is refused by the engine's archive decode"),

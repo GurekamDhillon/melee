@@ -288,12 +288,29 @@ impl Joint {
     }
 }
 
+/// The numbers that a material's pictures get when the game loads them, whatever the file says (`assign_resources`).
+/// `flags`: the pictures'. The last toon one (kind 4) and the last bump one come after the others.
+fn numbers(flags: &[u32]) -> Vec<u32> {
+    let (toon, bump) = (|f: &u32| f & 15 == 4, |f: &u32| f & 15 != 4 && f & 1 << 24 != 0);
+    let last = [flags.iter().rposition(bump), flags.iter().rposition(toon)];
+    let limit = 8 - 2 * last[0].iter().len() as u32 - last[1].iter().len() as u32;
+    let mut next = 0;
+    let mut give = |below: u32| if next < below { next += 1; next - 1 } else { 0xFF };
+    let mut all: Vec<u32> = flags.iter().map(|f| if toon(f) || bump(f) { 0xFF } else { give(limit) }).collect();
+    for i in last.into_iter().flatten() {
+        all[i] = give(8);
+    }
+    all
+}
+
 /// A model with its joints in the order the game counts them (`Ground_801C3FA4`).
 struct Model<'a> {
     f: &'a File<'a>,
     joints: Vec<Joint>,
     /// Per set: does it play over and over?
     loops: Vec<u8>,
+    /// A toon or bump picture that can have an animation. The game's own shadow pictures come before them in the numbers.
+    unsure: Cell<bool>,
 }
 
 impl<'a> Model<'a> {
@@ -347,23 +364,24 @@ impl<'a> Model<'a> {
             }
             joints.push(Joint { at, above, sets });
         }
-        let model = Model { f, joints, loops };
+        let model = Model { f, joints, loops, unsure: Cell::new(false) };
         for s in 0..model.loops.len() {
+            let on: HashSet<u32> = model.hangs(0..model.joints.len(), s, 7)?.into_values().map(|anim| f.animation(anim).map(|_| anim)).collect::<Result<_, _>>()?;
             // the pictures that a material can change to, also of an animation that hangs on nothing
             for joint in &model.joints {
                 for record in f.list(joint.sets[s][1].map_or(Ok(None), |r| f.ptr(r + 8))?, 0)? {
                     for change in f.list(f.ptr(record + 8)?, 0)? {
                         // {next, the picture's number, animation, pictures, palettes, how many of each}
-                        let n = f.word(change + 0x14)? >> 16;
-                        f.count(Things, n as usize)?;
-                        for k in 0..n {
+                        let n = f.word(change + 0x14)?;
+                        f.count(Things, (n >> 16) as usize + (n & 0xFFFF) as usize)?;
+                        for k in 0..n >> 16 {
                             let table = f.ptr(change + 0xC)?.ok_or(UNKNOWN)?;
                             f.picture(f.ptr(table + 4 * k)?)?;
                         }
+                        f.ptr(change + 8)?.filter(|anim| !on.contains(anim)).map_or(Ok(()), |anim| f.animation(anim))?;
                     }
                 }
             }
-            model.hangs(0..model.joints.len(), s, 7)?.into_values().try_for_each(|anim| f.animation(anim))?;
         }
         Ok(model)
     }
@@ -376,10 +394,9 @@ impl<'a> Model<'a> {
         for (t, k) in [4, 8, 0xC].into_iter().enumerate() {
             let Some(table) = f.ptr(at + k)? else { continue };
             // the engine's table ends with its first empty place, wherever the next block starts (`ptr_table_arrays`)
-            let long = (f.len(table) / 4).clamp(1, MAX_SETS as u32 + 1);
-            let full = (0..long).take_while(|s| f.arc.relocs.contains(&(table + 4 * s))).count();
-            need(least <= (long as usize).min(full + 1), PARTS)?;
-            for s in 0..full.min(MAX_SETS) {
+            let full = (0..MAX_SETS as u32).take_while(|s| f.arc.relocs.contains(&(table + 4 * s))).count();
+            need(least <= (f.len(table) as usize / 4).max(1).min(full + 1), PARTS)?;
+            for s in 0..full {
                 sets[s][t] = f.ptr(table + 4 * s as u32)?;
             }
         }
@@ -426,9 +443,12 @@ impl<'a> Model<'a> {
                 if let (Some(record), Some(material), 2) = (meshes.get(d), f.ptr(mesh + 8)?, kinds & 2) {
                     on.insert((i, d + 1, 0), f.ptr(record + 4)?);
                     let pictures = f.list(f.ptr(record + 8)?, 0)?;
-                    for (t, picture) in f.list(f.ptr(material + 8)?, 4)?.into_iter().enumerate() {
-                        // the first one for the picture's id (lookupTextureAnim)
-                        let id = f.word(picture + 8)?;
+                    let flags = f.list(f.ptr(material + 8)?, 4)?.into_iter().map(|picture| f.word(picture + 0x40)).collect::<Result<Vec<_>, _>>()?;
+                    if !pictures.is_empty() && flags.iter().any(|f| f & 15 == 4 || f & 1 << 24 != 0) {
+                        self.unsure.set(true);
+                    }
+                    for (t, id) in numbers(&flags).into_iter().enumerate() {
+                        // the first one for the picture's number (lookupTextureAnim)
                         f.count(Steps, pictures.len())?;
                         if let Some(p) = pictures.iter().find(|p| f.word(*p + 4) == Ok(id)) {
                             // the picture gets the palettes for its own
@@ -486,6 +506,7 @@ impl<'a> Model<'a> {
     /// brought it, and what loops. `on_top`: also for every set started on top of another one. A start by number leaves the
     /// older animations it has none for (`grAnime_801C6A54`).
     fn waits(&self, joints: Range<usize>, kinds: u32, on_top: bool) -> Result<Vec<Option<(u32, u32, bool, [u8; 2])>>, Why> {
+        need(!self.unsure.get(), UNKNOWN)?;
         let sets = self.loops.iter().enumerate().map(|(s, l)| Ok((self.hangs(joints.clone(), s, kinds)?, *l))).collect::<Result<Vec<_>, _>>()?;
         let (alone, mut seen) = (vec![(BTreeMap::new(), 0)], Vec::new());
         for (old, k) in if on_top { &sets } else { &alone } {
@@ -1180,7 +1201,7 @@ pub(crate) mod tests {
                 ("head", 4, 1), ("head", 0xC, 2), ("head", 0x14, 1), ("points", 8, 2), ("ids", 0, 0x0001_0001), ("ids", 4, 0x0000_0002),
                 ("models", 0x58, 1), ("links", 4, 0x0001_0000),
                 // key data of one byte, for the height; the picture's animation is found by its id
-                ("track", 4, 1), ("track", 0xC, 6 << 24), ("picture", 8, 1), ("picture anim", 4, 1), ("camera", 4, 1),
+                ("track", 4, 1), ("track", 0xC, 6 << 24), ("picture", 8, 1), ("camera", 4, 1),
                 // a light with a place, and how many are in the table
                 ("lamp", 8, 2 << 16), ("head", 0x24, 1),
                 // a track that starts a particle generator, and a class name: "hsd_jobj"
@@ -1550,6 +1571,7 @@ pub(crate) mod tests {
             s.cut("material anim", 8);
             s.lead("material anim", 4, "lasts");
             s.add("mesh records 2", 0xC);
+            s.resize("mesh anims", 12);
             s.lead("mesh anims", 4, "mesh records 2");
             s.lead("mesh records 2", 8, "material anim 2");
         }
@@ -1587,6 +1609,7 @@ pub(crate) mod tests {
                 s.lead("m1", 8, "child");
                 s.add("set 2", 0x14);
                 s.add("set 2, joint 1", 0x14);
+                s.resize("anims", 12);
                 s.lead("anims", 4, "set 2");
                 s.lead("set 2", 0, "set 2, joint 1");
                 s.lead("set 2, joint 1", 8, "lasts 2");
@@ -1602,7 +1625,7 @@ pub(crate) mod tests {
             }, |s| s.lead("models", 0x34, "m0"), PARTS),
             ("an empty place inside a table of sets", Some(&FREE), |s| {
                 s.cut("models", 0x38);
-                s.resize("mesh anims", 12);
+                s.resize("mesh anims", 16);
                 s.lead("mesh anims", 4, "mesh records");
                 s.lead("mesh anims", 8, "mesh records");
             }, |s| s.cut("mesh anims", 4), PARTS),
@@ -1778,6 +1801,65 @@ pub(crate) mod tests {
             chain(s, "mesh", 0x10, 4, MOST[Things as usize] / 10);
             chain(s, "m2", 0x40, 8, 10).into_iter().for_each(|joint| s.lead(joint, 0x10, "mesh"));
         }));
+    }
+
+    /// The game numbers a material's pictures itself.
+    #[test]
+    fn pictures_have_the_games_numbers() {
+        use melee_runtime::tu::{state::Dat, tobj};
+        let same = |flags: &[u32]| {
+            let mut body = vec![0; 4 + 0x5C * flags.len()];
+            for (i, f) in flags.iter().enumerate() {
+                let at = 4 + 0x5C * i;
+                let next = if i + 1 < flags.len() { at as u32 + 0x5C } else { 0 };
+                for (k, v) in [(4, next), (8, 77), (0x40, *f)] {
+                    body[at + k..][..4].copy_from_slice(&v.to_be_bytes());
+                }
+            }
+            let mut list = tobj::load_desc_list(&Dat(&body), Some(4));
+            tobj::assign_resources(&mut list);
+            assert_eq!(numbers(flags), list.iter().map(|t| t.id).collect::<Vec<_>>(), "{flags:x?}");
+        };
+        const KINDS: [u32; 5] = [0, 1, 4, 1 << 24, 1 << 24 | 4];
+        for n in 0..5u32.pow(4) {
+            let flags = [n % 5, n / 5 % 5, n / 25 % 5, n / 125].map(|k| KINDS[k as usize]);
+            (1..=4).for_each(|len| same(&flags[..len]));
+            // more than there is room for
+            same(&[&flags[..], &[0; 8]].concat());
+        }
+        for kind in [4, 1 << 24] {
+            assert_eq!(after(|s| s.put("picture", 0x40, kind)), Err(UNKNOWN), "a toon or bump picture with an animation");
+        }
+        // another number in the file changes nothing, and the animation for the game's number is the one that is read
+        assert_eq!(after(|s| s.put("picture", 8, 5)), Ok(()));
+        let mut s = Stage::new();
+        s.add("other anim", 0x18);
+        s.add("other", 0x10);
+        s.lead("picture anim", 0, "other anim");
+        s.lead("other anim", 8, "other");
+        s.put("other anim", 4, 5);
+        assert!(counts(&s.dat()).1);
+        s.add("circle", 0x14);
+        s.lead("other", 8, "circle");
+        s.lead("circle", 0, "circle");
+        assert!(!counts(&s.dat()).1, "one that no picture has a number for");
+    }
+
+    /// The table of sets goes on to its first empty place, whatever else leads into it.
+    #[test]
+    fn a_set_behind_another_start_is_read() {
+        let mut s = Stage::new();
+        s.resize("anims", 12);
+        for (name, size) in [("hidden", 0x14), ("hidden anim", 0x10), ("circle", 0x14)] {
+            s.add(name, size);
+        }
+        s.lead("anims", 4, "hidden");
+        s.lead("hidden", 8, "hidden anim");
+        s.lead("hidden anim", 8, "circle");
+        s.inner = Some(("anims", 4));
+        assert!(counts(&s.dat()).1);
+        s.lead("circle", 0, "circle");
+        assert!(!counts(&s.dat()).1);
     }
 
     /// The check itself ends too: what many entries name counts for each of them, and an item has as many states as the

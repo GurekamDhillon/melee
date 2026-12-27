@@ -1637,6 +1637,9 @@ impl PresHost {
             .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("wasm")))
             .collect();
         files.sort();
+        if files.is_empty() {
+            return Ok(None); // a host starts a wasm engine and builds an atlas: over 0.1 s of the start
+        }
         let mut h = PresHost::new();
         for f in &files {
             let b = std::fs::read(f).map_err(|e| format!("{}: {e}", f.display()))?;

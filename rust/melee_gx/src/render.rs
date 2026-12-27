@@ -778,8 +778,10 @@ pub struct Renderer {
     copy_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout, wgpu::Sampler)>,
     /// The depth-format EFB copy (reads the depth target).
     zcopy_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
-    /// The gd-ui-v1 batch (crate::ui): None until a UI mod hands over its first frame.
+    /// The gd-ui-v1 batch (crate::ui): None until its first upload.
     pub(crate) ui: Option<crate::ui::UiGpu>,
+    /// The batch being made at start-up (crate::ui `prepare_ui`).
+    pub(crate) ui_build: Option<std::thread::JoinHandle<crate::ui::UiGpu>>,
     /// The Envoy effects layer (crate::fx): None until a run arms it; disarmed, every pass is skipped.
     pub(crate) fx: Option<Box<crate::fx::FxGpu>>,
     /// The effects layer being built at start-up (crate::fx `fx_prewarm_start`).
@@ -2336,6 +2338,7 @@ impl Renderer {
             copy_pipe: None,
             zcopy_pipe: None,
             ui: None,
+            ui_build: None,
             fx: None,
             fx_build: None,
             fx_intensity: 1.0,

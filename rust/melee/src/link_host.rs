@@ -84,7 +84,7 @@ pub struct Host {
     /// Per port: buttons held when a confirmation or a screen let the pads go (the answer's A / B): kept from the game
     /// until released, so the answer never becomes a press in the match underneath (as the settings overlay's close).
     swallow: [u16; 4],
-    own: Option<(Batch, melee_gx::ui::Atlas)>,
+    batch: Option<Batch>,
     shown: bool,
 }
 
@@ -397,7 +397,7 @@ impl RetailPlay {
 
 impl Host {
     /// The confirmation (or a status line), over everything, after the UI layer's frame. Nothing while neither is up.
-    pub(super) fn draw(&mut self, r: &mut melee_gx::render::Renderer, ui_set: bool) {
+    pub(super) fn draw(&mut self, r: &mut melee_gx::render::Renderer, atlas: &mut melee_gx::ui::Atlas, ui_set: bool) {
         let _h = SysHeap::enter();
         let lines: Vec<(String, i32, u32)> = match (&self.prompt, &self.status) {
             (None, _) if self.screen.is_some() => {
@@ -422,28 +422,26 @@ impl Host {
             (None, Some((s, _))) => vec![(s.clone(), 0, 0xFFFF_FFFF)],
             (None, None) => {
                 if std::mem::take(&mut self.shown) && !ui_set {
-                    if let Some(o) = self.own.as_mut() {
-                        r.set_ui(None, &mut o.1);
-                    }
+                    r.set_ui(None, atlas);
                 }
                 return;
             }
         };
-        let o = self.own.get_or_insert_with(|| (Batch::with_capacity(512), melee_gx::ui::Atlas::new()));
-        o.0.begin();
+        let b = self.batch.get_or_insert_with(|| Batch::with_capacity(512));
+        b.begin();
         let mut p = cmd::Pen::new(0xFFFF);
         p.layer = cmd::LAYER_MODAL;
-        let w = lines.iter().map(|(t, role, _)| o.1.measure(t, cmd::style(*role))).fold(0.0f32, f32::max).ceil().min(600.0) + 48.0;
+        let w = lines.iter().map(|(t, role, _)| atlas.measure(t, cmd::style(*role))).fold(0.0f32, f32::max).ceil().min(600.0) + 48.0;
         let h: f32 = lines.iter().map(|(_, role, _)| cmd::style(*role).size + 6.0).sum::<f32>() + 28.0;
         let (x, y) = (320.0 - w * 0.5, 240.0 - h * 0.5);
-        o.0.rect(&p, &o.1, x, y, w, h, 0x0000_00D0, 0.0);
+        b.rect(&p, atlas, x, y, w, h, 0x0000_00D0, 0.0);
         let mut ty = y + 14.0;
         for (t, role, rgba) in &lines {
-            o.0.text(&p, &o.1, 320.0, ty, *role, *rgba, cmd::ALIGN_CENTER, 0.0, t);
+            b.text(&p, atlas, 320.0, ty, *role, *rgba, cmd::ALIGN_CENTER, 0.0, t);
             ty += cmd::style(*role).size + 6.0;
         }
-        o.0.finish(false);
+        b.finish(false);
         self.shown = true;
-        r.set_ui(Some(&o.0.frame), &mut o.1);
+        r.set_ui(Some(&b.frame), atlas);
     }
 }

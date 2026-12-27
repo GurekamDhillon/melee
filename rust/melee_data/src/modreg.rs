@@ -8,7 +8,7 @@
 //! mod-sync session journal, zip drops. Stage skins are modelled only as far as the conflict rule
 //! needs (the retail stage table and `gw_Skin_PayloadMask`).
 //!
-//! Nothing read here is written except `enabled.txt` (`Save`). The mods are the user's files.
+//! Nothing read here is written. The mods are the user's files.
 
 use std::path::{Path, PathBuf};
 
@@ -633,7 +633,6 @@ pub fn enabled_id(line: &[u8]) -> &[u8] {
 #[derive(Default)]
 pub struct ModSet {
     pub dir: PathBuf,
-    pub have_dir: bool,
     /// enabled.txt existed
     pub explicit_set: bool,
     /// MELEE_MODS=0
@@ -682,7 +681,6 @@ impl ModSet {
             return s;
         }
         s.dir = dir.to_path_buf();
-        s.have_dir = true;
         let Ok(rd) = std::fs::read_dir(dir) else { return s };
         let mut ids: Vec<Bytes> = Vec::new();
         for e in rd.flatten() {
@@ -989,39 +987,6 @@ impl ModSet {
 
     pub fn restart_needed(&self) -> bool {
         self.mods.iter().any(|m| m.enabled != m.enabled_boot)
-    }
-
-    /// `set_save`: write enabled.txt for the next boot (0 = ok, -1 = failed).
-    pub fn save(&mut self) -> i32 {
-        if !self.have_dir {
-            return -1;
-        }
-        let _ = std::fs::create_dir(&self.dir);
-        let path = self.dir.join("enabled.txt");
-        let tmp = self.dir.join("enabled.txt.tmp");
-        let nl = "\n"; // "wb": no text-mode translation
-        let mut text = format!(
-            "# Mods enabled at the next boot, one folder name per line. Written by the game's{nl}# mods menu; hand edits are fine. Delete this file to enable every mod.{nl}"
-        )
-        .into_bytes();
-        for m in &self.mods {
-            if m.enabled {
-                text.extend_from_slice(&m.id);
-                text.extend_from_slice(nl.as_bytes());
-            }
-        }
-        if std::fs::write(&tmp, &text).is_err() {
-            self.log.push(format!("gw: mods: cannot write {}", tmp.display()));
-            return -1;
-        }
-        if std::fs::rename(&tmp, &path).is_err() {
-            self.log.push(format!("gw: mods: cannot replace {}", path.display()));
-            let _ = std::fs::remove_file(&tmp);
-            return -1;
-        }
-        self.explicit_set = true;
-        self.log.push(format!("gw: mods: wrote {}", path.display()));
-        0
     }
 
     // ---- the overlay's report and the fingerprint ---------------------------------------------

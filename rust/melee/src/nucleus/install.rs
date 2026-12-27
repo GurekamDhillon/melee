@@ -15,7 +15,7 @@
 //!   .exe/.py/.sha256/.zip, never a path outside the folder), a `.nucleus-bundle` marker so only this post's own
 //!   earlier copy is ever replaced (the player's own folder of the same name is kept).
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
-use super::installed::{keep, pending, turned_off};
+use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
 use std::path::Path;
 
@@ -127,7 +127,10 @@ pub fn dat_costume(raw: &[u8]) -> Result<(usize, String, String), String> {
 // ---------------------------------------------------------------- folders, enabled.txt
 
 fn lock_file(mods: &Path) -> Option<std::fs::File> {
-    std::fs::create_dir_all(mods).ok()?;
+    if !mods.is_dir() {
+        std::fs::create_dir_all(mods).ok()?;
+        at_launch(mods); // there was no folder to hold then, and skins are used from it at once
+    }
     std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(".write-lock")).ok()
 }
 
@@ -157,7 +160,13 @@ fn swap_dir(from: &Path, to: &Path) -> bool {
             return false;
         }
     }
-    if std::fs::rename(from, to).is_err() {
+    let mut put = std::fs::rename(from, to);
+    if put.is_err() {
+        // a virus scanner may still have the new files open: one more try
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        put = std::fs::rename(from, to);
+    }
+    if put.is_err() {
         if had {
             let _ = std::fs::rename(&old, to);
         }
@@ -172,11 +181,13 @@ fn swap_dir(from: &Path, to: &Path) -> bool {
 /// The files of a mod's folder, by their path in it.
 pub type Files<'a> = Vec<(String, std::borrow::Cow<'a, [u8]>)>;
 
-/// Write a mod's folder whole: into `.staging-<id>`, then over the old one in one rename. A folder that has these files
-/// already is left alone. The caller holds [`lock`].
+/// Write a mod's folder whole: into `.staging-new-<id>`, then over the old one in one rename. A folder that has just these
+/// files already is left alone. The caller holds [`lock`].
 pub fn put_dir(mods: &Path, id: &str, files: &Files, gate: Gate) -> Result<(), String> {
-    let (dir, stage) = (mods.join(id), mods.join(format!(".staging-{id}")));
-    if files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == **b)) {
+    let (dir, stage) = (mods.join(id), mods.join(format!(".staging-new-{id}")));
+    let mut have = Vec::new();
+    list_files(&dir, "", 0, &mut have);
+    if have.len() <= files.len() && files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == **b)) {
         return Ok(());
     }
     gate(id)?;
@@ -194,7 +205,7 @@ pub fn put_dir(mods: &Path, id: &str, files: &Files, gate: Gate) -> Result<(), S
             })
         })
         .and_then(|_| gate(id))
-        .and_then(|_| if swap_dir(&stage, &dir) { Ok(()) } else { Err("The old copy is in use. Restart the game first.".into()) });
+        .and_then(|_| if swap_dir(&stage, &dir) { Ok(()) } else { Err(if dir.is_dir() { "The old copy is in use. Restart the game first." } else { NO_WRITE }.into()) });
     if r.is_err() {
         rmtree(&stage);
     }
@@ -236,7 +247,7 @@ fn line_id(line: &str) -> &str {
     std::str::from_utf8(melee_data::modreg::enabled_id(line.as_bytes())).unwrap_or("")
 }
 
-fn has(ids: &[String], id: &str) -> bool {
+pub fn has(ids: &[String], id: &str) -> bool {
     ids.iter().any(|x| x.eq_ignore_ascii_case(id))
 }
 
@@ -276,10 +287,7 @@ pub fn turn_on(mods: &Path, id: &str, over: Vec<String>) -> std::io::Result<Vec<
 
 /// The mods that cannot be on with an installed one.
 pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
-    let (mut targets, own) = json_targets(mods, id);
-    if targets.is_empty() {
-        list_files(&mods.join(id).join("files"), "", 0, &mut targets);
-    }
+    let (targets, own) = replaces(mods, id);
     let theirs = find_conflicts(mods, id, &targets);
     subdirs(mods).into_iter().filter(|n| has(&own, n) || has(&theirs, n)).collect()
 }
@@ -300,8 +308,11 @@ pub fn meta(mods: &Path, id: &str) -> Option<crate::cosmetics_import::Json> {
     crate::cosmetics_import::Json::parse(&melee_core::inlimits::read_json_file(&mods.join(id).join("mod.json")).ok()?).ok()
 }
 
-fn json_targets(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
-    let Some(j) = meta(mods, id) else { return (vec![], vec![]) };
+/// The files a mod replaces, those in its folder and those its mod.json names, and the mods it says it conflicts with.
+fn replaces(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
+    let mut files = Vec::new();
+    list_files(&mods.join(id).join("files"), "", 0, &mut files);
+    let Some(j) = meta(mods, id) else { return (files, vec![]) };
     let arr = |v: Option<&crate::cosmetics_import::Json>| -> Vec<String> {
         match v {
             Some(crate::cosmetics_import::Json::Arr(a)) => a.iter().filter_map(|s| s.str().map(|s| s.to_string())).collect(),
@@ -309,18 +320,18 @@ fn json_targets(mods: &Path, id: &str) -> (Vec<String>, Vec<String>) {
         }
     };
     let nu = j.get("nucleus").or_else(|| j.get("local"));
-    (arr(nu.and_then(|n| n.get("targets"))), arr(j.get("conflicts")))
+    files.extend(arr(nu.and_then(|n| n.get("targets"))));
+    (files, arr(j.get("conflicts")))
 }
 
-/// Other mod folders that replace any of `targets` (their mod.json targets, or a files/<target> of their own) or
-/// that list `id` as a conflict.
+/// Other mod folders that replace any of `targets`, whatever the capitals, or that list `id` as a conflict.
 fn find_conflicts(mods: &Path, id: &str, targets: &[String]) -> Vec<String> {
     subdirs(mods)
         .into_iter()
         .filter(|n| !n.eq_ignore_ascii_case(id))
         .filter(|n| {
-            let (theirs, conf) = json_targets(mods, n);
-            targets.iter().any(|t| theirs.iter().any(|x| x.eq_ignore_ascii_case(t)) || mods.join(n).join("files").join(t).is_file()) || conf.iter().any(|c| c.eq_ignore_ascii_case(id))
+            let (theirs, conf) = replaces(mods, n);
+            targets.iter().any(|t| has(&theirs, t)) || has(&conf, id)
         })
         .collect()
 }
@@ -883,6 +894,46 @@ pub mod tests {
             drop(held);
             assert_eq!((clean_staging(&t.0), std::fs::read(t.0.join("z/files/a")).unwrap()), (1, b"the only copy".to_vec()));
         }
+    }
+    /// The game ends while a mod called old-x is written: half of it does not become x.
+    #[test]
+    fn a_half_written_folder_is_not_put_back() {
+        let t = super::super::installed::tests::Tmp::new("half");
+        let next_launch = |_: &str| {
+            clean_staging(&t.0);
+            Ok(())
+        };
+        assert!(put_dir(&t.0, "old-x", &vec![("a".into(), b"a"[..].into())], &next_launch).is_err());
+        assert!(subdirs(&t.0).is_empty());
+    }
+    /// A virus scanner has a new file open: it is waited for a moment, and no old copy is blamed.
+    #[cfg(windows)]
+    #[test]
+    fn a_held_up_rename_is_tried_again() {
+        let t = super::super::installed::tests::Tmp::new("held-up");
+        for (id, ms, want) in [("x", 5000, Err(NO_WRITE.to_string())), ("y", 200, Ok(()))] {
+            let scan = |_: &str| {
+                if let Ok(f) = std::fs::File::open(t.0.join(format!(".staging-new-{id}/a"))) {
+                    std::thread::spawn(move || (std::thread::sleep(std::time::Duration::from_millis(ms)), drop(f)));
+                }
+                Ok(())
+            };
+            assert_eq!(put_dir(&t.0, id, &vec![("a".into(), b"a"[..].into())], &scan), want);
+        }
+    }
+    /// A new version that only drops a file; and the same version again, which is left alone.
+    #[test]
+    fn a_dropped_file_goes() {
+        let t = super::super::installed::tests::Tmp::new("dropped");
+        let put = |files: &[(&str, &[u8])], gate: Gate| {
+            let zip = crate::cosmetics_import::Zip::parse(crate::cosmetics_import::tests::zip(files)).unwrap();
+            install_bundle(&t.0, &post(3), zip, &mut Env { reference: &mut |_| None, gate }, &mut |_| {})
+        };
+        let v1: [(&str, &[u8]); 3] = [("mods/p/mod.json", b"{}"), ("mods/p/files/a.dat", b"a"), ("mods/p/files/b.dat", b"b")];
+        put(&v1, &|_| Ok(())).unwrap();
+        put(&v1[..2], &|_| Ok(())).unwrap();
+        assert!(t.0.join("p/files/a.dat").is_file() && !t.0.join("p/files/b.dat").exists());
+        assert!(put(&v1[..2], &|_| Err("closed".into())).is_ok());
     }
     /// The player's own file: a byte order mark, comments and spaces, as the mount reads it.
     #[test]

@@ -1,7 +1,7 @@
 //! What is in the mods folder and what state it is in; on, off and remove. A mounted mod is read from its folder while
 //! the game runs, so nothing here moves one: a removal is noted in `.removed/pending.txt` and done at the next launch.
 use super::catalog;
-use super::install::{conflicts, enabled_edit, enabled_query, io_reason, lock, meta, try_lock, turn_on};
+use super::install::{conflicts, enabled_edit, enabled_query, has, io_reason, lock, meta, try_lock, turn_on};
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use melee_data::modreg::ModSet;
@@ -52,7 +52,6 @@ fn post_of(dir: &Path, j: Option<&Json>) -> Option<i64> {
 pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
     let set = ModSet::load(mods, false);
     let pending = pending(mods);
-    let has = |v: &[String], id: &str| v.iter().any(|x| x.eq_ignore_ascii_case(id));
     let mut out: Vec<Installed> = Vec::new();
     for (i, m) in set.mods.iter().enumerate() {
         let id = m.id_str();
@@ -64,7 +63,7 @@ pub fn scan(mods: &Path, loaded: &Loaded) -> Vec<Installed> {
         // a skin counts only with a row in the game's registry, mounted or not
         let taken = verdict.is_some_and(|v| v != Verdict::Refused);
         let refused = match () {
-            _ if m.enabled_boot && !set.order.contains(&i) => Some(format!("It {}.", m.status_str())),
+            _ if m.enabled_boot && !set.order.contains(&i) => Some(format!("It {}.", m.status_str().replace(" (", ", ").replace(')', ""))), // the menu font has no brackets
             _ if kind == "skin" && !taken && (boot || verdict.is_some()) => Some(String::new()),
             _ => None,
         };
@@ -205,8 +204,10 @@ pub fn mark_removed(mods: &Path, ids: &[String]) -> Result<(), String> {
     let _lock = lock(mods);
     let mark = || {
         let mut p = pending_lines(mods);
-        for id in ids.iter().filter(|i| !pending(mods).contains(i)) {
-            p.push(if enabled_query(mods, id)? { id.clone() } else { format!("{id}{WAS_OFF}") });
+        for id in ids {
+            if !p.iter().any(|l| l.trim_end_matches(WAS_OFF) == id) {
+                p.push(if enabled_query(mods, id)? { id.clone() } else { format!("{id}{WAS_OFF}") });
+            }
         }
         enabled_edit(mods, &[], ids)?;
         set_pending(mods, &p)
@@ -259,6 +260,14 @@ fn finish_removals(mods: &Path) -> usize {
     n
 }
 
+/// Every start that mounts mods, before anything else reads them: [`at_launch`] for the folder they are in.
+pub fn start(args: &[String]) {
+    let dir = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    if let Some(d) = dir.or_else(crate::skin_store::player_mods_dir) {
+        at_launch(&d);
+    }
+}
+
 /// Before the mods mount: finish the removals and tidy up after a crash. Not while another game has this folder's mods
 /// mounted: every one holds `.in-use`, shared, until it closes. A game that restarts itself is still closing when the
 /// new one is here, so a removal waits for it a moment.
@@ -273,7 +282,8 @@ pub fn at_launch(mods: &Path) {
         f.try_lock().is_ok()
     }) {
         let _lock = lock(mods);
-        let (moved, tidied) = (finish_removals(mods), super::install::clean_staging(mods));
+        // in this order: an old copy whose new one is gone would come back
+        let (tidied, moved) = (super::install::clean_staging(mods), finish_removals(mods));
         if moved + tidied > 0 {
             eprintln!("mods: {moved} removed (in .removed), {tidied} unfinished install folder(s) cleared");
         }
@@ -360,8 +370,8 @@ pub(super) mod tests {
         let get = |p: i64| v.iter().find(|m| m.post == p).unwrap();
         assert_eq!((v.len(), get(7).name.as_str(), get(7).author.as_str(), get(7).now, get(7).on), (5, "Slow Waltz", "Bo", true, true));
         assert_eq!((get(8).ids.len(), get(8).now, get(8).refused.is_none(), get(8).offline), (2, true, true, true));
-        assert_eq!((get(9).on, get(9).refused.as_deref()), (true, Some("It needs missing (not installed).")));
-        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing (not installed).".into() });
+        assert_eq!((get(9).on, get(9).refused.as_deref()), (true, Some("It needs missing, not installed.")));
+        assert_eq!(status(None, Some(get(9))).unwrap(), Status { state: State::Refused, note: "It needs missing, not installed.".into() });
         let hand: Vec<_> = v.iter().filter(|m| m.post < 0).collect();
         assert!(hand.len() == 2 && hand[0].post != hand[1].post && hand[0].name == "by-hand" && !hand[0].now);
         assert!(scan(&t.0, &l) == v);
@@ -429,6 +439,24 @@ pub(super) mod tests {
             drop(held);
         }
         assert_eq!(finish_removals(&t.0), 1);
+    }
+
+    /// What was removed goes, and what an install left beside it does not come back as it. The folder is held, also one
+    /// that is made during the run.
+    #[test]
+    fn a_start_tidies_and_holds_the_folder() {
+        let t = Tmp::new("start");
+        let go = |d: &str| start(&ids(&["play", "--mods", t.0.join(d).to_str().unwrap()]));
+        let held = |d: &str| std::fs::File::options().write(true).open(t.0.join(d).join(".in-use")).is_ok_and(|f| f.try_lock().is_err());
+        t.put("one/x/files/a", "new");
+        t.put("one/.staging-old-x/files/a", "old");
+        mark_removed(&t.0.join("one"), &ids(&["x"])).unwrap();
+        go("one");
+        assert!(held("one") && !t.0.join("one/x").exists());
+        go("two");
+        assert!(!t.0.join("two").exists());
+        drop(lock(&t.0.join("two")));
+        assert!(held("two"));
     }
 
     #[test]

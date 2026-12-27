@@ -691,6 +691,9 @@ impl RetailPlay {
                 a.pause(false);
                 a.match_leave();
             }
+            if self.cur.0 as u32 == melee_types::GM_MENU {
+                melee_modes::tu::mn_22EC::mn_8022F268(); // from a menu page the scene would come back on Options, Language
+            }
             self.e.as_mut().unwrap().goto_mode(melee_types::GM_MENU as u8);
             return;
         }

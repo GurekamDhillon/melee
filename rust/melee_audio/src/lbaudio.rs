@@ -498,7 +498,8 @@ impl Sound {
                     self.lb.pending_size = self.lb.pending_size.wrapping_sub(BANK_SIZE[slot] as u32);
                     self.lb.loaded_size += BANK_SIZE[slot];
                 }
-                Err(_) => {
+                Err(e) => {
+                    eprintln!("audio: {path} did not load, its sounds are missing: {e}");
                     // The C waits forever on a failed DVD read; mark it so the chain moves on.
                     self.lb.entry[slot] = -1;
                     self.lb.state[slot] = 1;

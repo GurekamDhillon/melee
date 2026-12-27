@@ -249,12 +249,16 @@ pub fn check_loadable(file: &[u8], syms: &[(&str, &str)]) -> Result<(), String> 
         return Err(format!("has no symbol \"{n}\" (its {what})"));
     }
     drop(dat);
+    decode_apart(&mut file.to_vec()).map(drop).map_err(|e| format!("is refused by the engine's archive decode ({e})"))
+}
+
+/// [`decode`] on the system heap, touching no game state (prepare mode). The result points into `file`.
+pub(crate) fn decode_apart(file: &mut [u8]) -> Result<Decoded, String> {
     let _sys = crate::arena::SysScope::enter();
-    let mut buf = file.to_vec();
     crate::dat_custom::begin_prepare(0, -1);
-    let d = unsafe { decode(buf.as_mut_ptr(), buf.len()) };
+    let d = unsafe { decode(file.as_mut_ptr(), file.len()) };
     let _ = crate::dat_custom::end_prepare();
-    d.map(drop).map_err(|e| format!("is refused by the engine's archive decode ({e})"))
+    d
 }
 
 unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: usize) -> i32 {

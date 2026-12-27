@@ -4,8 +4,10 @@
 //! Everything here lives outside the rollback snapshots ([`SysStatic`]), and [`set`] waits for the match and the online
 //! session to end. So an item that a rollback creates again gets the same model at the same address.
 
-use crate::arena::SysStatic;
+use crate::arena::{SysScope, SysStatic};
+use crate::archive::Decoded;
 use crate::dat_custom::{Bounds, STATE_LIST};
+use crate::gxbridge;
 use core::ptr::null_mut;
 use melee_core::gc::GcLayout;
 use melee_fighter::tu::ftdata::{ftData_803C1F40, gFtDataList};
@@ -30,6 +32,37 @@ pub struct PartLook {
     pub matanims: Vec<*mut HSD_MatAnimJoint>,
     /// `SwordAttrs` x8 to x10.
     pub trail: Option<[u8; 9]>,
+    /// What the pointers lead to. None: they are not a file's.
+    file: Option<LookFile>,
+}
+// made by a worker and handed over whole; only the game thread follows the pointers
+unsafe impl Send for PartLook {}
+unsafe impl Sync for PartLook {}
+
+struct LookFile {
+    /// Meshes and pictures are drawn from here.
+    raw: Vec<u8>,
+    _decoded: Decoded,
+}
+impl Drop for LookFile {
+    fn drop(&mut self) {
+        gxbridge::unregister_host_range(self.raw.as_ptr());
+    }
+}
+
+/// A look from the small file the installer wrote (`melee::nucleus::parts`). For a worker.
+pub fn load(dat: &[u8]) -> Result<PartLook, String> {
+    let _s = SysScope::enter();
+    let mut raw = dat.to_vec();
+    let d = crate::archive::decode_apart(&mut raw)?;
+    let trail = d.dat.public_offset("trail").and_then(|at| d.dat.data.get(at as usize..at as usize + 9)).map(|b| b.try_into().unwrap());
+    let joint = d.native_root("look_joint").unwrap_or(null_mut()) as *mut HSD_Joint;
+    if joint.is_null() && trail.is_none() {
+        return Err("no look in it".into());
+    }
+    let matanims = (0..*STATE_LIST.end()).map(|i| d.native_root(&format!("state{i}_matanim")).unwrap_or(null_mut()) as *mut HSD_MatAnimJoint).collect();
+    gxbridge::register_host_range(raw.as_ptr(), raw.len());
+    Ok(PartLook { joint, matanims, trail, file: Some(LookFile { raw, _decoded: d }) })
 }
 
 struct Choice {
@@ -89,6 +122,11 @@ pub fn set(port: usize, fighter: i32, looks: Vec<(Part, Arc<PartLook>)>) -> Resu
 }
 
 fn put(port: usize, fighter: i32, looks: Vec<(Part, Arc<PartLook>)>) {
+    for file in looks.iter().filter_map(|l| l.1.file.as_ref()) {
+        // an earlier look can have been drawn from the same address
+        let at = file.raw.as_ptr() as usize;
+        gxbridge::forget_range(at, at + file.raw.len());
+    }
     CHOICES.with(|c| {
         c.retain(|x| (x.port, x.fighter) != (port as i32, fighter));
         c.extend(looks.into_iter().map(|(part, look)| Choice { port: port as i32, fighter, part, look }));
@@ -191,7 +229,7 @@ mod tests {
     }
 
     fn look(joint: usize) -> Arc<PartLook> {
-        Arc::new(PartLook { joint: joint as *mut HSD_Joint, matanims: vec![0x30 as *mut _, null_mut()], trail: None })
+        Arc::new(PartLook { joint: joint as *mut HSD_Joint, matanims: vec![0x30 as *mut _, null_mut()], trail: None, file: None })
     }
 
     /// An article of eight states whose pointers all differ; never freed.
@@ -208,7 +246,7 @@ mod tests {
     }
 
     /// Fighter data whose articles are `slots`; never freed.
-    fn load(fighter: i32, slots: &[*mut Article]) {
+    fn fighter_data(fighter: i32, slots: &[*mut Article]) {
         let mut data = ftData::zeroed();
         data.x48_items = slots.iter().map(|&article| ftData_Item { article }).collect::<Vec<_>>().leak().as_mut_ptr();
         unsafe { gFtDataList[fighter as usize] = Box::leak(Box::new(data)) };
@@ -235,7 +273,7 @@ mod tests {
     fn only_the_owner_sees_it() {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let (fighter, laser, gun) = (Ft_Kind_Fox as i32, disc_article(), disc_article());
-        load(fighter, &[gun, laser]);
+        fighter_data(fighter, &[gun, laser]);
         set(0, fighter, vec![(Part::Item(1), look(0x10))]).unwrap();
         set(1, fighter, vec![(Part::Item(1), look(0x20))]).unwrap();
         let joint = |a: *mut Article| unsafe { (*(*a).x10_modelDesc).x0_joint as usize };
@@ -243,7 +281,7 @@ mod tests {
         assert_eq!((article(2, laser), article(0, gun)), (laser, gun));
         // a trail is one fighter's, not the port's
         let marth = Ft_Kind_Mars as i32;
-        set(1, marth, vec![(Part::Trail, Arc::new(PartLook { joint: null_mut(), matanims: Vec::new(), trail: Some([7; 9]) }))]).unwrap();
+        set(1, marth, vec![(Part::Trail, Arc::new(PartLook { joint: null_mut(), matanims: Vec::new(), trail: Some([7; 9]), file: None }))]).unwrap();
         assert_eq!((trail(1, marth), trail(1, fighter), trail(0, marth)), (Some([7; 9]), None, None));
     }
 
@@ -251,7 +289,7 @@ mod tests {
     fn looks_hold_until_the_match_ends() {
         let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let (fighter, disc) = (Ft_Kind_Falco as i32, disc_article());
-        load(fighter, &[disc]);
+        fighter_data(fighter, &[disc]);
         set(2, fighter, vec![(Part::Item(0), look(0x10))]).unwrap();
         let first = article(2, disc);
         assert_eq!(in_a_session(|| set(2, fighter, Vec::new())), Err("online"));
@@ -305,6 +343,30 @@ mod tests {
         b.public("ftDataTest", items);
         let dat = DatArchive::parse(&b.finish()).unwrap();
         assert_eq!([states(&dat, items, 0), states(&dat, items, 1), states(&dat, items, 2)], [10, 8, 8]);
+    }
+
+    #[test]
+    fn a_look_loads_from_its_own_file() {
+        // one joint with one mesh, and a material animation for the second state
+        let mut b = DatBuilder::new();
+        let (joint, mesh, anim) = (b.alloc(0x40, 4), b.alloc(0x10, 4), b.alloc(0xC, 4));
+        b.put_f32(joint + 0x20, 2.0);
+        b.put_ptr(joint + 0x10, mesh);
+        b.public("look_joint", joint);
+        b.public("state1_matanim", anim);
+        let l = load(&b.finish()).unwrap();
+        let j = unsafe { &*l.joint };
+        assert_eq!((j.scale.x, unsafe { j.u.dobjdesc }.is_null(), l.trail), (2.0, false, None));
+        assert_eq!((l.matanims[0].is_null(), l.matanims[1].is_null(), l.matanims[2].is_null()), (true, false, true));
+
+        let mut b = DatBuilder::new();
+        let at = b.alloc(9, 4);
+        b.data[..9].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        b.public("trail", at);
+        assert_eq!(load(&b.finish()).unwrap().trail, Some([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+
+        assert!(load(&DatBuilder::new().finish()).is_err());
+        assert!(load(&[0; 7]).is_err());
     }
 
     fn in_a_session<T>(f: impl FnOnce() -> T) -> T {

@@ -180,7 +180,7 @@ impl<'a> Archive<'a> {
         }
     }
 
-    fn bytes(&self, at: u32, len: u32) -> Result<&'a [u8], String> {
+    pub fn bytes(&self, at: u32, len: u32) -> Result<&'a [u8], String> {
         (at as usize).checked_add(len as usize).and_then(|e| self.data.get(at as usize..e)).ok_or_else(|| format!("a {len:#x}-byte object at {at:#x} past the data"))
     }
 
@@ -477,14 +477,20 @@ fn judge(a: &Archive, b: &Archive) -> Result<usize, String> {
         return Err("its joint trees differ from the costume's".into());
     }
     let share_root = ja.iter().find(|(n, _)| n.ends_with("_Share_joint")).map(|r| r.1);
+    let pairs: Vec<(u32, u32)> = ja.iter().zip(&jb).map(|(x, y)| (x.1, y.1)).collect();
+    walk(a, b, &pairs, share_root)
+}
+
+/// The number of joints when the trees under each pair of joints are the same to the simulation, else why not.
+pub(crate) fn walk(a: &Archive, b: &Archive, pairs: &[(u32, u32)], share_root: Option<u32>) -> Result<usize, String> {
     let mut w = Walk {
         a,
         b,
         fwd: HashMap::new(),
         rev: HashMap::new(),
-        // reversed: the trees are compared in name order
-        todo: ja.iter().zip(&jb).rev().map(|(x, y)| (x.1, y.1)).collect(),
-        roots: ja.iter().map(|r| r.1).collect(),
+        // reversed: the trees are compared in the order given
+        todo: pairs.iter().rev().copied().collect(),
+        roots: pairs.iter().map(|p| p.0).collect(),
         share_root,
         in_share: false,
         joints: 0,

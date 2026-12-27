@@ -26,6 +26,7 @@ pub mod catalog;
 pub mod http;
 pub mod install;
 pub mod installed;
+pub mod parts;
 pub mod queue;
 
 use catalog::{Catalog, NcMod, Query, SyncState};

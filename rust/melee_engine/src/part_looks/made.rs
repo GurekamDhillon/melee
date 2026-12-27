@@ -1,10 +1,9 @@
 //! `MELEE_PART_TEST=1`: every port's articles draw a look made from the disc's own (same bones, every mesh twice, other
 //! colours, longer material animations), and every sword trail has other colours. `MELEE_PART_TEST=2`: no meshes and no
-//! material animations at all. The proof that a look cannot reach the simulation: a run's hashes are the same with and
+//! material animations at all. `MELEE_PART_TEST=<folder>`: the installer's own files. The proof that a look cannot reach the simulation: a run's hashes are the same with and
 //! without it. `melee` leaves the call to [`install`] out of real-net builds.
 
 use super::*;
-use crate::arena::SysScope;
 use melee_runtime::jobj::{JOBJ_PTCL, JOBJ_SPLINE};
 use std::collections::HashMap;
 
@@ -21,12 +20,25 @@ pub fn install() {
     let make = match std::env::var("MELEE_PART_TEST").ok().as_deref() {
         Some("1") => make::<false>,
         Some("2") => make::<true>,
-        _ => return,
+        Some(dir) => return files(dir),
+        None => return,
     };
     unsafe { melee_items::tu::item::PART_ARTICLE = Some(make) };
-    let trail = Arc::new(PartLook { joint: null_mut(), matanims: Vec::new(), trail: Some([255, 40, 0, 255, 0, 0, 0, 255, 255]) });
+    let trail = Arc::new(PartLook { joint: null_mut(), matanims: Vec::new(), trail: Some([255, 40, 0, 255, 0, 0, 0, 255, 255]), file: None });
     for fighter in [Ft_Kind_Mars, Ft_Kind_Emblem, Ft_Kind_Link, Ft_Kind_CLink] {
         add(fighter as i32, Part::Trail, trail.clone());
+    }
+}
+
+/// The looks in a folder, named `<FighterKind>-<slot, or trail>.dat`.
+fn files(dir: &str) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let Some((fighter, part)) = name.strip_suffix(".dat").and_then(|n| n.split_once('-')) else { continue };
+        let part = part.parse().map_or(Part::Trail, Part::Item);
+        let look = load(&std::fs::read(f.path()).unwrap()).unwrap();
+        eprintln!("part test: {name}: {} material animations", look.matanims.iter().filter(|m| !m.is_null()).count());
+        add(fighter.parse().unwrap(), part, Arc::new(look));
     }
 }
 
@@ -56,7 +68,7 @@ unsafe fn make<const BARE: bool>(parent: *mut HSD_GObj, disc: *mut Article) -> *
             let n = items_table(fighter).filter(|_| !list.is_null()).map_or(0, |(dat, items)| states(dat, items, slot));
             let matanims = (0..n).map(|i| c.matanim((*list.add(i)).x4_matanim_joint)).collect();
             eprintln!("part test: fighter {fighter} slot {slot} joints {} meshes {} states {n} animated {}", c.joints.len(), c.meshes, c.anims.len());
-            add(fighter, Part::Item(slot), Arc::new(PartLook { joint, matanims, trail: None }));
+            add(fighter, Part::Item(slot), Arc::new(PartLook { joint, matanims, trail: None, file: None }));
         }
     }
     item_article(parent, disc)

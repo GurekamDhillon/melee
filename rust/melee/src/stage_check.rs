@@ -494,7 +494,6 @@ impl<'a> Pair<'a> {
 }
 
 /// The same bytes, and every pointer leads to a block that is the same, wherever the blocks sit in their files.
-#[allow(dead_code)] // the effects installer compares one part of a fighter file with it
 pub(crate) fn same_graph(a: &Archive, at_a: u32, b: &Archive, at_b: u32) -> bool {
     let (Ok(a), Ok(b)) = (File::new(a), File::new(b)) else { return false };
     let n = a.len(at_a, false);

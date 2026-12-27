@@ -1272,4 +1272,16 @@ impl<T: 'static> SysStatic<T> {
         let mut g = self.cell().lock().unwrap_or_else(|e| e.into_inner());
         f(&mut g)
     }
+
+    /// [`Self::with`] for the game thread: None, not a wait, while another thread has it.
+    pub fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        use std::sync::TryLockError::{Poisoned, WouldBlock};
+        let _s = SysScope::enter();
+        let mut g = match self.cell().try_lock() {
+            Err(WouldBlock) => return None,
+            Err(Poisoned(e)) => e.into_inner(),
+            Ok(g) => g,
+        };
+        Some(f(&mut g))
+    }
 }

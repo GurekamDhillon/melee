@@ -574,9 +574,17 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     use crate::nucleus::install;
     // the seeds, the quick vault, the Nucleus page and another game may want the same skin at once: the second one waits
     // here, and then finds it done
-    let _lock = install::lock(mods);
+    let lock = install::lock(mods);
+    // on before it is there: stopped in between, it is made again, never left off
+    install::enabled_edit(mods, &[id.clone()], &[]).map_err(|e| install::io_reason(&e))?;
     install::put_dir(mods, &id, &files, gate)?;
-    install::enabled_edit(mods, &[id], &[]).map_err(|e| install::io_reason(&e))?;
+    drop(lock);
+    // the same skin from Nucleus and as a local slot (cosmetics_convert.rs), whichever came last: the local one goes at
+    // the next launch
+    let [site, local] = ["nucleus", "local"].map(|from| format!("skins-{from}-{key}"));
+    if mods.join(site).is_dir() && mods.join(&local).is_dir() {
+        let _ = crate::nucleus::installed::mark_removed(mods, &[local]);
+    }
     Ok((dir, fk as i32, like as i32))
 }
 
@@ -767,7 +775,7 @@ fn usage() -> std::process::ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::sync::{Arc, Mutex};
@@ -822,7 +830,7 @@ mod tests {
     fn costume(col: &str, tex: u8) -> Vec<u8> {
         costume_of("Fox", col, tex)
     }
-    fn costume_of(tok: &str, col: &str, tex: u8) -> Vec<u8> {
+    pub(crate) fn costume_of(tok: &str, col: &str, tex: u8) -> Vec<u8> {
         let mut body = vec![0u8; 0x40];
         body[4..8].copy_from_slice(&1u32.to_be_bytes());
         body.extend_from_slice(&[tex; 16]);

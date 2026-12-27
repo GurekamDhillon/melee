@@ -319,8 +319,11 @@ fn fetch_in_background(src: SkinSource, mods: Option<std::path::PathBuf>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Held by a test that puts a registry in the process.
+    pub(crate) static REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn src(n: u8, partner: bool) -> SkinSource {
         SkinSource { nucleus_mod: 12816, nucleus_file: 7000 + n as i64, sha256: [n; 32], partner: partner.then_some(PartnerSource { nucleus_file: 8000, sha256: [n ^ 0xFF; 32] }) }
@@ -436,6 +439,7 @@ mod tests {
 
     #[test]
     fn wire_colour_is_like_colour() {
+        let _one = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
         // no registry: a colour passes through, and no skin is announced
         assert_eq!(at_lock(2, 3), (3, None));
         // my own converted skin: its retail colour on the wire, itself on my screen

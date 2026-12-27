@@ -1936,7 +1936,8 @@ pub fn play(args: &[String]) -> ExitCode {
                     return ExitCode::from(2);
                 }
             }
-            match crate::play_net::scenario_of_scene(sc) {
+            let scenario = if netplay { crate::play_net::scenario_of_scene(sc) } else { crate::play_net::scenario_of_replay(sc) };
+            match scenario {
                 Ok(s) => {
                     let who: Vec<String> = s.players.iter().enumerate().filter_map(|(i, p)| p.map(|p| {
                         format!("P{} ck {} {}", i + 1, p.ckind, if p.slot_type == 1 { format!("CPU {}", p.cpu_level) } else { "human".into() })

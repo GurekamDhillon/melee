@@ -1561,9 +1561,8 @@ impl RoomEnv for PlayEnv {
         if !melee_net::validate::STOCKS.contains(&p.stocks) || !(0..=99).contains(&p.minutes) || !(0..=0x3F).contains(&p.host_color) || !(0..=0x3F).contains(&p.guest_color) {
             return Err(format!("rules: {} stocks, {} minutes, colours {} {}", p.stocks, p.minutes, p.host_color, p.guest_color));
         }
-        // past a retail fighter's own colours are this machine's skins, which the other player may not have
         for (t, colour) in [(&p.host_tok, p.host_color), (&p.guest_tok, p.guest_color)] {
-            if melee_net::validate::costume_count(self.ck_for_token(t)).is_some_and(|n| colour >= n as i32) {
+            if past_retail(t, colour) {
                 return Err(format!("fighter {t} has no colour {colour}"));
             }
         }
@@ -1778,19 +1777,39 @@ impl Transport for Degraded {
 
 pub type Sess = RbSession<ModesGame>;
 
+/// Whether `colour` is past a retail fighter's own: one machine's skin, which another may not have.
+fn past_retail(tok: &str, colour: i32) -> bool {
+    melee_net::validate::costume_count(PlayEnv::default().ck_for_token(tok)).is_some_and(|n| colour >= n as i32)
+}
+
 /// An agreed scene string as a scenario (port 1 the host's fighter, port 2 the guest's; a stock match with the time
 /// limit of `minutes`).
 pub fn scenario_of_scene(sc: &str) -> Result<melee_engine::scenario::Scenario, String> {
+    scenario_of(&parse_scene(sc).ok_or_else(|| format!("netplay scene does not parse: {sc}"))?)
+}
+
+/// [`scenario_of_scene`] for a recording, never for a match to be played: a skin's colour, which a room now refuses,
+/// becomes the fighter's first.
+pub fn scenario_of_replay(sc: &str) -> Result<melee_engine::scenario::Scenario, String> {
+    let mut p = parse_scene(sc).ok_or_else(|| format!("netplay scene does not parse: {sc}"))?;
+    for (tok, colour) in [(&p.host_tok, &mut p.host_color), (&p.guest_tok, &mut p.guest_color)] {
+        if past_retail(tok, *colour) {
+            *colour = 0;
+        }
+    }
+    scenario_of(&p)
+}
+
+fn scenario_of(p: &ParsedScene) -> Result<melee_engine::scenario::Scenario, String> {
     use melee_engine::scenario::{PlayerSpec, Scenario};
-    let p = parse_scene(sc).ok_or_else(|| format!("netplay scene does not parse: {sc}"))?;
-    PlayEnv::default().scene_check(&p)?;
+    PlayEnv::default().scene_check(p)?;
     let ck = |t: &str| PlayEnv::default().ck_for_token(t);
     let spec = |c: i32, color: i32| PlayerSpec { ckind: c, slot_type: 0, cpu_level: -1, color, team: -1, stocks: -1, handicap: -1, cpu_idle: false, sub_color: -1, spawn_pos: -1 };
     let mut players = [None; 6];
     players[0] = Some(spec(ck(&p.host_tok), p.host_color));
     players[1] = Some(spec(ck(&p.guest_tok), p.guest_color));
     // the host's CPU seats (np_rules c): ports 3 and 4, in the order given
-    for (i, &(c, level)) in HostRules::from_scene(&p).map(|r| r.cpus).unwrap_or_default().iter().enumerate().take(2) {
+    for (i, &(c, level)) in HostRules::from_scene(p).map(|r| r.cpus).unwrap_or_default().iter().enumerate().take(2) {
         if !np_fighter_ok(c) || !(1..=9).contains(&level) {
             return Err(format!("netplay scene: bad CPU seat ck {c} level {level}"));
         }
@@ -1803,7 +1822,7 @@ pub fn scenario_of_scene(sc: &str) -> Result<melee_engine::scenario::Scenario, S
         rule_minutes: -1,
         item_freq: -2,
         teams: 0,
-        time_limit: HostRules::from_scene(&p).and_then(|r| r.time_secs).map_or(p.minutes * 60, |s| s.max(1)),
+        time_limit: HostRules::from_scene(p).and_then(|r| r.time_secs).map_or(p.minutes * 60, |s| s.max(1)),
         rule_stocks: p.stocks,
         friendly_fire: -1,
         pause: -1,
@@ -3659,6 +3678,11 @@ mod skin_identity_tests {
         let ok = |fox: i32, falcon: i32| scenario_of_scene(&melee_net::app::scene::build_scene("ck:2", fox, "ck:0", falcon, "ext:32", 4, 8, 0)).is_ok();
         assert!(ok(3, 5));
         assert!(!ok(4, 0) && !ok(0, 6));
+        // a recording that has one opens, in the fighter's first colour
+        let scene = melee_net::app::scene::build_scene("ck:2", 4, "ck:0", 5, "ext:32", 4, 8, 0);
+        let file = Replay { flags: 0, args: Vec::new(), meta: vec![("np_scene".into(), scene)], ticks: Vec::new() }.to_bytes();
+        let s = scenario_of_replay(Replay::parse(&file).unwrap().meta("np_scene").unwrap()).unwrap();
+        assert_eq!([0, 1].map(|p| s.players[p].unwrap().color), [0, 5]);
     }
 
     #[test]

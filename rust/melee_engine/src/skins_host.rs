@@ -1220,6 +1220,7 @@ fn reg() -> Option<&'static Reg> {
                 });
                 REG = Some(r);
             });
+            BOOTED.store(true, core::sync::atomic::Ordering::Release);
         }
         REG.as_ref()
     }
@@ -1240,6 +1241,11 @@ pub fn Suspend(on: bool) {
 /// The registry has been built (the engine has its costume table).
 pub fn built() -> bool {
     unsafe { REG.is_some() }
+}
+static BOOTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+/// The first registry of this run was built. Any thread.
+pub fn booted() -> bool {
+    BOOTED.load(core::sync::atomic::Ordering::Acquire)
 }
 /// Any skin mod mounted or added (the boot then builds the registry eagerly).
 pub fn has_mods() -> bool {

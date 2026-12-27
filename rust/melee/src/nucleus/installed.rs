@@ -294,7 +294,7 @@ pub fn at_launch(mods: &Path) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A mods folder that goes away with the test.

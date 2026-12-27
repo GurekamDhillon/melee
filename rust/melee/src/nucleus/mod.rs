@@ -37,11 +37,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 
-/// Pictures: fitted inside a fixed canvas (aspect kept, centred, transparent around): what the browser's slots hold.
+/// Pictures: fitted inside a fixed canvas (aspect kept, centred, transparent around): what the page's card holds.
 pub const PIC_W: u32 = melee_modes::tu::nucleus_page::PIC_W as u32;
 pub const PIC_H: u32 = melee_modes::tu::nucleus_page::PIC_H as u32;
 use melee_core::inlimits::{HttpCaps, HTTP_NUCLEUS_API, HTTP_NUCLEUS_FILE, HTTP_NUCLEUS_PIC};
-const PICS: usize = 200;
+const PICS: usize = 64;
 const WANT_TICKS: u64 = 180;
 const DL_CAP: u64 = 400 << 20;
 const ONLINE: &str = "Mods can't be changed while you are online.";

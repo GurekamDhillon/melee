@@ -11,9 +11,9 @@ use std::sync::Arc;
 /// On the system heap: a rollback load must not rewind it (`melee_engine::arena::SysStatic`).
 static MAIL: melee_engine::arena::SysStatic<Mailbox> = melee_engine::arena::SysStatic::new(Mailbox::default);
 
-/// Give the page its host, when the page is on.
+/// Give the page and the select's looks lists their host, when one of them is on.
 pub fn init() {
-    if !melee_modes::tu::menu_rows::nucleus_enabled() {
+    if !melee_modes::tu::menu_rows::nucleus_enabled() && !melee_modes::tu::looks::enabled() {
         return;
     }
     nucleus_page::set_host(Host {

@@ -793,7 +793,7 @@ fn main_inner() -> ExitCode {
     }
     crate::skin_drawer::init();
     crate::nucleus_page_host::init();
-    if melee_modes::tu::nucleus_drawer::enabled() {
+    if melee_modes::tu::nucleus_drawer::enabled() || melee_modes::tu::looks::enabled() {
         unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
     }
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep

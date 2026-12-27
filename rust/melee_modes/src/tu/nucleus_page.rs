@@ -7,8 +7,9 @@ use std::sync::{Arc, OnceLock};
 
 /// Rows on screen.
 pub const LINES: usize = 9;
-pub const PIC_W: usize = 96;
-pub const PIC_H: usize = 72;
+/// A skin's own portrait (136 x 188) fits whole.
+pub const PIC_W: usize = 256;
+pub const PIC_H: usize = 192;
 /// The fighter filter's labels, in the order of melee `nucleus/catalog.rs` FIGHTERS (this crate cannot depend on it).
 pub const FIGHTERS: [&str; 27] = [
     "Mario", "Fox", "Captain Falcon", "Donkey Kong", "Kirby", "Bowser", "Link", "Sheik", "Ness", "Peach", "Ice Climbers", "Nana", "Pikachu", "Samus", "Yoshi", "Jigglypuff", "Mewtwo",

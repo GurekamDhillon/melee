@@ -1815,7 +1815,7 @@ const SKIN_NAME_FONT: (f32, f32) = (0.042, 0.042);
 const SKIN_MARK_FONT: (f32, f32) = (0.030, 0.030);
 /// The skin name sits this much lower than the fighter name's origin (world units, +y down), the mark this much above.
 const SKIN_NAME_DY: f32 = 0.35;
-const SKIN_MARK_DY: f32 = -0.85;
+const SKIN_MARK_DY: f32 = -1.4;
 /// The owner-approved marks (the mod browser probe's door plate): gold / dim blue.
 const MARK_SAFE: (&core::ffi::CStr, [u8; 4]) = (c"ONLINE SAFE", [255, 218, 94, 255]);
 const MARK_LOCAL: (&core::ffi::CStr, [u8; 4]) = (c"OFFLINE ONLY", [150, 190, 225, 255]);
@@ -1840,6 +1840,29 @@ unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
     skin_csp_image_in(&mut *addr_of_mut!(SKIN_CSP), ck, costume)
 }
 
+/// The portrait skin costume `costume` of `ck` brings, open: its handle, width, height, size in bytes and format.
+unsafe fn skin_art(ck: i32, costume: i32) -> Option<(i32, i32, i32, i32, i32)> {
+    let h = super::skins_view::art_open(ck, 1, costume);
+    if h < 0 {
+        return None;
+    }
+    let (w, ht, size, fmt) = (ext::GxTex_Width(h), ext::GxTex_Height(h), ext::GxTex_ImageSize(h), ext::GxTex_Format(h));
+    // what HSD_TObj draws without a palette (tobj.rs: 0..=6 and CMPR)
+    // the texels the renderer reads for w x h in that format (4x4 / 8x4 / 8x8 tiles), never more than the file holds
+    let need = match fmt {
+        0 | 0xE => ((w + 7) / 8) * ((ht + 7) / 8) * 32,
+        1 | 2 => ((w + 7) / 8) * ((ht + 3) / 4) * 32,
+        6 => ((w + 3) / 4) * ((ht + 3) / 4) * 64,
+        _ => ((w + 3) / 4) * ((ht + 3) / 4) * 32,
+    };
+    if !matches!(fmt, 0..=6 | 0xE) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < need {
+        ext::OSReport(c"skins: ck %d costume %d: its portrait has an unusable format %d (a palette?): its colour's shows\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(fmt)]);
+        ext::GxTex_Close(h);
+        return None;
+    }
+    Some((h, w, ht, size, fmt))
+}
+
 /// [`skin_csp_image`] over the cache `cache` (the doors' SKIN_CSP; the quick-vault drawer has its own, so browsing it
 /// never takes the doors' slots).
 unsafe fn skin_csp_image_in(cache: &mut [(usize, i32, i32, *mut HSD_ImageDesc)], ck: i32, costume: i32) -> *mut HSD_ImageDesc {
@@ -1856,24 +1879,7 @@ unsafe fn skin_csp_image_in(cache: &mut [(usize, i32, i32, *mut HSD_ImageDesc)],
     let Some(slot) = free else { return null_mut() };
     // remembered (null too) so a skin without art is asked once per scene
     cache[slot] = (scene, ck, costume, null_mut());
-    let h = super::skins_view::art_open(ck, 1, costume);
-    if h < 0 {
-        return null_mut();
-    }
-    let (w, ht, size, fmt) = (ext::GxTex_Width(h), ext::GxTex_Height(h), ext::GxTex_ImageSize(h), ext::GxTex_Format(h));
-    // what HSD_TObj draws without a palette (tobj.rs: 0..=6 and CMPR)
-    // the texels the renderer reads for w x h in that format (4x4 / 8x4 / 8x8 tiles), never more than the file holds
-    let need = match fmt {
-        0 | 0xE => ((w + 7) / 8) * ((ht + 7) / 8) * 32,
-        1 | 2 => ((w + 7) / 8) * ((ht + 3) / 4) * 32,
-        6 => ((w + 3) / 4) * ((ht + 3) / 4) * 64,
-        _ => ((w + 3) / 4) * ((ht + 3) / 4) * 32,
-    };
-    if !matches!(fmt, 0..=6 | 0xE) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < need {
-        ext::OSReport(c"skins: ck %d costume %d: its portrait has an unusable format %d (a palette?): its colour's shows\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(fmt)]);
-        ext::GxTex_Close(h);
-        return null_mut();
-    }
+    let Some((h, w, ht, size, fmt)) = skin_art(ck, costume) else { return null_mut() };
     let allocation = ext::HSD_MemAlloc(size + 32) as *mut u8;
     let desc = ext::HSD_MemAlloc(core::mem::size_of::<HSD_ImageDesc>() as i32) as *mut HSD_ImageDesc;
     if allocation.is_null() || desc.is_null() {
@@ -3373,6 +3379,12 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                                     (*cursor).xC = (*mnCharSel_804A0BD0[closest as usize]).x8 - 2.7f32;
                                     (*cursor).x10 = (*mnCharSel_804A0BD0[closest as usize]).xC - -2.0f32;
                                 }
+
+                                // port: A on a portrait opens the looks list; every retail spot above had its turn
+                                let taken = closest >= 0 || (*cursor).x5 == 1 || (*(*tag_at((*cursor).x4 as usize)).data).state != 0;
+                                if super::looks::enabled() && lists::press((*cursor).x4 as usize, taken) {
+                                    break 'update_display;
+                                }
                             }
                         } else if trigger & PAD_B != 0 && super::slippi_css::block_unselect() {
                             // PreventBPressCharUnselect (Hero `mu_slippi_css_block_unselect`)
@@ -3731,7 +3743,8 @@ pub unsafe extern "C" fn fn_80262F44(gobj: *mut HSD_GObj) {
                 let tag = addr_of_mut!(mnCharSel_803F0E8C) as *mut CSSTag;
                 i = 0;
                 while i < mnCharSel_804D6CF5 as i32 {
-                    if (*mnCharSel_804A0BC0[i as usize]).x5 == 1 || (*(*tag.add(i as usize)).data).state != 0 {
+                    // port: a looks list keeps the banner and Start away as the name list does
+                    if (*mnCharSel_804A0BC0[i as usize]).x5 == 1 || (*(*tag.add(i as usize)).data).state != 0 || lists::is_open(i as usize) {
                         hide = true;
                         break;
                     }
@@ -4840,6 +4853,9 @@ pub unsafe fn mnCharSel_802640A0() -> i32 {
         ND = None;
         ND_CTX = ctx;
     }
+    if super::looks::enabled() {
+        lists::setup(gobj);
+    }
 
     gobj = ext::GObj_Create(3, 4, 0x80);
     {
@@ -5832,6 +5848,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
         ext::lbDvd_80018254();
     }
     if ext::mn_8022F218() != 0 {
+        lists::close_all("reset");
         sfxBack();
         ext::lb_800145F4();
         ext::mn_8022F138(1, 8);
@@ -5848,6 +5865,9 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
     // cursor procs (the scene's on_frame runs before the GObj procs); an open drawer owns its pad
     if super::nucleus_drawer::enabled() && mnCharSel_804D6CF6 == 0 {
         nd_frame();
+    }
+    if super::looks::enabled() {
+        lists::frame();
     }
     // the Slippi online select's quick chat (Hero: mu_slippi_chat_frame after the scene's frame), here before the
     // request byte is acted on, so it reads the same request the hand-over below does
@@ -6457,6 +6477,9 @@ mod skin_art_tests {
         }
     }
 }
+
+#[path = "mncharsel_looks.rs"]
+mod lists;
 
 // ------------------------------------------------------------------------------------------
 // quick-vault drawer glue (the player's skin UI; nucleus_drawer.rs has the decisions, melee skin_drawer.rs the data)

@@ -4,7 +4,7 @@
 
 use super::menu_rows::NUCLEUS_SEL;
 use super::mnnucleus::reopen;
-use super::mnrows::{self, next, Head, Key, Line, Screen, Then};
+use super::mnrows::{self, Head, Key, Line, Screen, Then};
 use super::nucleus_page::{fit, PageQuery, Sort, Tab, CAN_INSTALL, FIGHTERS, TABS};
 use std::sync::Arc;
 
@@ -76,10 +76,6 @@ fn lines(q: &PageQuery) -> Vec<Line> {
     (0..OPTION_ROWS).map(|i| Line { key: i.to_string(), label: LABELS[i].into(), value: value(q, i), step: i != CLEAR, off: greyed(q, i), help: about(q, i).into() }).collect()
 }
 
-fn next_row(q: &PageQuery, row: usize, dir: i32) -> usize {
-    next(&lines(q), row, dir)
-}
-
 /// What the page changes.
 static mut QUERY: PageQuery = PageQuery { tab: Tab::All, sort: Sort::Updated, fighter: None, can_install: false, text: String::new() };
 
@@ -104,7 +100,7 @@ unsafe fn press(key: Key, line: &Line) -> Then {
 
 pub unsafe fn open(q: &PageQuery) {
     QUERY = q.clone();
-    mnrows::open(&SCREEN, next_row(q, CLEAR, 1), 0);
+    mnrows::open(&SCREEN, 0, 0);
 }
 
 #[cfg(test)]
@@ -180,6 +176,7 @@ mod tests {
     /// Fighter means nothing to stages, menus and music: it keeps its value, cannot change and is stepped over.
     #[test]
     fn fighter_is_skipped_where_it_means_nothing() {
+        let next_row = |q: &PageQuery, row, dir| mnrows::next(&lines(q), row, dir);
         for (tab, _) in TABS {
             let mut q = PageQuery { tab, fighter: Some(1), ..PageQuery::default() };
             let on = matches!(tab, Tab::All | Tab::Fighters | Tab::Effects);

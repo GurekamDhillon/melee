@@ -87,10 +87,10 @@ pub(super) unsafe fn text_on(canvas: i32, at: [f32; 3], font: f32, color: GXColo
     t
 }
 
-pub(super) unsafe fn put(t: *mut HSD_Text, entry: usize, old: &mut String, new: String) {
+pub(super) unsafe fn put(t: *mut HSD_Text, entry: usize, old: &mut String, new: &str) {
     if *old != new {
-        HSD_SisLib_803A70A0(t, entry as i32, Some(&new));
-        *old = new;
+        HSD_SisLib_803A70A0(t, entry as i32, Some(new));
+        *old = new.into();
     }
 }
 
@@ -217,12 +217,15 @@ impl Bar {
         self.retail_line = (*self.status).sis_buffer;
     }
 
-    pub unsafe fn set(&mut self, title: String, line: String) {
+    /// True: another line than before.
+    pub unsafe fn set(&mut self, title: &str, line: &str) -> bool {
         put(self.title, 0, &mut self.shown.0, title);
-        if line != self.shown.1 {
-            (*self.status).sis_buffer = line_sis(self.retail_line, wrap(&line).as_bytes(), self.buf.as_mut_ptr());
-            self.shown.1 = line;
+        if line == self.shown.1 {
+            return false;
         }
+        (*self.status).sis_buffer = line_sis(self.retail_line, wrap(line).as_bytes(), self.buf.as_mut_ptr());
+        self.shown.1 = line.into();
+        true
     }
 }
 

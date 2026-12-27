@@ -1397,15 +1397,7 @@ fn mods_content_for(m: &crate::mods::Mods, order: &[usize], mode: melee_data::ne
 /// may learn of the other's.
 fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
     let md = &m.set.mods[idx];
-    if !matches!(md.kind_str().as_str(), "skin" | "stage") || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
-        return false;
-    }
-    let root = if md.payload_is_mod_dir {
-        md.payload.clone()
-    } else {
-        md.payload.parent().map(|p| p.to_path_buf()).unwrap_or_default()
-    };
-    if root.join("geno.json").exists() {
+    if !matches!(md.kind_str().as_str(), "skin" | "stage") || crate::live_mods::scripted(&m.dir, md) {
         return false;
     }
     if md.kind_str() == "stage" {
@@ -1414,7 +1406,7 @@ fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool
     if !m.files_in_skins_only(idx) {
         return false;
     }
-    let own = crate::skin_store::costume_sources(&root);
+    let own = crate::skin_store::costume_sources(&m.dir.join(md.id_str()));
     let local = !own.is_empty() && own.iter().all(|s| s.is_some_and(|s| s.is_local()));
     local || crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
 }

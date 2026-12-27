@@ -60,6 +60,11 @@ pub fn kind(m: &Mod) -> Option<Kind> {
     (!files(m).iter().any(|(n, _)| kept(n))).then_some(kind)
 }
 
+/// It brings scripts or animations of its own, which play differently.
+pub fn scripted(mods: &Path, m: &Mod) -> bool {
+    !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists()
+}
+
 /// A menu mod that never shows: Slippi's own menu files answer first.
 pub fn hidden(m: &Mod) -> bool {
     kind(m) == Some(Kind::Menu) && files(m).iter().all(|(n, _)| crate::slippi_menus::owns(n))

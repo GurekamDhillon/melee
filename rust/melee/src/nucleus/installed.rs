@@ -214,8 +214,7 @@ pub fn slippi_block(mods: &Path, boot: &[String], iso: Option<&str>) -> Option<S
     let mut harmless = |m: &Mod| {
         let mut files = Vec::new();
         list_files(&m.payload, "", 0, &mut files);
-        let scripted = !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists();
-        !scripted
+        !live_mods::scripted(mods, m)
             && match m.kind_str().as_str() {
                 "stage" => stage_looks::mod_is_looks_only(mods, &m.id_str(), iso),
                 "skin" => files.iter().all(|f| f == "mod.json" || f.starts_with("skins/")),

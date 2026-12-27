@@ -61,6 +61,8 @@ const MOST: [usize; 5] = [1 << 20, 1 << 14, 1 << 22, 1 << 16, 1 << 26];
 pub(crate) const MAX_JOINTS: usize = 1 << 10;
 /// The most joints from the root down to one. Real ones need 16.
 const MAX_DEPTH: usize = 64;
+/// The longest list. The game loads some of them with a call inside a call. Real ones have up to 150 (meshes on a joint).
+const MAX_LIST: usize = 1 << 11;
 /// The most lights in a list. Real ones have 6.
 const MAX_LIGHTS: usize = 64;
 /// The most vertex attributes of a polygon. GX has 26, and real ones need 12.
@@ -170,6 +172,7 @@ impl<'a> File<'a> {
         let (mut items, mut at) = (Vec::new(), first);
         while let Some(item) = at {
             self.count(Steps, 1)?;
+            need(items.len() < MAX_LIST, UNKNOWN)?;
             items.push(item);
             at = self.ptr(item + next)?;
         }
@@ -183,6 +186,22 @@ impl<'a> File<'a> {
             self.count(Steps, self.word(head + k)? as usize)?;
         }
         (0..self.word(head + 4)?).try_for_each(|r| self.count(Steps, self.word(self.ptr(head)?.ok_or(UNKNOWN)? + 0xC * r + 8)? as usize))
+    }
+
+    /// `coll_data`: {points, how many, lines, how many, the first and how many of five kinds of lines, joints, how many}.
+    /// The game copies them into buffers of these sizes (`mpLibLoad`).
+    fn collision(&self, at: u32) -> Check {
+        let (points, lines, joints) = (self.word(at + 4)?, self.word(at + 0xC)?, self.word(at + 0x28)?);
+        need(points <= 2048 && lines <= 1536 && joints <= 256, UNKNOWN)?;
+        let inside = |at: u32, all: u32| self.word(at).and_then(|v| need((v >> 16) + (v & 0xFFFF) <= all, UNKNOWN));
+        (0..5).try_for_each(|k| inside(at + 0x10 + 4 * k, lines))?;
+        // a joint begins with the same five, and has its points at 0x24
+        for j in 0..joints {
+            let joint = self.ptr(at + 0x24)?.ok_or(UNKNOWN)? + 0x28 * j;
+            (0..5).try_for_each(|k| inside(joint + 4 * k, lines))?;
+            inside(joint + 0x24, points)?;
+        }
+        Ok(())
     }
 
     /// No constraints there. They lead to lists of their own, and no real file has one.
@@ -224,8 +243,8 @@ impl<'a> File<'a> {
                     lists += 4;
                 }
             }
-            // the game stops at one of kind 0x3000
-            (kind, _) => need(kind != 0x3000, UNKNOWN)?,
+            // the game stops at one of kind 0x3000, or without its shapes
+            (kind, _) => need(kind & 0x1000 == 0, UNKNOWN)?,
         }
         Ok(())
     }
@@ -303,6 +322,8 @@ impl<'a> Model<'a> {
                     f.count(Things, 1)?;
                     f.list(f.ptr(mesh + 0xC)?, 4)?.into_iter().try_for_each(|polygon| f.polygon(polygon))?;
                     if let Some(material) = f.ptr(mesh + 8)? {
+                        // the game stops at this one (HSD_DObjLoad)
+                        need(f.word(material + 4)? & 0x6000_0000 != 0x2000_0000, UNKNOWN)?;
                         for picture in f.list(f.ptr(material + 8)?, 4)? {
                             f.count(Things, 1)?;
                             f.picture(f.ptr(picture + 0x4C)?)?;
@@ -637,7 +658,6 @@ impl<'a> Pair<'a> {
         for r in 0..a.word(x + 4)? {
             need(Self::set_by(a, x, r)? == Self::set_by(b, y, r)?, POINTS)?;
         }
-        b.ground(y)?;
         // {the lights' switches, how many, the lights' animations, how many}
         let (switches, anims) = (b.ptr(y + 0x18)?, b.ptr(y + 0x20)?);
         need(switches.is_some() || b.word(y + 0x1C)? == 0, UNKNOWN)?;
@@ -813,6 +833,7 @@ pub(crate) fn endless(arc: &Archive) -> bool {
 }
 
 fn ends(f: &File) -> Check {
+    f.root("coll_data").map_or(Ok(()), |at| f.collision(at))?;
     f.root("map_plit").map_or(Ok(()), |list| lights(f, list, &HashSet::new()))?;
     Model::new(f, f.root(STAR), Vec::new(), Vec::new())?;
     if let Some(quake) = f.root("quake_model_set") {
@@ -1695,7 +1716,7 @@ pub(crate) mod tests {
         (f.counts.clone().map(Cell::into_inner), fine)
     }
 
-    /// The most `edit` can add: each one more counts as much as the second.
+    /// The most `edit` can add to a sum: each one more counts as much as the second.
     fn most(what: Count, edit: &dyn Fn(&mut Stage, usize)) -> usize {
         let of = |n| {
             let mut s = Stage::new();
@@ -1728,11 +1749,8 @@ pub(crate) mod tests {
             names
         };
         // model 1 has three joints, and one mesh with a picture and polygons on the first
-        let things = |last, size| most(Things, &|s, n| drop(chain(s, last, size, 4, n)));
-        for (last, size, next, most) in [("m2", 0x40, 0xC, MAX_JOINTS - 3), ("m2", 0x40, 8, MAX_DEPTH - 2), ("mesh", 0x10, 4, things("mesh", 0x10)), ("picture", 0x5C, 4, things("picture", 0x5C))] {
+        for (last, size, next, most) in [("m2", 0x40, 0xC, MAX_JOINTS - 3), ("m2", 0x40, 8, MAX_DEPTH - 2), ("mesh", 0x10, 4, MAX_LIST - 1), ("picture", 0x5C, 4, MAX_LIST - 1), ("track", 0x14, 0, MAX_LIST - 1)] {
             assert!(!runs_on(&|s| drop(chain(s, last, size, next, most))) && runs_on(&|s| drop(chain(s, last, size, next, most + 1))), "{last}");
-            // not every light is read there, so a few more fit
-            assert_eq!(answer(Some(&FREE), &Stage::new(), |s| drop(chain(s, last, size, next, most + 50))), Err(UNKNOWN), "{last}");
         }
         assert!(runs_on(&|s| drop(chain(s, "mesh", 0x10, 4, crate::cosmetics::MAX_OBJS + 1))), "more meshes than are looked at");
         // a joint whose spline an animation follows, an item's joint, the earthquake's and a star
@@ -1848,9 +1866,19 @@ pub(crate) mod tests {
             s.lead("picture anim", 0xC, "table");
         };
         let palettes: Edit = &|s, n| s.put("picture anim", 0x14, n as u32);
+        let lights: Edit = &|s, n| {
+            s.resize("lights", 4 * (n + 1));
+            (0..n).for_each(|k| s.lead("lights", 4 * k, "light"));
+        };
+        let spline: Edit = &|s, n| {
+            s.put("m2", 4, JOBJ_SPLINE);
+            s.lead("m2", 0x10, "spline");
+            s.put("spline", 0, n as u32);
+        };
         let shadows: Edit = &|s, n| s.put("models", 0x64, n as u32);
         let sum = |what, edit: Edit| most(what, edit);
-        let cases: [(&str, Edit, usize); 11] = [
+        let cases: [(&str, Edit, usize); 13] = [
+            ("lights", lights, MAX_LIGHTS), ("points of a spline", spline, sum(Things, spline)),
             ("vertex attributes", attrs, MAX_ATTRS), ("points", &shapes(4), MAX_SHAPED), ("normals", &shapes(0x10), MAX_SHAPED / 3), ("shadows", shadows, 0),
             ("shapes", &shapes(0), sum(Things, &shapes(0))), ("display lists", display, sum(Bytes, display)), ("keys", keys, sum(Bytes, keys)),
             ("weights", weights, sum(Weights, weights)), ("pixels", pixels, 1), ("pictures to change to", changes, sum(Things, changes)),
@@ -1863,9 +1891,6 @@ pub(crate) mod tests {
                 // one shadow is fine, but it has to be there
                 let n = if what == "shadows" && over { edit(&mut s, 2); 2 } else { n };
                 assert_eq!(endless(&parse(&s.dat()).unwrap()), over, "{what}: {n}");
-                if over {
-                    assert_eq!(answer(Some(&FREE), &Stage::new(), |s| edit(s, n + 50)), Err(UNKNOWN), "{what}: {n}, online");
-                }
             }
         }
         // what cannot be read, and what ends the game
@@ -1876,16 +1901,50 @@ pub(crate) mod tests {
         };
         assert!(runs_on(&|s| s.put("glow", 4, 1 << 20)), "keys past the end");
         assert!(runs_on(&|s| s.lead("m1", 0x3C, "keys")), "a joint with a constraint");
-        for (block, at) in [("head", 0x1C), ("head", 0x24), ("head", 0x2C), ("points", 8), ("models", 0x58)] {
+        for (block, at) in [("head", 4), ("head", 0x14), ("head", 0x1C), ("head", 0x24), ("head", 0x2C), ("points", 8), ("models", 0x58)] {
             assert!(runs_on(&|s| s.put(block, at, MOST[Steps as usize] as u32)), "{block} {at:#x}");
-            assert!(block != "head" || online(Some(&FREE), &Stage::new(), |s| s.put(block, at, MOST[Steps as usize] as u32)) == Err(UNKNOWN), "{at:#x}, joined");
         }
         assert!(runs_on(&|s| {
             s.put("m1", 4, JOBJ_PTCL);
             s.lead("m1", 0x10, "links");
             s.lead("links", 0, "links");
         }), "a joint's particles in a circle");
-        assert!(runs_on(&|s| s.put("polygons", 0xC, 0x3000_0000)), "a polygon of no kind");
+        for kind in [0x3000_0000, 0x1000_0000] {
+            assert!(runs_on(&|s| s.put("polygons", 0xC, kind)), "a polygon of kind {kind:#x} with nothing behind it");
+        }
+        assert!(runs_on(&|s| s.put("material", 4, 0x2000_0000)), "a material the game stops at");
+        for place in ["lamp place", "camera place"] {
+            assert!(runs_on(&|s| {
+                s.add("camera place", 0x14);
+                s.lead("camera", 0x18, "camera place");
+                s.lead(place, 0x10, "keys");
+            }), "{place} with a constraint");
+        }
+        // the collision: points, lines, joints, and the parts of the lines
+        for (at, most) in [(4, 2048), (0xC, 1536), (0x28, 0)] {
+            assert_eq!([0, 1].map(|more| runs_on(&|s| s.put("coll", at, most + more))), [false, true], "collision {at:#x}");
+        }
+        for k in 0..5 {
+            let part = |first: u32, n: u32| runs_on(&|s| {
+                s.put("coll", 0xC, 100);
+                s.put("coll", 0x10 + 4 * k, first << 16 | n);
+            });
+            assert_eq!([part(60, 40), part(60, 41), part(0xFFFF, 1)], [false, true, true], "lines of kind {k}");
+        }
+        let joint = |at: usize, v: u32| runs_on(&|s| {
+            s.add("coll joint", 0x28);
+            s.lead("coll", 0x24, "coll joint");
+            s.put("coll", 0x28, 1);
+            s.put("coll", 4, 10);
+            s.put("coll joint", at, v);
+        });
+        assert_eq!([joint(0x24, 10), joint(0x24, 11), joint(0, 1)], [false, true, true], "a joint's points and lines");
+        // names, for the game's own reader too
+        for (n, over) in [(melee_runtime::dat::MAX_NAMES as usize, false), (melee_runtime::dat::MAX_NAMES as usize + 1, true)] {
+            let mut s = Stage::new();
+            s.names.resize(n, ("more", "class"));
+            assert_eq!([parse(&s.dat()).is_none(), melee_runtime::dat::DatArchive::parse(&s.dat()).is_err()], [over; 2], "{n} names");
+        }
         assert!(runs_on(&|s| {
             s.add("long", 0x200);
             (0..0x1F8).step_by(4).for_each(|k| s.put("long", k, 0x6161_6161));

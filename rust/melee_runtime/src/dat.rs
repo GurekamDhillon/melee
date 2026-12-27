@@ -57,6 +57,10 @@ impl fmt::Display for DatError {
 }
 impl std::error::Error for DatError {}
 
+/// The most public and outside names of an archive together. The loader goes through all of them for each one. The disc's
+/// archives have up to 268.
+pub const MAX_NAMES: u64 = 1 << 11;
+
 /// A parsed archive. Owns a copy of the data block; nothing is patched.
 pub struct DatArchive {
     pub header: DatHeader,
@@ -115,6 +119,9 @@ impl DatArchive {
         let ext_end = pub_end + 8 * h.nb_extern as u64;
         if ext_end > file.len() as u64 {
             return Err(DatError::Truncated { need: ext_end, have: file.len() });
+        }
+        if h.nb_public as u64 + h.nb_extern as u64 > MAX_NAMES {
+            return Err(DatError::BadSymbol { index: MAX_NAMES as usize });
         }
         let (data_end, reloc_end, pub_end, ext_end) =
             (data_end as usize, reloc_end as usize, pub_end as usize, ext_end as usize);

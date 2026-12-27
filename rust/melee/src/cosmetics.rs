@@ -133,6 +133,9 @@ impl<'a> Archive<'a> {
         let rel = 0x20 + data;
         let roots = nrel.checked_mul(4).and_then(|n| n.checked_add(rel)).filter(|&e| e <= dat.len()).ok_or("relocation table past the end")?;
         let strings = nroot.checked_add(nref).and_then(|n| n.checked_mul(8)).and_then(|n| n.checked_add(roots)).filter(|&e| e <= dat.len()).ok_or("root table past the end")?;
+        if (nroot + nref) as u64 > melee_runtime::dat::MAX_NAMES {
+            return Err("too many symbol names".into());
+        }
         let body = &dat[0x20..rel];
         let mut relocs = std::collections::HashSet::with_capacity(nrel);
         for i in 0..nrel {

@@ -1,14 +1,16 @@
 //! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
 //! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
 
+use super::looks::{Of, Wearer};
 use super::menu_parts::Cursor;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 /// Rows on screen.
 pub const LINES: usize = 9;
-pub const PIC_W: usize = 96;
-pub const PIC_H: usize = 72;
+/// A skin's own portrait (136 x 188) fits whole.
+pub const PIC_W: usize = 256;
+pub const PIC_H: usize = 192;
 /// The fighter filter's labels, in the order of melee `nucleus/catalog.rs` FIGHTERS (this crate cannot depend on it).
 pub const FIGHTERS: [&str; 27] = [
     "Mario", "Fox", "Captain Falcon", "Donkey Kong", "Kirby", "Bowser", "Link", "Sheik", "Ness", "Peach", "Ice Climbers", "Nana", "Pikachu", "Samus", "Yoshi", "Jigglypuff", "Mewtwo",
@@ -114,6 +116,14 @@ pub struct Row {
     pub pic: u32,
     /// Why it can't be installed; "" when it can.
     pub why: &'static str,
+    /// The fighters whose costumes it installs: bit n is [`FIGHTERS`]`[n]`; and those files.
+    pub fighters: u32,
+    pub files: Box<[i64]>,
+    /// The stages it has looks for: a bit for each external stage id.
+    pub stages: u64,
+    /// The fighters whose parts, and whose effects file, it changes: as `fighters`.
+    pub parts: u32,
+    pub banks: u32,
 }
 
 /// Where a mod stands between the site and the running game.
@@ -147,6 +157,8 @@ impl Status {
     pub fn tag(&self) -> String {
         match self.state {
             State::Waiting => "Waiting",
+            // not every download says how long it is
+            State::Running(0) => "Loading",
             State::Running(p) => return p.to_string(),
             State::Failed => "Failed",
             State::On | State::Offline => "Installed",
@@ -160,9 +172,10 @@ impl Status {
     }
 
     /// What it means and what A and X do.
-    fn sentence(&self) -> String {
+    pub fn sentence(&self) -> String {
         let (is, keys) = match self.state {
             State::Waiting => ("Waiting to install.", "A: cancel."),
+            State::Running(0) => return format!("{}. A: stop.", self.tag()),
             State::Running(p) => return format!("Installing, {p} percent. A: stop."),
             State::Failed => ("It could not be installed.", "Press A to try again."),
             State::On => ("Installed.", "A: turn off. X: remove."),
@@ -183,11 +196,19 @@ impl Status {
     }
 }
 
-/// What the player asks for, by the row's id: A, and X pressed twice.
+/// What the player asks for, by the row's id: A, and X pressed twice; `Get` installs whatever is there already.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Act {
     Press(i64),
     Remove(i64),
+    Get(i64),
+}
+
+impl Act {
+    pub fn id(self) -> i64 {
+        let (Act::Press(id) | Act::Remove(id) | Act::Get(id)) = self;
+        id
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -196,6 +217,8 @@ pub enum Net {
     Loading,
     Ready,
     Unreachable,
+    /// The site is not asked while the player is online.
+    Online,
 }
 
 /// The host's answer to a query.
@@ -216,11 +239,17 @@ pub struct Host {
     pub ask: fn(&PageQuery),
     /// Some only when something changed.
     pub feed: fn() -> Option<Feed>,
-    /// The picture under the cursor.
-    pub want: fn(u32),
-    /// Its key and RGBA pixels, PIC_W x PIC_H.
+    /// The pictures still missing under the cursors.
+    pub want: fn(&[u32]),
+    /// One that arrived: its key and RGBA pixels, PIC_W x PIC_H.
     pub pic: fn() -> Option<(u32, Arc<Vec<u8>>)>,
     pub act: fn(Act),
+    /// Every stage with its looks, and the parts of a fighter ([`FIGHTERS`]) in a port with theirs; the same Arc until
+    /// something changed. None: ask again.
+    pub stages: fn() -> Option<Arc<Vec<Wearer>>>,
+    pub parts: fn(u8, usize) -> Option<Arc<Vec<Wearer>>>,
+    /// A look, by its id, on or off, for a port.
+    pub turn: fn(usize, Of, &str, bool),
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
@@ -298,9 +327,11 @@ impl Page {
         }
         let kept = self.selected().and_then(|s| f.rows.iter().position(|r| r.id == s.id));
         (self.rows, self.states) = (f.rows, f.states);
+        // online there is no site either
+        let net = if f.net == Net::Online { Net::Unreachable } else { f.net };
         // news only when the site did answer before
-        self.notice = f.net == Net::Unreachable && (self.notice || self.net != Net::Unreachable);
-        self.net = f.net;
+        self.notice = net == Net::Unreachable && (self.notice || self.net != Net::Unreachable);
+        self.net = net;
         self.waiting = false;
         self.at.go(kept.unwrap_or(self.at.cur), self.rows.len(), LINES);
         self.asked = self.asked.filter(|id| self.selected().is_some_and(|r| r.id == *id));
@@ -464,6 +495,19 @@ pub fn fit(s: &str, max: usize) -> String {
     t
 }
 
+/// The middle of a site's picture (RGBA, PIC_W x PIC_H) in the shape `w` by `h`, without the empty bars around it: its
+/// pixels and their size.
+pub fn middle(px: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let seen = |x: usize, y: usize| px[(y * PIC_W + x) * 4 + 3] != 0;
+    // it stands in the middle, so the bars are as wide on both sides
+    let left = (0..PIC_W / 2).find(|&x| (0..PIC_H).any(|y| seen(x, y))).unwrap_or(0);
+    let top = (0..PIC_H / 2).find(|&y| (0..PIC_W).any(|x| seen(x, y))).unwrap_or(0);
+    let (pw, ph) = (PIC_W - 2 * left, PIC_H - 2 * top);
+    let (cw, ch) = (pw.min(ph * w / h), ph.min(pw * h / w)); // semantics: allow(a shape, never 0)
+    let (x, y) = ((PIC_W - cw) / 2, (PIC_H - ch) / 2);
+    ((y..y + ch).flat_map(|y| px[(y * PIC_W + x) * 4..][..cw * 4].iter().copied()).collect(), cw, ch)
+}
+
 /// Linear RGBA to GX RGBA8: 4x4 tiles of 64 bytes, the A R pairs then the G B pairs. Missing pixels are zero.
 pub fn rgba_to_gx(px: &[u8], w: usize, h: usize) -> Vec<u8> {
     let across = w.div_ceil(4);
@@ -484,7 +528,7 @@ pub fn rgba_to_gx(px: &[u8], w: usize, h: usize) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32, why: "" } }
+    fn row(id: i64) -> Row { Row { id, title: format!("Mod {id}"), author: "Someone".into(), kind: "Fox".into(), downloads: 1234, pic: id as u32, ..Row::default() } }
     fn feed(p: &Page, ids: std::ops::RangeInclusive<i64>) -> Feed { Feed { query: Some(p.query.clone()), rows: ids.map(row).collect::<Vec<_>>().into(), net: Net::Ready, states: Arc::default() } }
     fn page() -> Page { Page::new(PageQuery::default()) }
     fn line1(p: &Page) -> String { p.status().lines().next().unwrap_or_default().into() }
@@ -493,6 +537,19 @@ mod tests {
         [State::Waiting, State::Running(45), State::Failed, State::On, State::Offline, State::OnNext, State::Off, State::OffNext, State::Removing, State::Refused];
     fn with(p: &Page, state: State, note: &str) -> Feed {
         Feed { states: Arc::new(HashMap::from([(1, Status { state, note: note.into() })])), ..feed(p, 1..=3) }
+    }
+
+    #[test]
+    fn the_middle_of_a_picture() {
+        // a screenshot, a portrait and no picture at all: their pixels say where they were
+        for (w, h, shape, want) in [(256, 144, (4, 3), (192, 144)), (256, 144, (136, 188), (104, 144)), (138, 192, (136, 188), (138, 190)), (0, 0, (4, 3), (256, 192))] {
+            let (x0, y0) = ((PIC_W - w) / 2, (PIC_H - h) / 2);
+            let px: Vec<u8> = (0..PIC_W * PIC_H).flat_map(|i| { let (x, y) = (i % PIC_W, i / PIC_W); let on = x >= x0 && x < x0 + w && y >= y0 && y < y0 + h; [x as u8, y as u8, 0, if on { 255 } else { 0 }] }).collect();
+            let (out, cw, ch) = middle(&px, shape.0, shape.1);
+            assert_eq!(((cw, ch), out.len()), (want, cw * ch * 4));
+            assert_eq!((out[0] as usize, out[1] as usize), ((PIC_W - cw) / 2, (PIC_H - ch) / 2));
+            assert!(w == 0 || out.chunks(4).all(|p| p[3] == 255));
+        }
     }
 
     #[test]
@@ -516,6 +573,8 @@ mod tests {
             ("Not loaded", "Not usable. A: turn off. X: remove."),
         ];
         assert_eq!(seen, want.map(|(a, b)| (a.to_string(), b.to_string())));
+        p.take(with(&p, State::Running(0), ""));
+        assert_eq!((p.status_of(p.selected().unwrap()).unwrap().tag(), p.status()), ("Loading".into(), "Fox, by Someone. 1234 downloads.\nLoading. A: stop.".into()));
         p.take(with(&p, State::Failed, "The disk is full."));
         assert_eq!(p.status(), "The disk is full. Press A to try again.");
         p.take(with(&p, State::OnNext, "2 of 3 (100%) installed."));
@@ -665,8 +724,10 @@ mod tests {
         assert_eq!(line1(&p), "Fox, by Someone. 1234 downloads.");
         p.take(Feed { net: Net::Unreachable, ..feed(&p, 1..=1) });
         assert_eq!(p.status(), "SSBM Nucleus can't be reached. Showing saved mods.");
-        p.take(none(&p, Net::Unreachable));
-        assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
+        for net in [Net::Unreachable, Net::Online] {
+            p.take(none(&p, net));
+            assert_eq!(p.status(), "SSBM Nucleus can't be reached.");
+        }
         p.take(none(&p, Net::Ready));
         assert_eq!(p.status(), "Nothing here yet.");
         p.set_query(PageQuery { text: "zzz".into(), ..PageQuery::default() });

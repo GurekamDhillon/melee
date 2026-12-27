@@ -195,6 +195,10 @@ impl Gcm {
                 self.replaced.borrow_mut().insert(e, b.into());
                 return e;
             }
+            if let Some(retail) = crate::skins_host::stand_in(path) {
+                eprintln!("skins: {path} is gone from the mods folder: {retail} in its place");
+                return self.entry_for_path_disc(&retail);
+            }
         }
         n
     }

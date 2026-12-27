@@ -36,6 +36,7 @@ use melee_runtime::lbtrigf::{atan2f, atanf};
 use melee_types::*;
 
 use super::hsd::{get_jobj, jobj_child, jobj_next, jobj_parent, sfxBack, sfxForward, sfxMove};
+use super::menu_parts::Picture;
 use crate::oracle::Va;
 
 
@@ -1364,15 +1365,31 @@ pub unsafe fn mnCharSel_8025DAA0(door_idx: i32) -> bool {
 pub unsafe fn pickUniqueCostume(door_idx: i32) {
     melee_core::ct!("pickUniqueCostume");
     if mnCharSel_8025DAA0(door_idx) {
-        let mut v: i32 = 0;
-        loop {
-            (*door(door_idx as usize)).costume = v as u8;
-            if !mnCharSel_8025DAA0(door_idx) {
-                break;
-            }
-            v += 1;
-        }
+        first_costume(door_idx);
     }
+}
+
+/// port: the colours of door `door_idx`'s fighter: how many, and the skins that take a colour's place.
+unsafe fn costumes(door_idx: i32) -> (u8, Vec<(u8, u8)>) {
+    let sel = (*door(door_idx as usize)).sel_icon as i32;
+    if sel >= MNCS_NUM() {
+        return (1, Vec::new());
+    }
+    let ck = (*icon_at(sel as usize)).char_kind;
+    match super::skins_view::retail_count(ck as i32) {
+        Some(n) if super::looks::shared() => (n as u8, Vec::new()),
+        _ => (ext::gm_GetNumCostumesForCKind(ck), super::skins_view::picks(ck as i32)),
+    }
+}
+
+/// port: costume 0, then up while another door wears it (retail's loop), with skins in their colours' places.
+unsafe fn first_costume(door_idx: i32) {
+    let d = door(door_idx as usize);
+    let (n, picks) = costumes(door_idx);
+    (*d).costume = super::looks::first(n, &picks, &mut |c| {
+        (*d).costume = c;
+        !isDuplicateCostumeExact(door_idx)
+    });
 }
 
 /// `getHandicapValue`.
@@ -1506,16 +1523,7 @@ pub unsafe fn mnCharSel_8025DB34(arg0: u8) {
         let new_icon = (*door(a)).sel_icon;
         if new_icon != (*door(a)).sel_icon_prev {
             (*door(a)).sel_icon_prev = new_icon;
-            {
-                let mut costume_var: u8 = 0;
-                loop {
-                    (*door(a)).costume = costume_var;
-                    if !isDuplicateCostumeExact(arg0 as i32) {
-                        break;
-                    }
-                    costume_var = costume_var.wrapping_add(1);
-                }
-            }
+            first_costume(arg0 as i32);
             if mnCharSel_804D6CF6 != 3 && mnCharSel_804D6CF6 != 4 {
                 sfxMove();
             }
@@ -1792,8 +1800,8 @@ pub unsafe fn mnCharSel_8025DB34(arg0: u8) {
 
 // ---- skins (presentation only): a skin costume's own portrait and its name on the door plate ----
 
-/// A skin portrait's texture, made once per CSS scene (scene heap): (CSS model root, ck, costume) -> image.
-static mut SKIN_CSP: [(usize, i32, i32, *mut HSD_ImageDesc); 8] = [(0, -1, -1, null_mut()); 8];
+/// The portrait each door's skin brings, with its fighter and costume. Gone when the select ends.
+static mut DOOR_ART: [Option<(i32, i32, Picture)>; 4] = [const { None }; 4];
 /// Each door's skin mark text ("ONLINE SAFE" / "OFFLINE ONLY"), made with the door's name text.
 static mut SKIN_MARK: [*mut HSD_Text; 4] = [null_mut(); 4];
 /// Each door's name text shows a skin name (its smaller font and moved origin are set; the fighter name restores them).
@@ -1804,11 +1812,11 @@ static mut SKIN_SHOWN: [(i32, i32); 4] = [(-1, -1); 4];
 static mut PLATE_AT: [(f32, f32, f32, f32); 4] = [(0.0, 0.0, 0.0, 0.0); 4];
 /// The door name text's font (mnCharSel's tag setup), the skin name's and the mark's.
 const PLATE_FONT: (f32, f32) = (0.058, 0.055);
-const SKIN_NAME_FONT: (f32, f32) = (0.042, 0.042);
+const SKIN_NAME_FONT: f32 = 0.042;
 const SKIN_MARK_FONT: (f32, f32) = (0.030, 0.030);
 /// The skin name sits this much lower than the fighter name's origin (world units, +y down), the mark this much above.
 const SKIN_NAME_DY: f32 = 0.35;
-const SKIN_MARK_DY: f32 = -0.85;
+const SKIN_MARK_DY: f32 = -1.4;
 /// The owner-approved marks (the mod browser probe's door plate): gold / dim blue.
 const MARK_SAFE: (&core::ffi::CStr, [u8; 4]) = (c"ONLINE SAFE", [255, 218, 94, 255]);
 const MARK_LOCAL: (&core::ffi::CStr, [u8; 4]) = (c"OFFLINE ONLY", [150, 190, 225, 255]);
@@ -1827,14 +1835,41 @@ unsafe fn skin_portrait_joint(door_idx: i32) -> *mut HSD_JObj {
     j
 }
 
-/// The image of skin costume `costume` of `ck`'s own portrait (skins_host's `csp`, a non-paletted .gxtex), made once
-/// per CSS scene; null when it has none (its `like` colour's cell stays).
-unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
-    skin_csp_image_in(&mut *addr_of_mut!(SKIN_CSP), ck, costume)
+/// The portrait skin costume `costume` of `ck` brings, open: its handle, width, height, size in bytes and format.
+unsafe fn skin_art(ck: i32, costume: i32) -> Option<(i32, i32, i32, i32, i32)> {
+    let h = super::skins_view::art_open(ck, 1, costume);
+    if h < 0 {
+        return None;
+    }
+    let (w, ht, size, fmt) = (ext::GxTex_Width(h), ext::GxTex_Height(h), ext::GxTex_ImageSize(h), ext::GxTex_Format(h));
+    // what HSD_TObj draws without a palette (tobj.rs: 0..=6 and CMPR)
+    // the texels the renderer reads for w x h in that format (4x4 / 8x4 / 8x8 tiles), never more than the file holds
+    let need = match fmt {
+        0 | 0xE => ((w + 7) / 8) * ((ht + 7) / 8) * 32,
+        1 | 2 => ((w + 7) / 8) * ((ht + 3) / 4) * 32,
+        6 => ((w + 3) / 4) * ((ht + 3) / 4) * 64,
+        _ => ((w + 3) / 4) * ((ht + 3) / 4) * 32,
+    };
+    if !matches!(fmt, 0..=6 | 0xE) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < need {
+        ext::OSReport(c"skins: ck %d costume %d: its portrait has an unusable format %d (a palette?): its colour's shows\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(fmt)]);
+        ext::GxTex_Close(h);
+        return None;
+    }
+    Some((h, w, ht, size, fmt))
 }
 
-/// [`skin_csp_image`] over the cache `cache` (the doors' SKIN_CSP; the quick-vault drawer has its own, so browsing it
-/// never takes the doors' slots).
+/// An installed skin's own portrait.
+unsafe fn own_art(ck: i32, costume: i32) -> Option<Picture> {
+    let (h, w, ht, size, fmt) = skin_art(ck, costume)?;
+    let mut px = vec![0u8; size as usize];
+    ext::GxTex_CopyImage(h, px.as_mut_ptr().cast());
+    ext::GxTex_Close(h);
+    let mut p = Picture::new(w as usize, ht as usize, fmt as u32);
+    p.write(&px);
+    Some(p)
+}
+
+/// The quick-vault drawer's images of skin portraits, over its cache; null when a skin has none.
 unsafe fn skin_csp_image_in(cache: &mut [(usize, i32, i32, *mut HSD_ImageDesc)], ck: i32, costume: i32) -> *mut HSD_ImageDesc {
     let scene = mnCharSel_804D6CC0 as usize;
     let mut free = None;
@@ -1849,24 +1884,7 @@ unsafe fn skin_csp_image_in(cache: &mut [(usize, i32, i32, *mut HSD_ImageDesc)],
     let Some(slot) = free else { return null_mut() };
     // remembered (null too) so a skin without art is asked once per scene
     cache[slot] = (scene, ck, costume, null_mut());
-    let h = super::skins_view::art_open(ck, 1, costume);
-    if h < 0 {
-        return null_mut();
-    }
-    let (w, ht, size, fmt) = (ext::GxTex_Width(h), ext::GxTex_Height(h), ext::GxTex_ImageSize(h), ext::GxTex_Format(h));
-    // what HSD_TObj draws without a palette (tobj.rs: 0..=6 and CMPR)
-    // the texels the renderer reads for w x h in that format (4x4 / 8x4 / 8x8 tiles), never more than the file holds
-    let need = match fmt {
-        0 | 0xE => ((w + 7) / 8) * ((ht + 7) / 8) * 32,
-        1 | 2 => ((w + 7) / 8) * ((ht + 3) / 4) * 32,
-        6 => ((w + 3) / 4) * ((ht + 3) / 4) * 64,
-        _ => ((w + 3) / 4) * ((ht + 3) / 4) * 32,
-    };
-    if !matches!(fmt, 0..=6 | 0xE) || w < 1 || ht < 1 || w > 1024 || ht > 1024 || size < need {
-        ext::OSReport(c"skins: ck %d costume %d: its portrait has an unusable format %d (a palette?): its colour's shows\n".as_ptr(), &[Va::I32(ck), Va::I32(costume), Va::I32(fmt)]);
-        ext::GxTex_Close(h);
-        return null_mut();
-    }
+    let Some((h, w, ht, size, fmt)) = skin_art(ck, costume) else { return null_mut() };
     let allocation = ext::HSD_MemAlloc(size + 32) as *mut u8;
     let desc = ext::HSD_MemAlloc(core::mem::size_of::<HSD_ImageDesc>() as i32) as *mut HSD_ImageDesc;
     if allocation.is_null() || desc.is_null() {
@@ -1894,16 +1912,17 @@ unsafe fn mnCharSel_SkinPortrait(door_idx: i32, ck: i32, costume: i32) {
     if !super::skins_view::is_skin(ck, costume) {
         return;
     }
-    let img = skin_csp_image(ck, costume);
     let j = skin_portrait_joint(door_idx);
-    if img.is_null() || j.is_null() {
-        return;
+    let art = &mut DOOR_ART[door_idx as usize];
+    if !matches!(art, Some(a) if (a.0, a.1) == (ck, costume)) {
+        *art = own_art(ck, costume).map(|p| (ck, costume, p));
     }
+    let Some((_, _, img)) = art.as_mut().filter(|_| !j.is_null()) else { return };
     let mut t: *mut HSD_TObj = null_mut();
     let mut area = 0;
     mnCharSel_PcBestTex(j, &mut t, &mut area, 0);
     if !t.is_null() {
-        (*t).imagedesc = img;
+        (*t).imagedesc = img.desc();
     }
 }
 
@@ -1921,11 +1940,14 @@ unsafe fn mnCharSel_SkinPlate(door_idx: i32, ck: i32, costume: i32) {
     let name = if ck >= 0 && !td.is_null() && (*td).use_tag == 0 && (*door(d)).p_kind != 3 { super::skins_view::name(ck, costume) } else { None };
     match name {
         Some(n) if !text.is_null() => {
+            let (x, y, z, cx) = PLATE_AT[d];
+            let room = 2.0 * cx * PLATE_FONT.0;
+            let (n, font) = super::menu_parts::fit_text(&n, room, SKIN_NAME_FONT, SKIN_NAME_FONT * 0.75);
             let n = std::ffi::CString::new(n).unwrap_or_default();
             // same centre, smaller: the origin moves by the centre's offset at the two fonts
-            let (x, y, z, cx) = PLATE_AT[d];
-            text_font(text, SKIN_NAME_FONT.0, SKIN_NAME_FONT.1);
-            text_pos(text, x + cx * (PLATE_FONT.0 - SKIN_NAME_FONT.0), y + SKIN_NAME_DY, z);
+            text_font(text, font, font);
+            (*text).box_size_x = room / font; // semantics: allow(menu drawing)
+            text_pos(text, x + cx * (PLATE_FONT.0 - font), y + SKIN_NAME_DY + 16.0 * (SKIN_NAME_FONT - font), z);
             ext::HSD_SisLib_803A70A0(text, 0, c"%s".as_ptr(), &[Va::P(n.as_ptr().cast())]);
             SKIN_NAMED[d] = true;
             if !mark.is_null() {
@@ -1938,8 +1960,9 @@ unsafe fn mnCharSel_SkinPlate(door_idx: i32, ck: i32, costume: i32) {
         }
         _ => {
             if SKIN_NAMED[d] && !text.is_null() {
-                let (x, y, z, _) = PLATE_AT[d];
+                let (x, y, z, cx) = PLATE_AT[d];
                 text_font(text, PLATE_FONT.0, PLATE_FONT.1);
+                (*text).box_size_x = 2.0 * cx;
                 text_pos(text, x, y, z);
             }
             SKIN_NAMED[d] = false;
@@ -1965,10 +1988,6 @@ unsafe fn mnCharSel_SkinMarkInit(i: i32, ctx: i32, name: *mut HSD_Text, w: f32) 
         return;
     }
     let d = i as usize;
-    if d == 0 {
-        // a new CSS scene: the last scene's portrait images went with its heap (its root may sit at the same address)
-        SKIN_CSP = [(0, -1, -1, null_mut()); 8];
-    }
     PLATE_AT[d] = ((*name).pos_x, (*name).pos_y, (*name).pos_z, w / 2.0);
     SKIN_NAMED[d] = false;
     SKIN_SHOWN[d] = (-1, -1);
@@ -2343,14 +2362,7 @@ pub unsafe fn mnCharSel_8025FB50(door_idx: u8, arg1: i32) {
 
     (*door(door_idx as usize)).sel_icon = icon_idx as u8;
     if (*door(door_idx as usize)).sel_icon != (*door(door_idx as usize)).sel_icon_prev {
-        let mut costume: u8 = 0;
-        loop {
-            (*door(door_idx as usize)).costume = costume;
-            if !isDuplicateCostumeExact(door_idx as i32) {
-                break;
-            }
-            costume = costume.wrapping_add(1);
-        }
+        first_costume(door_idx as i32);
     }
 
     let model = mnCharSel_804A0BD0[door_idx as usize];
@@ -2408,9 +2420,7 @@ pub unsafe fn mnCharSel_8025FDEC(door_idx: u8) -> i32 {
     let c_kind: i8 = (*player_at(css, player as usize)).ckind;
 
     if (c_kind as i32) < CKind_Playable_Count as i32 {
-        if c_kind as i32 != (*icon_at((*door(door_idx as usize)).sel_icon as usize)).char_kind as i32 {
-            (*door(door_idx as usize)).costume = 0;
-        }
+        let changed = c_kind as i32 != (*icon_at((*door(door_idx as usize)).sel_icon as usize)).char_kind as i32;
 
         {
             let icon = icon_at(0);
@@ -2445,16 +2455,8 @@ pub unsafe fn mnCharSel_8025FDEC(door_idx: u8) -> i32 {
 
         {
             let door_i = door_idx as i32;
-            if mnCharSel_8025DAA0(door_i) {
-                let selected_door = door(door_i as usize);
-                let mut costume: i32 = 0;
-                loop {
-                    (*selected_door).costume = costume as u8;
-                    if !mnCharSel_8025DAA0(door_i) {
-                        break;
-                    }
-                    costume += 1;
-                }
+            if changed || mnCharSel_8025DAA0(door_i) {
+                first_costume(door_i);
             }
         }
 
@@ -2485,24 +2487,12 @@ pub unsafe fn mnCharSel_CostumeChange(door_idx: i32, input: u32) {
         return;
     }
 
-    if input & PAD_X != 0 {
-        loop {
-            (*d).costume = srem((*d).costume as i32 + 1, ext::gm_GetNumCostumesForCKind((*icon_at((*d).sel_icon as usize)).char_kind) as i32) as u8;
-            if !isDuplicateCostume(door_idx) {
-                break;
-            }
-        }
-    } else if input & PAD_Y != 0 {
-        loop {
-            if (*d).costume != 0 {
-                (*d).costume = (*d).costume.wrapping_sub(1);
-            } else {
-                (*d).costume = (ext::gm_GetNumCostumesForCKind((*icon_at((*d).sel_icon as usize)).char_kind) as i32 - 1) as u8;
-            }
-            if !isDuplicateCostume(door_idx) {
-                break;
-            }
-        }
+    if input & (PAD_X | PAD_Y) != 0 {
+        let (n, picks) = costumes(door_idx);
+        (*d).costume = super::looks::step(prev_costume, if input & PAD_X != 0 { 1 } else { -1 }, n, &picks, &mut |c| {
+            (*d).costume = c;
+            !isDuplicateCostume(door_idx)
+        });
     }
     if prev_costume != (*d).costume {
         mnCharSel_8025DB34(door_idx as u8);
@@ -2904,9 +2894,7 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                                             if icon_count == MNCS_NUM() {
                                                 mnCharSel_8025FB50(door_i as u8, 0);
                                                 loop {
-                                                    (*door(door_i as usize)).costume = ext::HSD_Randi(
-                                                        ext::gm_GetNumCostumesForCKind((*icon_at((*door(door_i as usize)).sel_icon as usize)).char_kind) as i32,
-                                                    ) as u8;
+                                                    (*door(door_i as usize)).costume = ext::HSD_Randi(costumes(door_i).0 as i32) as u8;
                                                     if !isDuplicateCostume(door_i) {
                                                         break;
                                                     }
@@ -3397,6 +3385,12 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                                     (*cursor).xC = (*mnCharSel_804A0BD0[closest as usize]).x8 - 2.7f32;
                                     (*cursor).x10 = (*mnCharSel_804A0BD0[closest as usize]).xC - -2.0f32;
                                 }
+
+                                // port: A on a portrait opens the looks list; every retail spot above had its turn
+                                let taken = closest >= 0 || (*cursor).x5 == 1 || (*(*tag_at((*cursor).x4 as usize)).data).state != 0;
+                                if super::looks::enabled() && lists::press((*cursor).x4 as usize, taken) {
+                                    break 'update_display;
+                                }
                             }
                         } else if trigger & PAD_B != 0 && super::slippi_css::block_unselect() {
                             // PreventBPressCharUnselect (Hero `mu_slippi_css_block_unselect`)
@@ -3755,7 +3749,8 @@ pub unsafe extern "C" fn fn_80262F44(gobj: *mut HSD_GObj) {
                 let tag = addr_of_mut!(mnCharSel_803F0E8C) as *mut CSSTag;
                 i = 0;
                 while i < mnCharSel_804D6CF5 as i32 {
-                    if (*mnCharSel_804A0BC0[i as usize]).x5 == 1 || (*(*tag.add(i as usize)).data).state != 0 {
+                    // port: a looks list keeps the banner and Start away as the name list does
+                    if (*mnCharSel_804A0BC0[i as usize]).x5 == 1 || (*(*tag.add(i as usize)).data).state != 0 || lists::is_open(i as usize) {
                         hide = true;
                         break;
                     }
@@ -4864,6 +4859,9 @@ pub unsafe fn mnCharSel_802640A0() -> i32 {
         ND = None;
         ND_CTX = ctx;
     }
+    if super::looks::enabled() {
+        lists::setup(gobj);
+    }
 
     gobj = ext::GObj_Create(3, 4, 0x80);
     {
@@ -5856,6 +5854,7 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
         ext::lbDvd_80018254();
     }
     if ext::mn_8022F218() != 0 {
+        lists::close_all("reset");
         sfxBack();
         ext::lb_800145F4();
         ext::mn_8022F138(1, 8);
@@ -5872,6 +5871,9 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
     // cursor procs (the scene's on_frame runs before the GObj procs); an open drawer owns its pad
     if super::nucleus_drawer::enabled() && mnCharSel_804D6CF6 == 0 {
         nd_frame();
+    }
+    if super::looks::enabled() {
+        lists::frame();
     }
     // the Slippi online select's quick chat (Hero: mu_slippi_chat_frame after the scene's frame), here before the
     // request byte is acted on, so it reads the same request the hand-over below does
@@ -5977,6 +5979,8 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
 pub unsafe extern "C" fn mnCharSel_Scene_OnExit(unused: *mut c_void) {
     melee_core::ct!("mnCharSel_Scene_OnExit");
     super::select_scene::exit();
+    lists::exit();
+    DOOR_ART = [const { None }; 4];
     let num_slots: i32;
     let mut tmp: u64;
     let mut i: i32;
@@ -6482,6 +6486,9 @@ mod skin_art_tests {
     }
 }
 
+#[path = "mncharsel_looks.rs"]
+pub(super) mod lists;
+
 // ------------------------------------------------------------------------------------------
 // quick-vault drawer glue (the player's skin UI; nucleus_drawer.rs has the decisions, melee skin_drawer.rs the data)
 // ------------------------------------------------------------------------------------------
@@ -6495,7 +6502,7 @@ struct Nd {
     card: *mut HSD_JObj,
     /// The 1P selects' list-column cover (null elsewhere).
     cover: *mut HSD_Text,
-    /// Over the card: the selected installed skin's own CSP (mncharsel's skin_csp_image), its width fitted to the
+    /// Over the card: the selected installed skin's own CSP (skin_csp_image_in), its width fitted to the
     /// image's aspect from `portrait_scale`; hidden for a row without one.
     portrait: *mut HSD_JObj,
     portrait_scale: Vec3,
@@ -6591,7 +6598,7 @@ unsafe fn nd_set(t: *mut HSD_Text, s: &str) {
 static mut ND_CARD_DESC: *mut HSD_Joint = core::ptr::null_mut();
 /// The portrait's (the card's inset alone): an installed skin's CSP is swapped in as its image.
 static mut ND_PORTRAIT_DESC: *mut HSD_Joint = core::ptr::null_mut();
-/// The drawer's own CSP images (per CSS scene, as the doors' SKIN_CSP): when full, a row shows the card alone.
+/// The drawer's own CSP images (per CSS scene): when full, a row shows the card alone.
 static mut ND_CSP: [(usize, i32, i32, *mut HSD_ImageDesc); 16] = [(0, -1, -1, null_mut()); 16];
 
 /// The preview card over `x0..x1`, `y0..y1` (px on 640x480), hidden; drawn between the plate and the texts (made
@@ -6675,7 +6682,7 @@ unsafe fn nd_door_of(port: usize) -> Option<usize> {
 }
 
 /// The pad is the drawer's this frame: every reader after this sees it neutral.
-unsafe fn nd_swallow(port: usize) {
+pub(super) unsafe fn nd_swallow(port: usize) {
     let p = pad(port);
     (*p).button = 0;
     (*p).trigger = 0;
@@ -6693,7 +6700,7 @@ unsafe fn nd_swallow(port: usize) {
 
 unsafe fn nd_frame() {
     nd_frame_inner();
-    // the ports the drawer owns, for chat's guard (nucleus_drawer::port_busy)
+    // the ports the drawer owns, for chat's guard (looks::port_busy)
     let mut mask = 0u8;
     if let Some(nd) = (*addr_of_mut!(ND)).as_ref() {
         if let Some(d) = nd.open {
@@ -6705,7 +6712,7 @@ unsafe fn nd_frame() {
             }
         }
     }
-    super::nucleus_drawer::set_busy_ports(mask);
+    super::looks::set_busy_ports(mask);
 }
 
 unsafe fn nd_frame_inner() {

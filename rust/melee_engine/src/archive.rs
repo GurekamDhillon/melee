@@ -149,22 +149,7 @@ pub unsafe fn decode(src: *mut u8, file_size: usize) -> Result<Decoded, String> 
     let externs: Vec<HSD_ArchiveExternInfo> =
         tab(ext_at, h.nb_extern).into_iter().map(|(o, s)| HSD_ArchiveExternInfo { offset: o, symbol: s }).collect();
     let mut roots = Vec::new();
-    let bounds = {
-        let data = &dat.data;
-        let mut v: Vec<u32> = dat.publics.iter().map(|q| q.offset).collect();
-        v.push(data.len() as u32);
-        for &r in &dat.relocs {
-            if let Some(w) = data.get(r as usize..r as usize + 4) {
-                let t = u32::from_be_bytes(w.try_into().unwrap());
-                if (t as usize) < data.len() {
-                    v.push(t);
-                }
-            }
-        }
-        v.sort_unstable();
-        v.dedup();
-        crate::dat_custom::Bounds(v, src as usize + HEADER_BYTES)
-    };
+    let bounds = crate::dat_custom::Bounds::of(&dat, src as usize + HEADER_BYTES);
     let tp2 = std::time::Instant::now();
     let mut tp3 = tp2;
     let mut tp4 = tp2;
@@ -264,12 +249,16 @@ pub fn check_loadable(file: &[u8], syms: &[(&str, &str)]) -> Result<(), String> 
         return Err(format!("has no symbol \"{n}\" (its {what})"));
     }
     drop(dat);
+    decode_apart(&mut file.to_vec()).map(drop).map_err(|e| format!("is refused by the engine's archive decode ({e})"))
+}
+
+/// [`decode`] on the system heap, touching no game state (prepare mode). The result points into `file`.
+pub(crate) fn decode_apart(file: &mut [u8]) -> Result<Decoded, String> {
     let _sys = crate::arena::SysScope::enter();
-    let mut buf = file.to_vec();
     crate::dat_custom::begin_prepare(0, -1);
-    let d = unsafe { decode(buf.as_mut_ptr(), buf.len()) };
+    let d = unsafe { decode(file.as_mut_ptr(), file.len()) };
     let _ = crate::dat_custom::end_prepare();
-    d.map(drop).map_err(|e| format!("is refused by the engine's archive decode ({e})"))
+    d
 }
 
 unsafe fn host_parse_timed(archive: *mut HSD_Archive, src: *mut u8, file_size: usize) -> i32 {

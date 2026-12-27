@@ -161,7 +161,7 @@ fn envelopes(d: &Dat, t: &Tree, j: usize) -> Result<Vec<Env>, String> {
                         m += 1;
                     }
                     // pobj.c: a first weight of 1 is drawn from that joint alone, anything else is blended
-                    let blended = !js.is_empty() && !(first_w >= 1.0 - f32::EPSILON);
+                    let blended = !js.is_empty() && !(first_w >= 1.0);
                     out.push((js, blended));
                     k += 1;
                 }

@@ -38,8 +38,8 @@ pub struct State {
     nc: Option<crate::nucleus::Engine>,
     /// Which of the two browsers, this one or the menu page, the engine answers.
     turns: crate::nucleus_page_host::Turns,
-    /// The skin registry's state the engine was last told about.
-    told: Option<(bool, u64)>,
+    /// The skin registry's state the engine was last told about, and the live mods'.
+    told: Option<(bool, u64, u64)>,
     perf: Option<Perf>,
     /// `MELEE_NUCLEUS_PERF=1`, looked up once.
     perf_on: Option<bool>,
@@ -193,7 +193,7 @@ impl RetailPlay {
         // match or a rollback game and keeps them queued)
         use melee_engine::skins_host;
         let _ = skins_host::drain_pending();
-        let now = (skins_host::built(), skins_host::generation());
+        let now = (skins_host::built(), skins_host::generation(), crate::stage_looks::scans());
         if self.browser.told != Some(now) {
             let _s = melee_engine::arena::SysScope::enter();
             if let Some(skins) = skins_host::verdicts() {
@@ -211,8 +211,11 @@ impl RetailPlay {
         }
         for (k, px) in e.ready_pics(2) {
             page::offer_pic(k, &px);
-            if let Some(u) = u.as_mut() {
-                u.offer_pic(k, px);
+            // what a closed panel does not get, it asks for again
+            if let Some(u) = u.as_mut().filter(|_| covered) {
+                // its slots are smaller
+                let (w, h) = (mui::PIC_W as u32, mui::PIC_H as u32);
+                u.offer_pic(k, std::sync::Arc::new(crate::skin_art::fit(crate::nucleus::PIC_W, crate::nucleus::PIC_H, &px, w, h)));
             }
         }
         let Some(v) = e.view() else { return };

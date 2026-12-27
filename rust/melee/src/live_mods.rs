@@ -1,5 +1,6 @@
-//! Nucleus's loose mods that need no restart: a stage's looks (stage_looks.rs), songs, the fighters' effect banks and menu
-//! files. They are never mounted. Hand-made mods, zips and mods with a file the game keeps from its boot on are.
+//! Nucleus's loose mods that need no restart: a stage's looks (stage_looks.rs), songs, the fighters' effect banks, menu
+//! files and the looks of a fighter's parts (nucleus/parts.rs). They are never mounted. Hand-made mods, zips and mods with
+//! a file the game keeps from its boot on are.
 use crate::nucleus::{catalog::has_ext, install::list_files};
 use melee_data::modreg::{Mod, ModSet};
 use melee_engine::{swaps, swaps::ModFile};
@@ -11,6 +12,8 @@ pub enum Kind {
     Song,
     Bank,
     Menu,
+    /// Looks of a fighter's parts, by `parts::file_name`. They replace no file of the disc's.
+    Part,
 }
 
 /// Reads one of the disc's own files.
@@ -28,9 +31,14 @@ pub fn limit(name: &str, retail: usize) -> usize {
 }
 
 /// The post and the part of a folder that was installed from Nucleus as loose files: "nucleus-7-audio".
-fn group(id: &str) -> Option<&str> {
+pub fn group(id: &str) -> Option<&str> {
     let (post, group) = id.strip_prefix("nucleus-")?.split_once('-')?;
     post.parse::<u32>().is_ok().then_some(group)
+}
+
+/// The post a folder is from, 0 for any other.
+pub fn post(id: &str) -> i64 {
+    group(id).and_then(|_| id.split('-').nth(1)?.parse().ok()).unwrap_or(0)
 }
 
 pub fn is_look(id: &str) -> bool {
@@ -41,6 +49,7 @@ pub fn is_look(id: &str) -> bool {
 pub fn kind(m: &Mod) -> Option<Kind> {
     let kind = match group(&m.id_str())? {
         g if g.starts_with("stage-") => return (m.skin_mask != 0).then_some(Kind::Stage),
+        "looks" => return Some(Kind::Part),
         "audio" => Kind::Song,
         "fx" => Kind::Bank,
         "menu" => Kind::Menu,
@@ -60,10 +69,11 @@ pub const HIDDEN: &str = "Slippi's menus go before it.";
 /// When one that is turned on shows, for the player.
 pub fn when(k: Kind) -> &'static str {
     match k {
-        Kind::Stage => "On from your next match. Only you see it.",
+        Kind::Stage => melee_modes::tu::looks::NEXT_MATCH,
         Kind::Song => "On from the next song.",
         Kind::Bank => "On from the next match, offline only.",
         Kind::Menu => "On the next time that screen opens.",
+        Kind::Part => "Choose it on the Effects page.",
     }
 }
 

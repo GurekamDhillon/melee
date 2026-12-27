@@ -111,11 +111,7 @@ impl<'a> File<'a> {
                 at = arc.word(at).map_err(|_| UNKNOWN)?;
             }
         }
-        let mut starts: Vec<u32> = arc.relocs.iter().filter_map(|&at| arc.word(at).ok()).chain(arc.roots.iter().map(|r| r.1)).collect();
-        starts.push(arc.data.len() as u32);
-        starts.sort_unstable();
-        starts.dedup();
-        Ok(File { arc, starts: Bounds(starts, 0), waiting, steps: Cell::new(0) })
+        Ok(File { arc, starts: arc.bounds(), waiting, steps: Cell::new(0) })
     }
 
     fn word(&self, at: u32) -> Result<u32, Why> {

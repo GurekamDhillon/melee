@@ -1392,7 +1392,9 @@ fn mods_content_for(m: &crate::mods::Mods, order: &[usize], mode: melee_data::ne
 }
 
 /// Rule-4-shareable pure skin mods (no gameplay overrides, no geno.json, no non-`skins/` disc files) and stage files
-/// that pass the looks-only check are cosmetic only and excluded from GD-netplay and spectate identity matching.
+/// that pass the looks-only check are cosmetic only and excluded from GD-netplay and spectate identity matching. So is
+/// a pure mod of local skins, whatever its skeleton: two players with different old skins must still match, and neither
+/// may learn of the other's.
 fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
     let md = &m.set.mods[idx];
     if !matches!(md.kind_str().as_str(), "skin" | "stage") || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
@@ -1412,7 +1414,9 @@ fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool
     if !m.files_in_skins_only(idx) {
         return false;
     }
-    crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
+    let own = crate::skin_store::costume_sources(&root);
+    let local = !own.is_empty() && own.iter().all(|s| s.is_some_and(|s| s.is_local()));
+    local || crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
 }
 
 /// Thaws the netplay content lock when the session's scope ends (normal end, error or unwind).
@@ -1552,6 +1556,11 @@ impl RoomEnv for PlayEnv {
         // the host's rules (stocks, timer, items, CPU seats) within the rules menu's ranges, the CPUs VS fighters
         if !melee_net::validate::STOCKS.contains(&p.stocks) || !(0..=99).contains(&p.minutes) || !(0..=0x3F).contains(&p.host_color) || !(0..=0x3F).contains(&p.guest_color) {
             return Err(format!("rules: {} stocks, {} minutes, colours {} {}", p.stocks, p.minutes, p.host_color, p.guest_color));
+        }
+        for (t, colour) in [(&p.host_tok, p.host_color), (&p.guest_tok, p.guest_color)] {
+            if past_retail(t, colour) {
+                return Err(format!("fighter {t} has no colour {colour}"));
+            }
         }
         if p.extras.iter().any(|e| e.starts_with("np_rules=")) {
             let r = HostRules::from_scene(p).ok_or("the host's rules do not parse")?;
@@ -1764,19 +1773,39 @@ impl Transport for Degraded {
 
 pub type Sess = RbSession<ModesGame>;
 
+/// Whether `colour` is past a retail fighter's own: one machine's skin, which another may not have.
+fn past_retail(tok: &str, colour: i32) -> bool {
+    melee_net::validate::costume_count(PlayEnv::default().ck_for_token(tok)).is_some_and(|n| colour >= n as i32)
+}
+
 /// An agreed scene string as a scenario (port 1 the host's fighter, port 2 the guest's; a stock match with the time
 /// limit of `minutes`).
 pub fn scenario_of_scene(sc: &str) -> Result<melee_engine::scenario::Scenario, String> {
+    scenario_of(&parse_scene(sc).ok_or_else(|| format!("netplay scene does not parse: {sc}"))?)
+}
+
+/// [`scenario_of_scene`] for a recording, never for a match to be played: a skin's colour, which a room now refuses,
+/// becomes the fighter's first.
+pub fn scenario_of_replay(sc: &str) -> Result<melee_engine::scenario::Scenario, String> {
+    let mut p = parse_scene(sc).ok_or_else(|| format!("netplay scene does not parse: {sc}"))?;
+    for (tok, colour) in [(&p.host_tok, &mut p.host_color), (&p.guest_tok, &mut p.guest_color)] {
+        if past_retail(tok, *colour) {
+            *colour = 0;
+        }
+    }
+    scenario_of(&p)
+}
+
+fn scenario_of(p: &ParsedScene) -> Result<melee_engine::scenario::Scenario, String> {
     use melee_engine::scenario::{PlayerSpec, Scenario};
-    let p = parse_scene(sc).ok_or_else(|| format!("netplay scene does not parse: {sc}"))?;
-    PlayEnv::default().scene_check(&p)?;
+    PlayEnv::default().scene_check(p)?;
     let ck = |t: &str| PlayEnv::default().ck_for_token(t);
     let spec = |c: i32, color: i32| PlayerSpec { ckind: c, slot_type: 0, cpu_level: -1, color, team: -1, stocks: -1, handicap: -1, cpu_idle: false, sub_color: -1, spawn_pos: -1 };
     let mut players = [None; 6];
     players[0] = Some(spec(ck(&p.host_tok), p.host_color));
     players[1] = Some(spec(ck(&p.guest_tok), p.guest_color));
     // the host's CPU seats (np_rules c): ports 3 and 4, in the order given
-    for (i, &(c, level)) in HostRules::from_scene(&p).map(|r| r.cpus).unwrap_or_default().iter().enumerate().take(2) {
+    for (i, &(c, level)) in HostRules::from_scene(p).map(|r| r.cpus).unwrap_or_default().iter().enumerate().take(2) {
         if !np_fighter_ok(c) || !(1..=9).contains(&level) {
             return Err(format!("netplay scene: bad CPU seat ck {c} level {level}"));
         }
@@ -1789,7 +1818,7 @@ pub fn scenario_of_scene(sc: &str) -> Result<melee_engine::scenario::Scenario, S
         rule_minutes: -1,
         item_freq: -2,
         teams: 0,
-        time_limit: HostRules::from_scene(&p).and_then(|r| r.time_secs).map_or(p.minutes * 60, |s| s.max(1)),
+        time_limit: HostRules::from_scene(p).and_then(|r| r.time_secs).map_or(p.minutes * 60, |s| s.max(1)),
         rule_stocks: p.stocks,
         friendly_fire: -1,
         pause: -1,
@@ -2190,6 +2219,11 @@ impl NetDriver {
     /// `--np-css`: the menus run in lockstep (np_lockstep.rs).
     pub fn css(&self) -> bool {
         self.ls.is_some()
+    }
+
+    /// The player's port in the match.
+    pub fn local_port(&self) -> usize {
+        self.sess.borrow().cfg.local_port
     }
 
     /// The match after the first (`--np-css`): a new room (and session) on the next mux channel of the same socket; both
@@ -3637,23 +3671,39 @@ mod recorder_tests {
 mod skin_identity_tests {
     use super::*;
 
+    /// A skin only one player has is past the fighter's own colours, and nothing in the handshake names it.
+    #[test]
+    fn a_scene_takes_retail_colours_only() {
+        let ok = |fox: i32, falcon: i32| scenario_of_scene(&melee_net::app::scene::build_scene("ck:2", fox, "ck:0", falcon, "ext:32", 4, 8, 0)).is_ok();
+        assert!(ok(3, 5));
+        assert!(!ok(4, 0) && !ok(0, 6));
+        // a recording that has one opens, in the fighter's first colour
+        let scene = melee_net::app::scene::build_scene("ck:2", 4, "ck:0", 5, "ext:32", 4, 8, 0);
+        let file = Replay { flags: 0, args: Vec::new(), meta: vec![("np_scene".into(), scene)], ticks: Vec::new() }.to_bytes();
+        let s = scenario_of_replay(Replay::parse(&file).unwrap().meta("np_scene").unwrap()).unwrap();
+        assert_eq!([0, 1].map(|p| s.players[p].unwrap().color), [0, 5]);
+    }
+
     #[test]
     fn shareable_pure_skins_are_excluded_from_mods_identity() {
         let d = std::env::temp_dir().join(format!("melee_skin_netid_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        let mk = |id: &str, rel_file: &str, bytes: &[u8]| {
+        let mk = |id: &str, rel_file: &str, bytes: &[u8], (nm, nf): (i64, i64)| {
             let md = d.join(id);
             let full = md.join("files").join(rel_file);
             std::fs::create_dir_all(full.parent().unwrap()).unwrap();
             std::fs::write(&full, bytes).unwrap();
             let sha = melee_engine::skins_host::hex32(&melee_data::sysfiles::sha256(bytes));
-            let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"{rel_file}\", \"like\": 0, \"source\": {{\"nucleus_mod\": 1, \"nucleus_file\": 2, \"sha256\": \"{sha}\"}}}}]}}}}");
+            let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"{rel_file}\", \"like\": 0, \"source\": {{\"nucleus_mod\": {nm}, \"nucleus_file\": {nf}, \"sha256\": \"{sha}\"}}}}]}}}}");
             std::fs::write(md.join("mod.json"), mj).unwrap();
             sha
         };
-        let sha_ok = mk("skins-ok", "skins/ok/skin.dat", b"shareable-dat");
-        let sha_bad = mk("skins-bad", "skins/bad/skin.dat", b"local-dat");
-        let sha_disc = mk("skins-disc", "PlFxNr.dat", b"disc-dat");
+        let sha_ok = mk("skins-ok", "skins/ok/skin.dat", b"shareable-dat", (1, 2));
+        let sha_bad = mk("skins-bad", "skins/bad/skin.dat", b"local-dat", (1, 2));
+        let sha_disc = mk("skins-disc", "PlFxNr.dat", b"disc-dat", (1, 2));
+        // the same failing bytes as a local skin; and one that claims to be local but replaces a disc file
+        mk("skins-local-bad", "skins/bad/skin.dat", b"local-dat", (0, 0));
+        mk("skins-local-disc", "PlFxNr.dat", b"disc-dat", (0, 0));
         let mut cache = crate::skin_share::Cache::default();
         for sha in [&sha_ok, &sha_disc] {
             cache.entries.insert(sha.clone(), crate::skin_share::Entry { ok: true, note: "ok".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
@@ -3661,14 +3711,13 @@ mod skin_identity_tests {
         cache.entries.insert(sha_bad, crate::skin_share::Entry { ok: false, note: "fail".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
         cache.save(&d.join(".skins/verdicts.json"), crate::skin_share::SHARE_RULE);
 
-        let args_ok = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-ok".into()];
-        assert_eq!(mods_identity_mode(&args_ok, melee_data::netid::Mode::Force).unwrap(), (0, "no mods".into()));
-
-        let args_bad = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-bad".into()];
-        assert_ne!(mods_identity_mode(&args_bad, melee_data::netid::Mode::Force).unwrap().0, 0);
-
-        let args_disc = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-disc".into()];
-        assert_ne!(mods_identity_mode(&args_disc, melee_data::netid::Mode::Force).unwrap().0, 0);
+        let hash = |id: &str| mods_identity_mode(&["--mods".into(), d.display().to_string(), "--enable".into(), id.into()], melee_data::netid::Mode::Force).unwrap();
+        for id in ["skins-ok", "skins-local-bad"] {
+            assert_eq!(hash(id), (0, "no mods".into()), "{id}");
+        }
+        for id in ["skins-bad", "skins-disc", "skins-local-disc"] {
+            assert_ne!(hash(id).0, 0, "{id}");
+        }
 
         // a stage's look is only this machine's; the same file mounted by hand is checked
         for (id, none) in [("nucleus-5-stage-grnba", true), ("by-hand", false)] {

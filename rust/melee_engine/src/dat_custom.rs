@@ -16,7 +16,28 @@ use melee_types::{
 /// Sorted data offsets where something starts: every relocation target, every public, the end of the data.
 pub struct Bounds(pub Vec<u32>, pub usize);
 
+/// An article's state list is decoded with as many entries as its block holds when that is one of these, else as the C's
+/// array of eight.
+pub const STATE_LIST: core::ops::RangeInclusive<usize> = 8..=32;
+
 impl Bounds {
+    /// `raw`: the native address of the raw image's data.
+    pub fn of(dat: &melee_runtime::dat::DatArchive, raw: usize) -> Bounds {
+        let data = &dat.data;
+        let mut v: Vec<u32> = dat.publics.iter().map(|q| q.offset).collect();
+        v.push(data.len() as u32);
+        for &r in &dat.relocs {
+            if let Some(w) = data.get(r as usize..r as usize + 4) {
+                let t = u32::from_be_bytes(w.try_into().unwrap());
+                if (t as usize) < data.len() {
+                    v.push(t);
+                }
+            }
+        }
+        v.sort_unstable();
+        v.dedup();
+        Bounds(v, raw)
+    }
     /// Native address of data offset `off` in the RAW (big-endian, relocated) image of the archive.
     pub fn raw_addr(&self, off: u32) -> *mut c_void {
         (self.1 + off as usize) as *mut c_void
@@ -483,7 +504,7 @@ fn note_article_states(d: &mut GcDecoder<'_>, b: &Bounds, ta: u32) {
     }
     let Some(ts) = d.target(ta + 0xC) else { return };
     let cnt = (b.extent(ts) / 0x10) as usize;
-    if cnt >= 8 && cnt <= 32 {
+    if STATE_LIST.contains(&cnt) {
         let art = d.object::<melee_types::Article>(ta);
         let arr = d.ptr_array::<melee_types::ItemStateDesc>(ta + 0xC, cnt);
         unsafe { ARTICLE_STATES.with_borrow_mut(|x| x.push((art, arr, cnt))) };

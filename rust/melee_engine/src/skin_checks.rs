@@ -29,7 +29,8 @@ use std::path::{Path, PathBuf};
 /// is then discarded and redone on the next boot.
 /// 1 (Dec 13): first cached checks (archive::check_loadable, skin_guard::check after skin-envelope-crash).
 /// 2 (Dec 27): names longer than the file, and particle pictures that run past the end of the data, are refused.
-pub const CHECK_VERSION: u32 = 2;
+/// 3 (Dec 27): skin_guard::check takes a first weight just under 1 as a blend, as the draw does.
+pub const CHECK_VERSION: u32 = 3;
 
 const MAGIC: &str = "melee-skin-checks 1";
 /// The largest cache file read (a line per checked file; far under this).
@@ -53,7 +54,7 @@ pub struct CheckStore {
     version: String,
     entries: BTreeMap<(String, String), Verdict>,
     shas: HashMap<PathBuf, [u8; 32]>,
-    /// The entries this build asked for: only they are written back (a removed or re-exported skin's go).
+    /// The entries this build asked for: a whole build writes only them back (a removed or re-exported skin's go).
     used: std::collections::BTreeSet<(String, String)>,
     dirty: bool,
     /// Checks answered from the cache / run this build.
@@ -129,9 +130,9 @@ impl CheckStore {
     }
 
     /// Write the cache when this build changed it (temp file + rename; a failed write leaves the old file, which is
-    /// only a cache).
-    pub fn save(&mut self) {
-        let stale = self.entries.len() != self.used.len();
+    /// only a cache). `prune` drops the entries it did not ask for: only for a build that read every skin.
+    pub fn save(&mut self, prune: bool) {
+        let stale = prune && self.entries.len() != self.used.len();
         if stale {
             let used = &self.used;
             self.entries.retain(|k, _| used.contains(k));
@@ -208,7 +209,7 @@ mod tests {
         assert_eq!(s.verdict(&f, 1 << 20, "load\tj", || (Err("bad\nthing".into()), true)), Err("bad\nthing".into()));
         assert_eq!(s.verdict(&f, 1 << 20, "guard 0 j", || (Ok(3), true)), Ok(3));
         assert_eq!(s.verdict(&f, 1 << 20, "guard 1 j", || (Ok(0), false)), Ok(0));
-        s.save();
+        s.save(true);
         let mut w = CheckStore::load(&c, "v1");
         assert!(w.discarded.is_none());
         // the reason as written (tabs / newlines flattened), the uncacheable one run again

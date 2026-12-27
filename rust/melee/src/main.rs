@@ -37,6 +37,7 @@ mod data_home;
 mod firstrun;
 mod geno_suite;
 mod cosmetics;
+mod cosmetics_convert;
 mod slippi_menus;
 mod cosmetics_import;
 mod skin_exchange;
@@ -54,6 +55,7 @@ mod card_import;
 mod nucleus;
 mod nucleus_page_host;
 mod live_mods;
+mod part_choice;
 mod stage_looks;
 mod settings_overlay;
 mod setflow;
@@ -792,7 +794,7 @@ fn main_inner() -> ExitCode {
     }
     crate::skin_drawer::init();
     crate::nucleus_page_host::init();
-    if melee_modes::tu::nucleus_drawer::enabled() {
+    if melee_modes::tu::nucleus_drawer::enabled() || melee_modes::tu::looks::enabled() {
         unsafe { melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2 };
     }
     // the Slippi online menus are on by default in a player's play runs (slippi_menus.rs); agent and test runs keep
@@ -1134,6 +1136,15 @@ pub(crate) fn iso_path(args: &[String]) -> Result<String, String> {
     get("--iso").or_else(|| std::env::var("GW_ISO_VANILLA").ok()).ok_or_else(|| "no disc image: --iso or GW_ISO_VANILLA".to_string())
 }
 
+/// The skins a launch adds, each once a process on its own thread: the old Cosmetics skins (cosmetics_convert.rs; into
+/// the player's own mods folder, not a `--mods` one) and the site's approved seeds (skin_seed.rs).
+fn start_skins(mods: std::path::PathBuf, args: &[String]) {
+    if !args.iter().any(|a| a == "--mods") {
+        cosmetics_convert::start_at_launch(mods.clone(), iso_path(args).ok());
+    }
+    skin_seed::start_at_launch(Some(mods));
+}
+
 fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Overlay>, String> {
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let mods = mods::Mods::from_args(args)?;
@@ -1147,7 +1158,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
                 skin_guard::install(iso_path(args).ok());
                 melee_engine::skins_host::set_check_cache(Some(dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
                 stage_looks::start(&dir, None, iso_path(args).ok(), 0, Vec::new());
-                skin_seed::start_at_launch(Some(dir));
+                start_skins(dir, args);
                 return Ok(Some(Box::new(|path: &str| melee_engine::skins_host::lookup_live_file(path))));
             }
         }
@@ -1206,8 +1217,7 @@ fn engine_gdmods_overlay(args: &[String]) -> Result<Option<melee_engine::gcm::Ov
     skin_guard::install(iso_path(args).ok());
     // their per-file verdicts, cached by each file's SHA-256 beside the judge's (melee_engine skin_checks.rs)
     melee_engine::skins_host::set_check_cache(Some(m.dir.join(".skins").join("checks.txt")), skin_share::SHARE_RULE);
-    // the site's approved seed skins, once a process, on a background thread (skin_seed.rs; MELEE_SKIN_SEEDS=0 opts out)
-    skin_seed::start_at_launch(Some(m.dir.clone()));
+    start_skins(m.dir.clone(), args);
     stage_looks::start(&m.dir, mods::enabled_arg(args), iso_path(args).ok(), m.stages(), m.sounds());
     Ok(Some(Box::new(move |path: &str| m.lookup(path).and_then(|p| std::fs::read(p).ok()).or_else(|| melee_engine::skins_host::lookup_live_file(path)))))
 }

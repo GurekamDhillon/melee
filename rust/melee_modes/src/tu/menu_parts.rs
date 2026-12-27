@@ -4,6 +4,7 @@
 
 use super::mnevent::ext::{GObj_Create, GObj_InitUserData, HSD_GObjFree, HSD_GObjProc_RemoveProc, HSD_GObj_SetupProc, HSD_JObjClearFlagsAll, HSD_JObjSetFlagsAll};
 use super::mnmain::{line_sis, mn_804D6BB4};
+use super::nucleus_page::{fit, middle, rgba_to_gx};
 use core::ptr::null_mut;
 use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0};
@@ -144,6 +145,13 @@ impl Picture {
         let image_ptr = tiles.as_mut_ptr().cast();
         Picture { tiles, desc: Box::new(image_desc(image_ptr, w, h, format)) }
     }
+    /// The middle of a site's picture, in the shape `w` by `h`.
+    pub fn of_site(px: &[u8], w: usize, h: usize) -> Picture {
+        let (px, w, h) = middle(px, w, h);
+        let mut p = Picture::new(w, h, 6);
+        p.write(&rgba_to_gx(&px, w, h));
+        p
+    }
     /// `gx`: the bytes as GX reads them.
     pub fn write(&mut self, gx: &[u8]) {
         for (t, px) in self.tiles.iter_mut().zip(gx.chunks(64)) {
@@ -260,21 +268,39 @@ pub(super) fn width(s: &str) -> f32 {
     w as f32
 }
 
+/// A text whose box is too narrow is squeezed to this much of its width at most.
+const SQUEEZE: f32 = 0.62;
+
+/// `s` as a text of `font` shows it in `room` menu units, and the font for it: the letters get smaller, down to `least`;
+/// then the text's box (`room / font` wide, `default_fitting`) squeezes them; then it is cut.
+pub(super) fn fit_text(s: &str, room: f32, font: f32, least: f32) -> (String, f32) {
+    let whole = fit(s, 80);
+    let font = font.min(room / width(&whole).max(1.0)).max(least); // semantics: allow(menu drawing)
+    let fits = |t: &String| width(t) * font * SQUEEZE <= room;
+    let n = whole.len();
+    (std::iter::once(whole).chain((1..n).rev().map(|n| fit(s, n))).find(fits).unwrap_or_default(), font)
+}
+
 /// The description bar's line, in the scale of its text.
 pub(super) const LINE_W: f32 = 364.68332 * 256.0 / 179.0;
 
 /// `s` on one or two lines of the description bar: a new line for the second sentence, as the menu's own texts have it,
 /// or else in the middle. The bar squeezes a line that is a little too long, as it does the disc's.
 pub(super) fn wrap(s: &str) -> String {
+    wrap_to(s, LINE_W)
+}
+
+/// [`wrap`] for lines of another width.
+pub(super) fn wrap_to(s: &str, room: f32) -> String {
     if s.contains('\n') {
         return s.into();
     }
     let longest = |at: usize| width(&s[..at]).max(width(&s[at + 1..])); // semantics: allow(menu drawing)
     let breaks = || s.match_indices(' ').map(|(at, _)| at);
-    let sentence = breaks().filter(|&at| s[..at].ends_with('.')).last().filter(|&at| longest(at) <= LINE_W * 1.3);
+    let sentence = breaks().filter(|&at| s[..at].ends_with('.')).last().filter(|&at| longest(at) <= room * 1.3);
     let at = match sentence {
         Some(at) => at,
-        None if width(s) <= LINE_W => return s.into(),
+        None if width(s) <= room => return s.into(),
         None => match breaks().min_by(|&a, &b| longest(a).total_cmp(&longest(b))) {
             Some(at) => at,
             None => return s.into(),
@@ -330,6 +356,19 @@ mod tests {
         assert_eq!(width("AA"), 2.0 * width("A"));
         assert!(width("i") < width("W"));
         assert!(width("Fighters") < 8.0 * 32.0);
+    }
+
+    #[test]
+    fn smaller_then_squeezed_then_cut() {
+        let s = "Monochrome Animelee";
+        let w = width(s) * 0.04;
+        assert_eq!(fit_text(s, w * 1.01, 0.04, 0.03), (s.into(), 0.04));
+        let (t, font) = fit_text(s, w * 0.8, 0.04, 0.03);
+        assert!(t == s && font > 0.03 && font < 0.04);
+        assert_eq!(fit_text(s, w * 0.75 * 0.63, 0.04, 0.03), (s.into(), 0.03));
+        let (t, font) = fit_text(s, w * 0.75 * 0.6, 0.04, 0.03);
+        assert!(t.starts_with("Monochrome") && t.ends_with("...") && font == 0.03);
+        assert_eq!(fit_text(s, w * 0.63, 0.04, 0.04), (s.into(), 0.04)); // letters of one size
     }
 
     #[test]

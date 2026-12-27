@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A made-up SSBM Nucleus on 127.0.0.1, for running the mod browsers without the real site.
 
-    python fixture.py --port 8791 [--mods 120] [--slow-ms 0]
+    python fixture.py --port 8791 [--mods 120] [--slow-ms 0] [--costumes DIR] [--extra DIR]
     MELEE_NUCLEUS_API=http://127.0.0.1:8791 MELEE_NUCLEUS_DIR=<empty dir> melee play ...
 
 Serves what rust/melee/src/nucleus asks for: /mods (limit, cursor, updated_since), /mods/removed, /mods/<id> and the
@@ -12,7 +12,12 @@ Downloads, by the number after the title:
   Slow Waltz (6, 14, 22...)  a silent music file. 6 and 22 replace ending.hps, the rest howto.hps, so two of them can't
                              both be on. 14 takes about eight seconds. 22 breaks off half way the first time.
   Clean Character Select 13  a zip with a GD mod in it (mods/fixture-13), which replaces nothing.
-  costumes                   a file with a costume's name and no model: it installs, and the game does not take it.
+  costumes                   a file with a costume's name and no model: it installs, and the game does not take it. With
+                             --costumes DIR, DIR's file of that name (from your own disc) with the mod's number in it:
+                             a skin of its own, which works. 17 takes about four seconds.
+  Sunset Battlefield         with --costumes DIR and a GrNBa.dat in it: that file, with the mod's number in it.
+  --extra DIR                every file in DIR ("Pink Laser PlFx.dat") is a post of its own, 1001 and up, before the others.
+                             Its last word is a stage's, a fighter's or an effects file.
   everything else            404, so it fails. Patches can't be installed at all.
 
 The first rows in the default order (recently updated): 1 an 80-character title, 2 a Japanese title, 3 no picture,
@@ -23,6 +28,7 @@ import argparse
 import http.server
 import io
 import json
+import os
 import struct
 import time
 import urllib.parse
@@ -80,8 +86,25 @@ def costume(who):
     return struct.pack(">8I", 0x20 + 32 + 8 + len(name), 32, 0, 1, 0, 0, 0, 0) + bytes(32) + struct.pack(">II", 0, 0) + name
 
 
-def download(n):
+def extra(a):
+    return sorted(os.listdir(a.extra)) if a.extra else []
+
+
+def extra_mod(n, name, base):
+    title, last = name.rsplit(".", 1)[0].rsplit(" ", 1)
+    m = mod(3, base)
+    t = time.strftime("%Y-%m-%dT%H:%M:%S.000000Z", time.gmtime(START - n))
+    m |= {"id": n, "type": "stage_skin" if last.startswith("Gr") else "effects", "title": title, "created_at": t, "updated_at": t, "page_url": f"{base}/post/{n}", "screenshots": [f"{base}/pic/{n}.png"]}
+    m["files"][0] |= {"id": 10000 + n, "filename": name, "file_type": "stage_dat" if last.startswith("Gr") else "effect_dat"}
+    return m
+
+
+def download(n, costumes):
     typ, _, _, name, who = KINDS[(n - 1) % len(KINDS)]
+    if costumes and os.path.exists(f"{costumes}/{name}"):
+        with open(f"{costumes}/{name}", "rb") as f:
+            data = f.read()
+        return data[:0x14] + struct.pack(">I", n) + data[0x18:]  # the archive's version, which nothing reads
     if typ == "costume":
         return costume(who)
     if name == "waltz.hps":
@@ -120,25 +143,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         base = f"http://127.0.0.1:{a.port}"
         part = url.path.strip("/").split("/")
+        more_mods = extra(a)
+        one = lambda n: extra_mod(n, more_mods[n - 1001], base) if n > 1000 else mod(n, base)
         if part == ["mods"]:
             at, limit = int(q.get("cursor", 0)), int(q.get("limit", 100))
-            ids = [] if "updated_since" in q else range(1, a.mods + 1)
+            ids = [] if "updated_since" in q else [1001 + i for i in range(len(more_mods))] + list(range(1, a.mods + 1))
             more = at + limit < len(ids)
-            return self.json({"data": [mod(n, base) for n in ids[at:at + limit]], "next_cursor": str(at + limit) if more else None, "total": len(ids)})
+            return self.json({"data": [one(n) for n in ids[at:at + limit]], "next_cursor": str(at + limit) if more else None, "total": len(ids)})
         if part == ["mods", "removed"]:
             return self.json({"data": [], "next_cursor": None})
         if len(part) == 3 and part[0] == "mods" and part[2] == "download" and part[1].isdigit():
-            data = download(int(part[1]))
+            n = int(part[1])
+            if 0 <= n - 1001 < len(more_mods):
+                with open(f"{a.extra}/{more_mods[n - 1001]}", "rb") as f:
+                    return self.stream(n, f.read())
+            data = download(n, a.costumes)
             if data:
                 return self.stream(int(part[1]), data)
         n = part[-1].removesuffix(".png")
-        if len(part) == 2 and n.isdigit() and 0 < int(n) <= a.mods:
+        if len(part) == 2 and n.isdigit() and (0 < int(n) <= a.mods or 0 <= int(n) - 1001 < len(more_mods)):
             n = int(n)
             if part[0] == "mods":
-                return self.json({"data": mod(n, base)})
+                return self.json({"data": one(n)})
             if part[0] == "pic" and n != 3:
                 # portraits are tall, screenshots wide; 4 is cut short
-                data = png(n, 136, 188) if KINDS[(n - 1) % len(KINDS)][0] == "costume" else png(n, 320, 180)
+                data = png(n, 136, 188) if n <= 1000 and KINDS[(n - 1) % len(KINDS)][0] == "costume" else png(n, 320, 180)
                 return self.send(200, "image/png", data[:90] if n == 4 else data)
         self.send(404, "application/json", b"{}")
 
@@ -156,7 +185,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             for i in range(0, len(data) // 2 if broken else len(data), step):
                 self.wfile.write(data[i:i + step])
-                time.sleep(0.2 if n == 14 else 0)
+                time.sleep({14: 0.2, 17: 0.1}.get(n, 0))
         except ConnectionError:
             print(f"download {n} stopped by the game", flush=True)
 
@@ -175,6 +204,8 @@ if __name__ == "__main__":
     p.add_argument("--port", type=int, required=True)
     p.add_argument("--mods", type=int, default=120)
     p.add_argument("--slow-ms", type=int, default=0)
+    p.add_argument("--costumes")
+    p.add_argument("--extra")
     s = http.server.ThreadingHTTPServer(("127.0.0.1", p.parse_args().port), Handler)
     s.args, s.asked = p.parse_args(), set()
     print(f"fixture: {s.args.mods} mods on http://127.0.0.1:{s.args.port}", flush=True)

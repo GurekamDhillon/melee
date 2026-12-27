@@ -46,12 +46,14 @@ pub const BLOCKED: &[(&str, &str)] = &[
     // game at about tick 3038 of an items replay, a render assertion at pobj.rs:315 (`envelopemtx` null); found by
     // the skins-judge-v4 lane, Dec 13, a crash lane is on it. Remove this row once that fix lands.
     ("37f5d409832a55785ce2d46259a02f9fbc0272707bc832f25aa9b69d7029088d", "aborts the game in a match (pobj envelopemtx null)"),
+    #[cfg(test)]
+    ("a1848119fa6e49df55351f51779b5e784dce4c13805a8bb11d740c2b0749edc6", "nucleus/install.rs, a_blocked_skin_is_not_installed"),
 ];
 
 /// The mod folders (skin_store::mod_id) the blocked skins install as: main.rs leaves them out of the skin registry, so
-/// one installed before it was blocked cannot be worn (X / Y on the door) either.
+/// one installed before it was blocked cannot be worn (X / Y on the door) either, whether Nucleus or this machine made it.
 pub fn blocked_mod_ids() -> Vec<String> {
-    BLOCKED.iter().filter_map(|b| SkinSource::parse_hex(b.0)).map(|sha256| crate::skin_store::mod_id(&SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256, partner: None })).collect()
+    BLOCKED.iter().flat_map(|b| ["nucleus", "local"].map(|from| format!("skins-{from}-{}", &b.0[..16]))).collect()
 }
 
 /// Why `src` is blocked, if it is (its main file's hash is in [`BLOCKED`]).
@@ -164,7 +166,7 @@ pub enum Decision {
 /// The decision for a peer's skin message.
 pub fn decide(msg: &SkinsMsg, installed: &dyn Fn(&SkinSource) -> bool, approved: &dyn Approved) -> Decision {
     let Some(src) = msg.skin.map(source_of) else { return Decision::Standard };
-    if blocked(&src).is_some() {
+    if src.is_local() || !src.ids_ok() || blocked(&src).is_some() {
         return Decision::Standard;
     }
     if installed(&src) {
@@ -226,17 +228,23 @@ pub fn own_from_env() -> Option<SkinSource> {
 }
 
 /// At the lock-in: what the Slippi wire carries for costume `color` of external character `ck` (the skin's retail
-/// `like` colour) and the local skin to announce (a shareable sourced skin only).
+/// `like` colour) and the skin this side shows in the match (sourced, its skeleton passed; [`our_message`] says what the
+/// peer hears of it).
 pub fn at_lock(ck: u8, color: u8) -> (u8, Option<SkinSource>) {
     let wire = skins_host::RetailColorCK(ck as i32, color as i32).clamp(0, 255) as u8;
-    (wire, skins_host::ShownSourceCK(ck as i32, color as i32))
+    (wire, skins_host::OwnSourceCK(ck as i32, color as i32))
+}
+
+/// What a peer is told of our own skin: never a local one.
+fn our_message(port: u8, character: u8, colour: u8, own: Option<&SkinSource>) -> SkinsMsg {
+    SkinsMsg { version: melee_net::slippi::OUR_SKINS_VERSION, port, character, colour, skin: own.filter(|s| !s.is_local()).map(wire_of) }
 }
 
 /// This side's 0xDF for port `local_port` (0-based): sent only to a peer whose hello set the skins bit. True if sent.
 pub fn send_ours(cl: &mut melee_net::slippi::Client, local_port: u8, ck: u8, wire_colour: u8, own: Option<&SkinSource>) -> bool {
-    let m = SkinsMsg { version: melee_net::slippi::OUR_SKINS_VERSION, port: local_port, character: ck, colour: wire_colour, skin: own.map(wire_of) };
+    let m = our_message(local_port, ck, wire_colour, own);
     let sent = cl.send_our_skins(&m);
-    eprintln!("skins: our skin message {} ({})", if sent { "sent" } else { "not sent: the peer does not announce skins" }, own.map_or("retail".to_string(), |s| s.short()));
+    eprintln!("skins: our skin message {} ({})", if sent { "sent" } else { "not sent: the peer does not announce skins" }, m.skin.map_or("retail".to_string(), |w| source_of(w).short()));
     sent
 }
 
@@ -311,8 +319,11 @@ fn fetch_in_background(src: SkinSource, mods: Option<std::path::PathBuf>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Held by a test that puts a registry in the process.
+    pub(crate) static REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn src(n: u8, partner: bool) -> SkinSource {
         SkinSource { nucleus_mod: 12816, nucleus_file: 7000 + n as i64, sha256: [n; 32], partner: partner.then_some(PartnerSource { nucleus_file: 8000, sha256: [n ^ 0xFF; 32] }) }
@@ -335,7 +346,7 @@ mod tests {
         // the table is data: any hash in it, either case
         let up: &'static str = Box::leak(src(3, false).hex().to_uppercase().into_boxed_str());
         assert_eq!(blocked_in(&[(up, "why")], &src(3, false)), Some("why"));
-        assert_eq!(blocked_mod_ids(), ["skins-nucleus-37f5d409832a5578"]);
+        assert_eq!(blocked_mod_ids()[..2], ["skins-nucleus-37f5d409832a5578", "skins-local-37f5d409832a5578"]);
         // every row is a full SHA-256
         for b in BLOCKED {
             assert!(SkinSource::parse_hex(b.0).is_some(), "{}", b.0);
@@ -362,6 +373,18 @@ mod tests {
     fn decide_unapproved_not_installed_standard() {
         assert_eq!(decide(&msg(Some(src(3, false))), &|_| false, &list(&[src(4, false)])), Decision::Standard);
         assert_eq!(decide(&msg(None), &|_| true, &list(&[])), Decision::Standard);
+    }
+
+    #[test]
+    fn a_local_skin_is_mine_alone() {
+        let mine = SkinSource::local([7; 32], None);
+        assert_eq!(our_message(0, 2, 1, Some(&mine)), our_message(0, 2, 1, None));
+        assert_eq!(our_message(0, 2, 1, Some(&src(1, false))).skin, Some(wire_of(&src(1, false))));
+        // a peer that sends one anyway, even one installed here, and one with half an identity
+        let half = SkinSource { nucleus_file: 0, ..src(1, false) };
+        for s in [mine, half] {
+            assert_eq!(decide(&msg(Some(s)), &|_| true, &list(&[s])), Decision::Standard);
+        }
     }
 
     #[test]
@@ -416,8 +439,17 @@ mod tests {
 
     #[test]
     fn wire_colour_is_like_colour() {
+        let _one = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
         // no registry: a colour passes through, and no skin is announced
-        let (w, own) = at_lock(2, 3);
-        assert_eq!((w, own), (3, None));
+        assert_eq!(at_lock(2, 3), (3, None));
+        // my own converted skin: its retail colour on the wire, itself on my screen
+        let mine = SkinSource::local([7; 32], None);
+        let mut r = skins_host::Reg::default();
+        r.add(&skins_host::Costume { fk: 1, like: 2, source: Some(mine), shareable: true, ..Default::default() });
+        r.finalize(&|_| 4, &|_| None);
+        skins_host::install_for_test(Some(r));
+        let got = at_lock(2, 4);
+        skins_host::install_for_test(None);
+        assert_eq!(got, (2, Some(mine)));
     }
 }

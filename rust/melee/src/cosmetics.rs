@@ -183,7 +183,16 @@ impl<'a> Archive<'a> {
         }
     }
 
-    fn bytes(&self, at: u32, len: u32) -> Result<&'a [u8], String> {
+    /// Where something starts: the places pointers and symbols lead to, and the end.
+    pub fn bounds(&self) -> melee_engine::dat_custom::Bounds {
+        let mut starts: Vec<u32> = self.relocs.iter().filter_map(|&at| self.word(at).ok()).chain(self.roots.iter().map(|r| r.1)).collect();
+        starts.push(self.data.len() as u32);
+        starts.sort_unstable();
+        starts.dedup();
+        melee_engine::dat_custom::Bounds(starts, 0)
+    }
+
+    pub fn bytes(&self, at: u32, len: u32) -> Result<&'a [u8], String> {
         (at as usize).checked_add(len as usize).and_then(|e| self.data.get(at as usize..e)).ok_or_else(|| format!("a {len:#x}-byte object at {at:#x} past the data"))
     }
 
@@ -480,14 +489,20 @@ fn judge(a: &Archive, b: &Archive) -> Result<usize, String> {
         return Err("its joint trees differ from the costume's".into());
     }
     let share_root = ja.iter().find(|(n, _)| n.ends_with("_Share_joint")).map(|r| r.1);
+    let pairs: Vec<(u32, u32)> = ja.iter().zip(&jb).map(|(x, y)| (x.1, y.1)).collect();
+    walk(a, b, &pairs, share_root)
+}
+
+/// The number of joints when the trees under each pair of joints are the same to the simulation, else why not.
+pub(crate) fn walk(a: &Archive, b: &Archive, pairs: &[(u32, u32)], share_root: Option<u32>) -> Result<usize, String> {
     let mut w = Walk {
         a,
         b,
         fwd: HashMap::new(),
         rev: HashMap::new(),
-        // reversed: the trees are compared in name order
-        todo: ja.iter().zip(&jb).rev().map(|(x, y)| (x.1, y.1)).collect(),
-        roots: ja.iter().map(|r| r.1).collect(),
+        // reversed: the trees are compared in the order given
+        todo: pairs.iter().rev().copied().collect(),
+        roots: pairs.iter().map(|p| p.0).collect(),
         share_root,
         in_share: false,
         joints: 0,
@@ -617,6 +632,10 @@ pub fn boot(iso: &str) -> Option<Shared> {
     if let Ok(mut d) = melee_engine::gcm::Gcm::open(iso) {
         crate::cosmetics_import::apply_pictures(&mut |f| d.read(f).ok());
     }
+    // the old skins are slots of their own then (cosmetics_convert.rs)
+    if crate::cosmetics_convert::looks() {
+        return None;
+    }
     let root = dir();
     let skins = list(&root);
     let pick = chosen(&skins);
@@ -670,7 +689,7 @@ pub fn booted() -> Option<Shared> {
     BOOTED.get().and_then(|m| m.lock().unwrap().clone())
 }
 
-/// `melee cosmetics list|import|select|check`.
+/// `melee cosmetics list|import|select|portrait|check|unconvert`.
 pub fn cli(args: &[String]) -> std::process::ExitCode {
     use std::process::ExitCode;
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
@@ -683,11 +702,14 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
         Some("list") | None => {
             let skins = list(&root);
             let pick = chosen(&skins);
+            let made = crate::skin_store::player_mods_dir().and_then(|m| crate::cosmetics_convert::Record::load(&m).ok()).unwrap_or_default().items;
             println!("catalog {} ({} skins)", root.display(), skins.len());
             for s in &skins {
                 let on = pick.get(&s.slot).is_some_and(|n| n.eq_ignore_ascii_case(&s.name));
                 let pics: Vec<&str> = ["csp", "stock"].into_iter().filter(|k| s.path.with_extension(format!("{k}.png")).is_file()).collect();
-                println!("  {} {:<12} {}{}", if on { "*" } else { " " }, slot_file(&s.slot), s.name, if pics.is_empty() { String::new() } else { format!(" [{}]", pics.join(", ")) });
+                // the slot it became, or why it did not
+                let slot = made.iter().rfind(|i| i.file == crate::cosmetics_convert::file_of(s)).map_or(String::new(), |i| format!(" -> {}", i.made.as_ref().unwrap_or_else(|why| why)));
+                println!("  {} {:<12} {}{}{slot}", if on { "*" } else { " " }, slot_file(&s.slot), s.name, if pics.is_empty() { String::new() } else { format!(" [{}]", pics.join(", ")) });
             }
             for (slot, k, _) in crate::cosmetics_import::slot_pictures(&root) {
                 println!("    {:<12} {k} picture (portrait_{slot}={})", slot_file(&slot), crate::cfg::text(&format!("portrait_{slot}")).unwrap_or_else(|| "on".into()));
@@ -772,7 +794,20 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
             }
             if bad > 0 { ExitCode::from(2) } else { ExitCode::SUCCESS }
         }
-        Some(o) => fail(format!("unknown command '{o}' (list, import, select, portrait, check)")),
+        Some("unconvert") => {
+            let Some(mods) = crate::skin_store::player_mods_dir() else { return fail("no mods folder".into()) };
+            match crate::cosmetics_convert::unconvert(&mods) {
+                Ok(ids) => {
+                    ids.iter().for_each(|id| println!("moved {id} to .removed"));
+                    if crate::nucleus::install::subdirs(&mods).iter().any(|d| d.starts_with("skins-local-")) {
+                        println!("the rest go at the next launch: a game has them open");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e.to_string()),
+            }
+        }
+        Some(o) => fail(format!("unknown command '{o}' (list, import, select, portrait, check, unconvert)")),
     }
 }
 

@@ -156,9 +156,11 @@ pub fn apply_mix_settings() {
 fn driver_config() -> melee_audio::output::DriverConfig {
     let mut cfg = melee_audio::output::DriverConfig::from_lookup(false, &audio_lookup);
     if cfg.device_name.is_none() {
-        // the launcher's port-settings.ini `audio_device` (a WASAPI endpoint id) beats our own settings.cfg name; an
-        // id we cannot find falls back to the system default, with a log line either way
-        if let Some(id) = std::env::var("MELEE_AUDIO_DEVICE_ID").ok().filter(|v| !v.trim().is_empty()) {
+        // the launcher's port-settings.ini `audio_device` (a WASAPI endpoint id) counts until the player picked one in the
+        // game (System default is a pick: a saved empty name); an id we cannot find falls back to the system default,
+        // with a log line either way
+        let picked = crate::cfg::open().get_str("audio_device", 1, None).0;
+        if let Some(id) = std::env::var("MELEE_AUDIO_DEVICE_ID").ok().filter(|v| !picked && !v.trim().is_empty()) {
             let names = melee_audio::output::list_devices();
             let (name, why) = melee_platform::audio_endpoint::choose_device(&id, &names, &melee_platform::audio_endpoint::friendly_name);
             eprintln!("audio: {why}");

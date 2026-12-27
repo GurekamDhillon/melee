@@ -239,11 +239,13 @@ pub fn apply(args: &[String]) {
     };
     let mut set = Vec::new();
     for (k, v) in defaults(&home, login.as_deref()) {
-        if std::env::var_os(k).is_some_and(|x| !x.is_empty()) {
-            continue;
+        if !std::env::var_os(k).is_some_and(|x| !x.is_empty()) {
+            std::env::set_var(k, &v);
         }
-        std::env::set_var(k, v);
-        set.push(k);
+        // now, or before the log was open (dblclick.rs)
+        if std::env::var(k).is_ok_and(|x| x == v) {
+            set.push(k);
+        }
     }
     // the folder is the player's own config dir: logged as such, never the full path (it carries the user name)
     eprintln!("data home: the per-user melee-rs folder ({}){}", if set.is_empty() { "nothing to set: all given".to_string() } else { set.join(", ") }, note);

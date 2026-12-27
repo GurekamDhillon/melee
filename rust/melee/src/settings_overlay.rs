@@ -669,7 +669,6 @@ impl Overlay {
 
     /// The pages from the current settings; `volume` the live master volume.
     pub fn new(volume: i32) -> Overlay {
-        let onoff = [("Off", "off"), ("On", "on")];
         // Live: the presenter and the pacer take these at once (presentation only). Aspect ratio's 16:9 (widescreen) is
         // live in the renderer mode (the game's view hooks keep answering 4:3). MSAA is baked into every pipeline (the
         // sample count), so it waits for the next launch.
@@ -679,7 +678,7 @@ impl Overlay {
             window_row(),
             toggle("vsync", "VSync", true, true, "Off: present as fast as the cap allows."),
             choice("fps_cap", "Frame cap", &[("Off", "off"), ("60", "60"), ("120", "120"), ("144", "144"), ("165", "165"), ("240", "240")], "off", true, "Frames shown per second. The game always runs at 60."),
-            choice("interp", "Interpolation", &onoff, "off", true, "Drawn frames in between, for testing. Off: 60 a second."),
+            toggle("interp", "Interpolation", false, true, "Drawn frames in between, for testing. Off: 60 a second."),
             choice("interp_mode", "Interpolation mode", &[("Interpolate", "interpolate"), ("Extrapolate", "extrapolate")], "interpolate", true, "Extrapolate adds no latency."),
             quality_row(),
             choice("render_scale", "Render scale", &[("Auto", "auto"), ("1x", "1"), ("2x", "2"), ("3x", "3"), ("4x", "4"), ("6x", "6"), ("8x", "8")], "auto", true, "Times 480 lines. Auto follows the window."),
@@ -727,7 +726,7 @@ impl Overlay {
             toggle("early_inputs", "Early inputs", true, false, "Sends stick and button changes ahead of their frame."),
             // Slippi's optional codes (melee_core::codes), offline only (play.rs: never netplay or a replay)
             toggle("skip_results", "Skip results", false, false, "Offline VS: back to character select after each match."),
-            choice("frozen_stages", "Frozen stages", &[("Off", "off"), ("Stadium", "stadium"), ("All", "all")], "off", false, "Offline: still Stadium. All: Yoshi's, Dream Land, FD too."),
+            choice("frozen_stages", "Frozen stages", &[("Off", "off"), ("Stadium", "stadium"), ("All", "all")], "off", false, "Offline: Stadium frozen. All: Yoshi's, Dream Land, FD."),
             toggle("no_wobble", "Disable wobbling", false, false, "Offline: the Ice Climbers' 4th grab hit breaks the grab."),
             toggle("ledge_grab_limit", "Ledge grab limit", false, false, "Offline time-outs: more than 45 ledge grabs loses."),
             link_handler_row(),
@@ -868,6 +867,10 @@ impl Overlay {
         self.fill_devices();
         self.open = true;
         self.pages.retain(|p| p.name != "LADDER");
+        // only the game's own check answers "Check now"
+        for p in &mut self.pages {
+            p.rows.retain(|r| r.key != "check_updates_now");
+        }
         if let Some(s) = self.pages.iter_mut().find(|p| p.name == "SESSION") {
             s.rows.retain(|r| r.key == "quit");
             if let Some(r) = s.rows.first_mut() {
@@ -906,6 +909,7 @@ impl Overlay {
     /// The game's menu shows the rows of `page` from now on, or none.
     pub fn show(&mut self, page: Option<&str>) {
         self.menu = page.is_some_and(|p| self.select_page(p));
+        self.listen = None;
         if self.menu {
             self.fill_devices();
         }
@@ -921,7 +925,7 @@ impl Overlay {
         let text = |s: &str, max| if s.is_empty() { String::new() } else { fit(s, max) };
         let (value, now) = match r.key.as_str() {
             k if self.listening() == Some(k) => (self.prompt().into(), String::new()),
-            VOICE_METER => signal(),
+            VOICE_METER => signal().1,
             _ => (r.shown(), r.note.clone()),
         };
         // 90: the owner's sentence about replays, the one text longer than two lines
@@ -1161,20 +1165,14 @@ impl Overlay {
         let Some(r) = self.pages.iter().flat_map(|p| p.rows.iter()).find(|r| r.key == key) else { return None };
         let (key, value, live) = (r.key.clone(), r.stored(), r.live);
         let mut env = format!("MELEE_{}", key.to_ascii_uppercase());
-        let mut env_set = std::env::var_os(&env).is_some_and(|v| !v.is_empty());
-        // Aspect ratio: what the game started with (display.rs launch_env: `Display::apply` exports its own
-        // MELEE_WIDESCREEN). Its 16:9 is widescreen, so a launcher's MELEE_WIDESCREEN decides that part at the next
-        // launch when it disagrees with the pick (display.rs resolve_aspect)
+        let mut env_set = crate::display::launch_env(&key).is_some();
+        // Aspect ratio: its 16:9 is widescreen, so a launcher's MELEE_WIDESCREEN decides that part at the next launch when
+        // it disagrees with the pick (display.rs resolve_aspect)
         let aspect = (key == "aspect").then(|| melee_gx::render::PresentAspect::parse(&value).unwrap_or_default());
-        if let Some(a) = aspect {
-            env_set = crate::display::launch_env("aspect").is_some();
-            if !env_set {
-                if let Some(w) = crate::display::launch_env("widescreen") {
-                    if matches!(w.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true") != a.wide() {
-                        env = "MELEE_WIDESCREEN".into();
-                        env_set = true;
-                    }
-                }
+        if let (Some(a), Some(w), false) = (aspect, crate::display::launch_env("widescreen"), env_set) {
+            if matches!(w.trim().to_ascii_lowercase().as_str(), "1" | "on" | "yes" | "true") != a.wide() {
+                env = "MELEE_WIDESCREEN".into();
+                env_set = true;
             }
         }
         // the CONTROLS page's own rows live in its files (controls_page.rs), not settings.cfg
@@ -1452,11 +1450,11 @@ impl Overlay {
     /// Draw into `b` (gd-ui-v1 batch, band space 640x480, layer MODAL).
     pub fn draw(&mut self, b: &mut Batch, a: &mut Atlas) {
         let a = &*a;
+        let t = &theme::THEMES[0];
         if !self.open {
             self.last_quads = 0;
             if !self.voice_notice.is_empty() {
                 // Hero's muted notice: bottom left, one line, the theme's panel with a warm mark
-                let t = &theme::THEMES[0];
                 let mut p = Pen::new(0xFFFF);
                 p.layer = cmd::LAYER_MODAL;
                 let s = self.voice_notice;
@@ -1468,7 +1466,6 @@ impl Overlay {
             }
             if let Some(s) = self.ticker.as_deref().filter(|s| !s.is_empty()) {
                 // the closed overlay's strip: top right, one line, the theme's panel and accent
-                let t = &theme::THEMES[0];
                 let mut p = Pen::new(0xFFFF);
                 p.layer = cmd::LAYER_MODAL;
                 let w = a.measure(s, cmd::style(ROLE_VALUE)) + 20.0;
@@ -1480,7 +1477,6 @@ impl Overlay {
             return;
         }
         let q0 = b.len();
-        let t = &theme::THEMES[0];
         let mut p = Pen::new(0xFFFF);
         p.layer = cmd::LAYER_MODAL;
         let (w, h) = (350.0f32, 408.0f32);
@@ -1595,18 +1591,15 @@ impl Overlay {
             };
             b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, tag);
             if matches!(r.kind, Kind::Meter) {
-                // the microphone's level after gain; the threshold line in Open mic, the bar lit while over it
+                // the microphone's level after gain; the threshold line in Open mic
                 let cfg = melee_voice::settings();
-                let lv = if cfg.enabled { melee_voice::capture::mic_level() } else { 0.0 };
-                let open_mic = cfg.mode == 1;
-                let over = lv * 100.0 >= cfg.threshold as f32;
+                let ((level, lit), (now, why)) = signal();
                 let (mx, mw) = (x + 150.0, w - 170.0);
                 b.rect(&p, a, mx, ry + 2.0, mw, 8.0, div, 0.0);
-                b.rect(&p, a, mx, ry + 2.0, mw * lv.clamp(0.0, 1.0), 8.0, if !open_mic || over { accent } else { muted }, 0.0);
-                if open_mic {
+                b.rect(&p, a, mx, ry + 2.0, mw * level.clamp(0, 100) as f32 / 100.0, 8.0, if lit { accent } else { muted }, 0.0);
+                if cfg.mode == 1 {
                     b.rect(&p, a, mx + mw * cfg.threshold as f32 / 100.0 - 1.0, ry - 1.0, 2.0, 14.0, 0xF2C94CFF, 0.0);
                 }
-                let (now, why) = signal();
                 b.text(&p, a, x + 18.0, ry + 14.0, cmd::ROLE_LABEL, muted & 0xFFFF_FFA0, cmd::ALIGN_LEFT, w - 36.0, if why.is_empty() { &now } else { &why });
                 ry += pitch;
                 continue;
@@ -1638,17 +1631,26 @@ impl Overlay {
     }
 }
 
-/// The microphone's level after gain, with what Open mic does with it, and why there is none. Whoever shows it keeps the
-/// microphone open.
-fn signal() -> (String, String) {
+/// The microphone's level after gain, lit where it is loud enough; the same as text, and why there is none. Whoever shows
+/// it keeps the microphone open.
+fn signal() -> ((i32, bool), (String, String)) {
     let cfg = melee_voice::settings();
     if !cfg.enabled {
-        return ("Off".into(), "Voice chat is off.".into());
+        return ((0, false), ("Off".into(), "Voice chat is off.".into()));
     }
     melee_voice::capture::meter_keepalive();
     let level = (melee_voice::capture::mic_level() * 100.0) as i32;
-    let open = if cfg.mode != 1 { "" } else if level >= cfg.threshold { ", sending" } else { ", too quiet" };
-    (format!("{level}{open}"), melee_voice::capture::microphone_error())
+    let (lit, word) = heard(cfg.mode == 1, level >= cfg.threshold);
+    ((level, lit), (format!("{level}, {word}"), melee_voice::capture::microphone_error()))
+}
+
+/// What it takes for the others to hear it. Not whether they do now: voice chat may be muted, or no match running.
+fn heard(open_mic: bool, over: bool) -> (bool, &'static str) {
+    match (open_mic, over) {
+        (false, _) => (true, "hold key"),
+        (true, true) => (true, "loud enough"),
+        (true, false) => (false, "too quiet"),
+    }
 }
 
 /// The gd-ui keyboard events as pad edges (Enter A, Escape B, the arrows the D-pad, Tab R).
@@ -1717,6 +1719,10 @@ mod tests {
                 assert_eq!(fit(shown, 16), shown.replace(['(', ')'], ""), "{}", r.key);
             }
         }
+        for (open_mic, over) in [(false, false), (true, false), (true, true)] {
+            let s = format!("100, {}", heard(open_mic, over).1);
+            assert_eq!(fit(&s, 16), s);
+        }
     }
 
     #[test]
@@ -1729,6 +1735,30 @@ mod tests {
         let l = o.lines("GAME").into_iter().find(|l| l.key == "ledge_grab_limit").unwrap();
         std::env::remove_var("MELEE_LEDGE_GRAB_LIMIT");
         assert_eq!(l.help, "A launch option sets this one.");
+    }
+
+    /// The game hands its own answers down at the start: they are no launch options of the player's.
+    #[test]
+    fn a_start_sets_no_launch_options() {
+        crate::display::Display::resolve(&[], &mut |_| None).unwrap().apply();
+        let mut o = Overlay::new(40);
+        o.save = false;
+        // the online menus' runs cannot switch it on: it waits
+        crate::play_net::sync_interp_row(&mut o, true);
+        let help = o.lines("VIDEO").into_iter().find(|l| l.key == "interp").unwrap().help;
+        assert!(help.starts_with("Next launch: ") && help.len() <= 70 && melee_modes::tu::nucleus_page::drawable(&help) == help, "{help}");
+        for key in ["vsync", "fps_cap", "interp", "render_scale", "aspect", "msaa"] {
+            o.notice = None;
+            assert!(o.step_row(key, 1));
+            assert!(o.notice.iter().all(|n| n.0 == "saved: next launch"), "{key}: {:?}", o.notice);
+        }
+    }
+
+    /// The launcher's window has no game to answer "Check now".
+    #[test]
+    fn the_window_leaves_out_check_now() {
+        let has = |o: &Overlay| o.row_state("check_updates_now").is_some();
+        assert!(has(&Overlay::new(40)) && !has(&Overlay::new(40).into_window(None)));
     }
 
     #[test]

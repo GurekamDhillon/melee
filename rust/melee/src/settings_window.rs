@@ -12,11 +12,11 @@
 //!   exit (both: exit 0). We wait before any window or GPU device exists, so a standby copy costs nothing while it
 //!   waits (his keeps a drawn window ready; ours opens in the time a window and a device take).
 //!
-//! Settings: on open his `port-settings.ini` is read and its display / audio values copied into our settings.cfg
-//! (and audio.cfg's volume), so the rows show what both engines will use. Each change is written to settings.cfg by
-//! the overlay as in game, and the keys his file shares (port_ini.rs) to his file at once, every other line of it
-//! untouched. The CONTROLS page (controls_page.rs) writes the keyboard table and `rumble` to the same file (its
-//! `key_*` lines only) and the gamepad layouts to controllers.ini; this window's copy of his file is read again after.
+//! Settings: on open his `port-settings.ini` is read; its display / audio values show where the player saved none of
+//! ours, as in a game he starts (launcher_compat.rs). Each change is written to settings.cfg by the overlay as in game,
+//! and the keys his file shares (port_ini.rs) to his file at once, every other line of it untouched. The CONTROLS page
+//! (controls_page.rs) writes the keyboard table and `rumble` to the same file (its `key_*` lines only) and the gamepad
+//! layouts to controllers.ini; this window's copy of his file is read again after.
 //!
 //! The pads: nothing reads the GC adapter while waiting in standby (a game beside the launcher owns it); once shown,
 //! the controllers and the keyboard (arrows, Enter, Escape, Tab) drive the panel.
@@ -50,27 +50,6 @@ pub fn parse(args: &[String]) -> Opts {
         tab: get("--settings-tab"),
         standby: get("--settings-standby").and_then(|v| v.parse().ok()).filter(|&p| p != 0),
     }
-}
-
-/// Copy his file's shared values into settings.cfg / audio.cfg (only where they differ). Returns the volume.
-pub fn sync_from_port(ini: &PortIni) -> i32 {
-    let mut vol = melee_audio::output::load_volume();
-    let mut s = melee_data::settings::Settings::new(melee_data::settings::default_path());
-    for (k, v) in port_ini::from_port(ini) {
-        if k == "volume" {
-            let n: i32 = v.parse().unwrap_or(vol);
-            if n != vol {
-                vol = n;
-                let _ = melee_audio::output::save_volume(n);
-            }
-        } else if k == "widescreen" {
-            // his widescreen is the Aspect ratio's 16:9: both of our keys follow it (only where it changes the entry)
-            crate::display::save_widescreen_choice(v == "1");
-        } else if crate::cfg::text(&k).as_deref() != Some(v.as_str()) {
-            s.set_str(&k, &v);
-        }
-    }
-    vol
 }
 
 const KEY_CODES: &[(&str, u32)] = &[("a", 1), ("enter", 1), ("b", 2), ("esc", 2), ("up", 4), ("down", 5), ("left", 6), ("right", 7), ("tab", 8)];
@@ -349,8 +328,11 @@ pub fn run(args: &[String]) -> ExitCode {
     if let (Some(p), None) = (opts.ini.as_ref(), std::env::var_os("MELEE_PORT_SETTINGS").filter(|v| !v.is_empty())) {
         std::env::set_var("MELEE_PORT_SETTINGS", p);
     }
-    let vol = sync_from_port(&ini);
-    let mut o = Overlay::new(vol).into_window(opts.tab.as_deref());
+    // his file as a game he starts takes it: where the player saved none of ours
+    for (k, v) in crate::launcher_compat::map_settings(&ini.pairs()).into_iter().filter(|(k, _)| k.starts_with("MELEE_DEFAULT_")) {
+        std::env::set_var(k, v);
+    }
+    let mut o = Overlay::new(melee_audio::output::load_volume()).into_window(opts.tab.as_deref());
     o.refresh_msaa();
     // "Window size" only for a windowed game (the saved Fullscreen; the row follows that row's changes below)
     o.show_window_row(crate::cfg::text("fullscreen").and_then(|v| melee_platform::FullscreenMode::parse(&v)).unwrap_or(melee_platform::FullscreenMode::Off) == melee_platform::FullscreenMode::Off);

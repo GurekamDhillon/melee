@@ -1740,7 +1740,7 @@ impl RetailPlay {
                             self.video.push((c.key.clone(), c.value.clone()));
                         }
                         "fps_cap" => p.fps_cap = Some(c.value.parse().unwrap_or(0.0)),
-                        _ => p.interp = Some(c.value == "on"),
+                        _ => p.interp = Some(on),
                     }
                 }
                 "interp_mode" | "render_scale" | "anisotropy" => self.video.push((c.key.clone(), c.value.clone())),

@@ -57,20 +57,19 @@ mod tests {
     use melee_platform::{controls::Device, profiles::Family};
     use melee_types::PADStatus;
 
-    /// Every key in order; numbered rows (ports, buttons) stand once, without the number.
+    /// Every key in order.
     const HOMES: [&str; 7] = [
         "aspect fullscreen window vsync fps_cap interp interp_mode video_quality render_scale msaa anisotropy",
         "volume music sfx audio_device audio_mode audio_buffer_ms voice_enabled voice_muted voice_mute_key voice_device voice_mode voice_dpad_down voice_key voice_meter voice_gain voice_threshold voice_test voice_volume voice_range",
         "overlay input_display lcancel_indicator no_screen_shake",
         "skip_intro input_delay online_delay early_inputs skip_results frozen_stages no_wobble ledge_grab_limit link_handler tournament_mode check_updates check_updates_now quit",
-        "rumble pad_port ctl_poll ctl_recal ctl_device ctl_live ctl_calib ctl_remap ctl_bind_ ctl_reset",
+        "rumble pad_port1 pad_port2 pad_port3 pad_port4 ctl_poll ctl_recal ctl_device ctl_live ctl_calib ctl_remap ctl_bind_0 ctl_bind_1 ctl_bind_2 ctl_bind_3 ctl_bind_4 ctl_bind_5 ctl_bind_6 ctl_bind_7 ctl_bind_8 ctl_bind_9 ctl_bind_10 ctl_bind_11 ctl_reset",
         "chat_mode chat_time chat_hide_words chat_feed_size chat_feed_pos chat_css_show chat_pad_layout",
         "ladder_account ladder_status save_my_replays",
     ];
 
     fn keys(lines: &[Line]) -> String {
-        let mut k: Vec<&str> = lines.iter().map(|l| l.key.trim_end_matches(|c: char| c.is_ascii_digit())).collect();
-        k.dedup();
+        let mut k: Vec<&str> = lines.iter().map(|l| &*l.key).collect();
         k.retain(|k| !k.starts_with("portrait_")); // one per folder of pictures
         k.retain(|k| !k.starts_with("skin_")); // until the skins plan's Task 8
         k.join(" ")

@@ -9,10 +9,9 @@
 //!
 //! * the disc is `--iso`;
 //! * `port-settings.ini` (`key value` lines) gives the display (`fullscreen`, `exclusivefullscreen`, `widescreen`,
-//!   `truewidescreen`, `window`, `scale`, `msaa`, `vsync`) and the master `volume`; each lands in the `MELEE_<KEY>`
-//!   variable the display and audio layers read, unless that variable is already set (the environment still wins, then
-//!   the launcher's settings, then settings.cfg, then the default). `--volume N` and the display flags of the Source
-//!   Port's command line override the file;
+//!   `truewidescreen`, `window`, `scale`, `msaa`, `vsync`) and the master `volume`; each is a `MELEE_DEFAULT_<KEY>`,
+//!   which counts where the player saved nothing in the game (his file does not say which of the two is newer).
+//!   `--volume N` and the display flags of the Source Port's command line are `MELEE_<KEY>`s, which win;
 //! * `--card-dir <..\User\GC\CardA>` puts our card beside it, in `<..\User\GC>\RustPort` (`MELEE_CARD_PATH`): our
 //!   card is a `USA\Card A` tree of .gci files, the launcher's folder holds the Source Port's own files, so the two
 //!   never write each other's saves;
@@ -75,7 +74,7 @@ fn on(v: &str) -> bool {
     v.trim().parse::<i64>().map_or(false, |n| n != 0)
 }
 
-/// The launcher's settings mapped onto our `MELEE_<KEY>` names (display.rs, melee_audio output.rs).
+/// The launcher's settings mapped onto our `MELEE_DEFAULT_<KEY>` names (display.rs, melee_audio output.rs).
 pub fn map_settings(kv: &[(String, String)]) -> Vec<(String, String)> {
     map_settings_notes(kv).0
 }
@@ -129,33 +128,33 @@ pub fn map_settings_notes(kv: &[(String, String)]) -> (Vec<(String, String)>, Ve
     let mut out = Vec::new();
     if let Some(fs) = get("fullscreen") {
         let mode = if !on(fs) { "off" } else if get("exclusivefullscreen").is_some_and(on) { "exclusive" } else { "borderless" };
-        out.push(("MELEE_FULLSCREEN".into(), mode.into()));
+        out.push(("MELEE_DEFAULT_FULLSCREEN".into(), mode.into()));
     }
     if get("widescreen").is_some() || get("truewidescreen").is_some() {
         let ws = get("widescreen").is_some_and(on) || get("truewidescreen").is_some_and(on);
-        out.push(("MELEE_WIDESCREEN".into(), (ws as u8).to_string()));
+        out.push(("MELEE_DEFAULT_WIDESCREEN".into(), (ws as u8).to_string()));
     }
     if let Some(w) = get("window").filter(|w| w.contains(['x', 'X'])) {
-        out.push(("MELEE_WINDOW".into(), w.to_string()));
+        out.push(("MELEE_DEFAULT_WINDOW".into(), w.to_string()));
     }
     // the Source Port's internal resolution multiplier (efb_scale); 0 or below is its automatic choice
     let scale = get("scale").and_then(|s| s.trim().parse::<i64>().ok());
     if let Some(s) = scale {
-        out.push(("MELEE_RENDER_SCALE".into(), if s <= 0 { "auto".into() } else { s.min(8).to_string() }));
+        out.push(("MELEE_DEFAULT_RENDER_SCALE".into(), if s <= 0 { "auto".into() } else { s.min(8).to_string() }));
     }
     if let Some(a) = get("ssaa") {
         let (r, note) = ssaa_render_scale(a, scale);
         notes.extend(note);
         if let Some(r) = r {
-            out.retain(|(k, _)| k != "MELEE_RENDER_SCALE");
-            out.push(("MELEE_RENDER_SCALE".into(), r.to_string()));
+            out.retain(|(k, _)| k != "MELEE_DEFAULT_RENDER_SCALE");
+            out.push(("MELEE_DEFAULT_RENDER_SCALE".into(), r.to_string()));
         }
     }
     if let Some(f) = get("fps") {
         match fps_cap_value(f) {
             Ok(Some(c)) => {
                 notes.push(format!("fps {} -> fps cap {c} (presented frames only; the game stays at 60 Hz, no interpolation)", f.trim()));
-                out.push(("MELEE_FPS_CAP".into(), c));
+                out.push(("MELEE_DEFAULT_FPS_CAP".into(), c));
             }
             Ok(None) => {}
             Err(why) => notes.push(format!("fps {}: {why}", f.trim())),
@@ -163,13 +162,13 @@ pub fn map_settings_notes(kv: &[(String, String)]) -> (Vec<(String, String)>, Ve
     }
     if let Some(m) = get("msaa").and_then(|s| s.trim().parse::<u32>().ok()) {
         let m = [8, 4, 2, 1].into_iter().find(|&n| m >= n).unwrap_or(1);
-        out.push(("MELEE_MSAA".into(), m.to_string()));
+        out.push(("MELEE_DEFAULT_MSAA".into(), m.to_string()));
     }
     if let Some(v) = get("vsync") {
-        out.push(("MELEE_VSYNC".into(), if on(v) { "on" } else { "off" }.into()));
+        out.push(("MELEE_DEFAULT_VSYNC".into(), if on(v) { "on" } else { "off" }.into()));
     }
     if let Some(v) = get("volume").and_then(|s| s.trim().parse::<i32>().ok()) {
-        out.push(("MELEE_VOLUME".into(), v.clamp(0, 100).to_string()));
+        out.push(("MELEE_DEFAULT_VOLUME".into(), v.clamp(0, 100).to_string()));
     }
     // His `audio_device` is a WASAPI endpoint id (empty = the system default), not a name our output can open: it goes
     // on as MELEE_AUDIO_DEVICE_ID and the audio boot turns it into a device name (audio.rs, audio_endpoint::choose_device).
@@ -178,7 +177,7 @@ pub fn map_settings_notes(kv: &[(String, String)]) -> (Vec<(String, String)>, Ve
     }
     // Hero's "Music" slider (pc_settings `music`, 0..100).
     if let Some(v) = get("music").and_then(|s| s.trim().parse::<i32>().ok()) {
-        out.push(("MELEE_MUSIC".into(), v.clamp(0, 100).to_string()));
+        out.push(("MELEE_DEFAULT_MUSIC".into(), v.clamp(0, 100).to_string()));
     }
     // the adapter keeps reading with the window in the background (melee_platform PadSystem::background_input)
     if let Some(v) = get("backgroundinput") {
@@ -662,14 +661,14 @@ mod tests {
         assert!(p.play_args[4].starts_with("C:\\g\\Replays\\RustPort\\melee-") && p.play_args[4].ends_with(".mrpl"));
         assert_eq!(p.play_args[5..], s(&["--slp", "auto", "--quit-after-matches", "1"]));
         let env = |k: &str| p.env.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str());
-        assert_eq!(env("MELEE_FULLSCREEN"), Some("borderless"));
-        assert_eq!(env("MELEE_WIDESCREEN"), Some("1"));
-        assert_eq!(env("MELEE_WINDOW"), Some("1600x1200"));
-        assert_eq!(env("MELEE_RENDER_SCALE"), Some("3"));
-        assert_eq!(env("MELEE_MSAA"), Some("4"));
-        assert_eq!(env("MELEE_VSYNC"), Some("off"));
-        assert_eq!(env("MELEE_VOLUME"), Some("40"));
-        assert_eq!(env("MELEE_MUSIC"), Some("25"));
+        assert_eq!(env("MELEE_DEFAULT_FULLSCREEN"), Some("borderless"));
+        assert_eq!(env("MELEE_DEFAULT_WIDESCREEN"), Some("1"));
+        assert_eq!(env("MELEE_DEFAULT_WINDOW"), Some("1600x1200"));
+        assert_eq!(env("MELEE_DEFAULT_RENDER_SCALE"), Some("3"));
+        assert_eq!(env("MELEE_DEFAULT_MSAA"), Some("4"));
+        assert_eq!(env("MELEE_DEFAULT_VSYNC"), Some("off"));
+        assert_eq!(env("MELEE_DEFAULT_VOLUME"), Some("40"));
+        assert_eq!(env("MELEE_DEFAULT_MUSIC"), Some("25"));
         assert_eq!(env("MELEE_SLP_DIR"), Some(r"C:\g\Replays"));
         assert_eq!(env("MELEE_CARD_PATH"), Some(Path::new("C:\\g\\User\\GC").join("RustPort").display().to_string().as_str()));
         assert!(env("MELEE_LOG_FILE").unwrap().ends_with("melee_port.log"));
@@ -680,8 +679,8 @@ mod tests {
     fn command_line_beats_the_file_and_mods_are_refused() {
         let p = plan(&s(&["--iso", "a", "--settings-path", "s", "--volume", "7", "--mod-iso", "m.iso", "--p2p-port", "5000"]), Path::new("."), &|_| Some("volume 90\nwindow follow\nscale 0\n".into()));
         assert_eq!(p.env.iter().find(|(k, _)| k == "MELEE_VOLUME").unwrap().1, "7");
-        assert_eq!(p.env.iter().find(|(k, _)| k == "MELEE_RENDER_SCALE").unwrap().1, "auto");
-        assert!(!p.env.iter().any(|(k, _)| k == "MELEE_WINDOW"));
+        assert_eq!(p.env.iter().find(|(k, _)| k == "MELEE_DEFAULT_RENDER_SCALE").unwrap().1, "auto");
+        assert!(!p.env.iter().any(|(k, _)| k.ends_with("WINDOW")));
         assert_eq!(p.refused.len(), 1);
         assert!(p.refused[0].starts_with("--mod-iso m.iso ("), "{:?}", p.refused);
         assert!(p.play_args.windows(2).any(|w| w[0] == "--p2p-port" && w[1] == "5000"), "{:?}", p.play_args);
@@ -708,8 +707,7 @@ vsync 0
 ".into()));
         assert_eq!(p.play_args, s(&[SETTINGS_WINDOW, "--settings-standby", "12", "--settings-tab", "audio", "--settings-path", "x"]));
         let env = |k: &str| p.env.iter().find(|(a, _)| a == k).map(|(_, v)| v.clone());
-        assert_eq!(env("MELEE_VOLUME"), None, "the panel's values never become overrides");
-        assert_eq!(env("MELEE_VSYNC"), None);
+        assert!(!p.env.iter().any(|(k, _)| k.ends_with("VOLUME") || k.ends_with("VSYNC")), "the panel reads the file itself, once it is shown");
         assert!(env("MELEE_LOG_FILE").unwrap().ends_with("melee_settings.log"));
     }
 
@@ -724,7 +722,7 @@ vsync 0
         assert!(fps_cap_value("29").is_err() && fps_cap_value("abc").is_err(), "his reader ignores these");
         let m = |ini: &str| map_settings_notes(&parse_settings(ini));
         let (env, notes) = m("fps 240\n");
-        assert_eq!(env, vec![("MELEE_FPS_CAP".to_string(), "240".to_string())]);
+        assert_eq!(env, vec![("MELEE_DEFAULT_FPS_CAP".to_string(), "240".to_string())]);
         assert!(notes[0].contains("no interpolation"), "{notes:?}");
         let (env, notes) = m("fps -1\n");
         assert!(env.is_empty() && notes[0].contains("follows the display"), "{notes:?}");
@@ -756,10 +754,10 @@ vsync 0
         // out of his 1..4: ignored
         assert_eq!(ssaa_render_scale("9", Some(2)).0, None);
         let (env, notes) = map_settings_notes(&parse_settings("scale 2\nssaa 2\n"));
-        assert_eq!(env.iter().filter(|(k, _)| k == "MELEE_RENDER_SCALE").map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["4"]);
+        assert_eq!(env.iter().filter(|(k, _)| k == "MELEE_DEFAULT_RENDER_SCALE").map(|(_, v)| v.as_str()).collect::<Vec<_>>(), ["4"]);
         assert!(notes[0].contains("render scale 4"), "{notes:?}");
         let (env, _) = map_settings_notes(&parse_settings("ssaa 4\nscale 0\n"));
-        assert_eq!(env.iter().find(|(k, _)| k == "MELEE_RENDER_SCALE").unwrap().1, "auto");
+        assert_eq!(env.iter().find(|(k, _)| k == "MELEE_DEFAULT_RENDER_SCALE").unwrap().1, "auto");
     }
 
     #[test]

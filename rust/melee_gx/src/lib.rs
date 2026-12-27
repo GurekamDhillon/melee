@@ -39,5 +39,11 @@ pub mod ui;
 pub mod vfx;
 pub mod ui_font;
 
+/// A video setting of this run: what `melee play` resolved (`MELEE_RUN_<KEY>`, display.rs), else the variable itself (the
+/// tools and tests). Two names, so that a `MELEE_<KEY>` is always the player's.
+pub fn run_setting(key: &str) -> Option<String> {
+    std::env::var(format!("MELEE_RUN_{key}")).or_else(|_| std::env::var(format!("MELEE_{key}"))).ok()
+}
+
 pub use api::{Gx, GxColor, GxLightObj};
 pub use resources::GxData;

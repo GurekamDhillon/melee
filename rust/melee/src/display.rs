@@ -1,9 +1,10 @@
 //! `melee play` display options: widescreen, fullscreen, window size, render scale, MSAA, vsync.
 //!
 //! Each option is resolved as: the command-line flag, else the environment (`MELEE_<KEY>`), else `settings.cfg`
-//! beside the executable (`MELEE_SETTINGS_CFG` moves it; the C build's key=value file, see cfg.rs), else the default.
-//! `--save-display` writes the resolved values back to settings.cfg. The result is exported to the environment so
-//! the layers below (melee_gx's renderer, melee_platform's presenter) read one answer.
+//! beside the executable (`MELEE_SETTINGS_CFG` moves it; the C build's key=value file, see cfg.rs), else what our own
+//! start files say (`MELEE_DEFAULT_<KEY>`: dblclick.rs, launcher_compat.rs), else the default. `--save-display` writes
+//! the resolved values back to settings.cfg. The layers below (melee_gx's renderer, melee_platform's presenter) read
+//! one answer (`melee_gx::run_setting`).
 //!
 //! None of these reach the simulation: the headless engine (golden, gate) installs fixed view values of its own, and
 //! the windowed view hooks (melee_engine view.rs) only shape cameras' projections and the render target, as the C
@@ -24,8 +25,7 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
   --msaa 1|2|4|8                   multisample anti-aliasing of the EFB pass (falls back to what the GPU supports).
                                    Key `msaa`, default 1 (off; auto render scale already supersamples small windows).
   --anisotropy 1|2|4|8|16          anisotropic filtering of the game's textures (presentation only; capped at what the
-                                   GPU supports; off in low-spec mode). Key `anisotropy`, default 16 (exported to the
-                                   renderer as MELEE_ANISO, which it replaces).
+                                   GPU supports; off in low-spec mode). Key `anisotropy`, default 16.
   --vsync on|off                   Key `vsync`, default on.
   --widescreen-mode renderer|camera
                                    how widescreen widens: `renderer` (default) widens perspective draws in the
@@ -133,7 +133,7 @@ impl Display {
         let has = |k: &str| args.iter().any(|a| a == k);
         let bad = |k: &str, v: &str| format!("display: bad {k} value '{v}' (see melee play --help)");
         let aspect = resolve_aspect(args, file, env)?;
-        let mut lookup = |k: &str| env(k).or_else(|| file(k));
+        let mut lookup = |k: &str| env(k).or_else(|| file(k)).or_else(|| env(&format!("default_{k}")));
         let widescreen = aspect.wide();
         let fs_flag = args.iter().find_map(|a| {
             if a == "--fullscreen" {
@@ -260,22 +260,9 @@ impl Display {
 
     /// Export to the environment the lower layers read, and to melee_engine's view state.
     pub fn apply(&self) {
-        std::env::set_var("MELEE_WIDESCREEN", if self.widescreen { "1" } else { "0" });
-        match self.render_scale {
-            Some(n) => std::env::set_var("MELEE_RENDER_SCALE", n.to_string()),
-            None => std::env::remove_var("MELEE_RENDER_SCALE"),
+        for (k, v) in self.rows() {
+            std::env::set_var(format!("MELEE_RUN_{}", k.to_ascii_uppercase()), v);
         }
-        // the renderer's own names (not MELEE_MSAA and MELEE_ANISOTROPY, the settings keys' overrides: the settings would
-        // then read every later change as overridden by the environment)
-        std::env::set_var("MELEE_SAMPLES", self.msaa.to_string());
-        std::env::set_var("MELEE_ANISO", self.anisotropy.to_string());
-        std::env::set_var("MELEE_VSYNC", if self.vsync { "on" } else { "off" });
-        std::env::set_var("MELEE_WIDESCREEN_MODE", if self.camera_widescreen { "camera" } else { "renderer" });
-        std::env::set_var("MELEE_FPS_CAP", self.fps_cap.to_string());
-        std::env::set_var("MELEE_VRR", &self.vrr);
-        std::env::set_var("MELEE_INTERP", if self.interp { "1" } else { "0" });
-        std::env::set_var("MELEE_INTERP_MODE", if self.extrapolate { "extrapolate" } else { "interpolate" });
-        std::env::set_var("MELEE_FRAME_LATENCY", self.frame_latency.to_string());
         melee_engine::view::set_camera_mode(self.camera_widescreen);
         melee_engine::view::set_widescreen(self.widescreen);
         melee_engine::view::set_window(self.window.0, self.window.1);
@@ -305,18 +292,9 @@ impl Display {
     }
 }
 
-/// `MELEE_<KEY>` from the environment the process started with (an empty value is no value, as cfg.rs reads it).
-/// `MELEE_ASPECT` and `MELEE_WIDESCREEN` are read once, before [`Display::apply`] exports its own `MELEE_WIDESCREEN`:
-/// a setting the player changes in game is then compared with what really overrides it, not with the launch's answer.
+/// `MELEE_<KEY>`: the player's, or a launcher's command line (an empty value is no value, as cfg.rs reads it).
 pub fn launch_env(k: &str) -> Option<String> {
-    static FIRST: std::sync::OnceLock<[Option<String>; 2]> = std::sync::OnceLock::new();
-    let read = |k: &str| std::env::var(format!("MELEE_{}", k.to_ascii_uppercase())).ok().filter(|v| !v.trim().is_empty());
-    let first = FIRST.get_or_init(|| [read("aspect"), read("widescreen")]);
-    match k {
-        "aspect" => first[0].clone(),
-        "widescreen" => first[1].clone(),
-        _ => read(k),
-    }
+    std::env::var(format!("MELEE_{}", k.to_ascii_uppercase())).ok().filter(|v| !v.trim().is_empty())
 }
 
 /// settings.cfg alone (no environment), by key; an empty value is unset.
@@ -338,7 +316,8 @@ fn file_lookup() -> impl FnMut(&str) -> Option<String> {
 ///      this row has it alone (widescreen=1, or 0 = 4:3), or with an `aspect` from the a8 row (widescreen=1 and any
 ///      aspect was a wide match: 16:9; widescreen=0 keeps that aspect);
 ///   5. settings.cfg `aspect` alone;
-///   6. nothing saved: 16:9 (owner, Dec 12: "16:9, no black bars, not stretched").
+///   6. nothing saved: a start file's widescreen (`MELEE_DEFAULT_WIDESCREEN`) as the flags;
+///   7. else 16:9 (owner, Dec 12: "16:9, no black bars, not stretched").
 /// `file` is settings.cfg alone, `env` the environment. Presentation only: the sim never sees any of it (display.md).
 /// Err: a bad widescreen value (strict, as before); an unreadable `aspect` counts as unset ([`unreadable_aspect`]
 /// logs it), so an unreadable `MELEE_ASPECT` leaves the file's.
@@ -359,8 +338,9 @@ pub fn resolve_aspect(args: &[String], file: &mut dyn FnMut(&str) -> Option<Stri
     if let Some(a) = env_aspect {
         return Ok(a);
     }
-    // MELEE_WIDESCREEN, else settings.cfg's
-    if let Some(v) = env("widescreen").or_else(|| file("widescreen")) {
+    // MELEE_WIDESCREEN, else settings.cfg's, else a start file's
+    let start = || env("default_widescreen").filter(|_| file_aspect.is_none());
+    if let Some(v) = env("widescreen").or_else(|| file("widescreen")).or_else(start) {
         let on = parse_bool(&v).ok_or_else(|| format!("display: bad widescreen value '{v}' (see melee play --help)"))?;
         return Ok(pick(on));
     }
@@ -488,6 +468,16 @@ mod aspect_tests {
         // an unreadable MELEE_ASPECT is no override: the file's aspect stands
         assert_eq!(entry(&[], Some("junk"), None, Some("73:60"), None).unwrap(), Melee);
         assert_eq!(entry(&[], Some("junk"), None, Some("73:60"), Some("1")).unwrap(), Wide);
+    }
+
+    /// A start file's widescreen (the launcher's) counts where neither key is saved.
+    #[test]
+    fn saved_shapes_win_over_a_start_file() {
+        let start = |k: &str| (k == "default_widescreen").then(|| "0".to_string());
+        let e = |key: &str, v: &str| resolve_aspect(&[], &mut |k| (k == key).then(|| v.to_string()), &start).unwrap();
+        assert_eq!(e("", ""), PresentAspect::FourThree);
+        assert_eq!(e("widescreen", "1"), PresentAspect::Wide);
+        assert_eq!(e("aspect", "16:9"), PresentAspect::Wide);
     }
 
     #[test]

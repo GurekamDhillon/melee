@@ -576,8 +576,16 @@ pub fn interp_switch(set: impl FnOnce(bool) -> bool, cur: bool, want: bool) -> (
 }
 
 fn env_bool(k: &str) -> Option<bool> {
-    let v = std::env::var(k).ok()?.to_ascii_lowercase();
-    Some(!matches!(v.as_str(), "" | "0" | "off" | "false" | "no"))
+    std::env::var(k).ok().map(is_on)
+}
+
+fn is_on(v: String) -> bool {
+    !matches!(v.to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no")
+}
+
+/// Render interpolation as this run starts with it.
+pub fn interp_from_env() -> bool {
+    melee_gx::run_setting("INTERP").is_some_and(is_on)
 }
 
 impl<G: Game> App<G> {
@@ -1519,9 +1527,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         // MELEE_RENDER_DECOUPLED=0 restores the old once-per-tick redraw.
         // Default: one present per sim tick (no interpolation). MELEE_INTERP=1 (or MELEE_RENDER_DECOUPLED=1)
         // brings back rendering at the display rate.
-        decoupled: env_bool("MELEE_RENDER_DECOUPLED").unwrap_or(env_bool("MELEE_INTERP") == Some(true)),
+        decoupled: env_bool("MELEE_RENDER_DECOUPLED").unwrap_or(interp_from_env()),
         presented_tick: u64::MAX,
-        interp_env: env_bool("MELEE_INTERP") == Some(true),
+        interp_env: interp_from_env(),
         interp: false,
         show_fps: env_bool("MELEE_SHOW_FPS").unwrap_or(false),
         fps_t0: None,
@@ -1550,9 +1558,9 @@ pub fn run_windowed<G: Game>(game: G, pads: PadSystem, cfg: WindowConfig) -> Res
         perf_now: false,
         perf_n: 0,
         hidden: window_hidden(),
-        fps_cap: std::env::var("MELEE_FPS_CAP").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
+        fps_cap: melee_gx::run_setting("FPS_CAP").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).unwrap_or(0.0),
         vsync: crate::gfx::vsync_from_env(),
-        vrr_mode: std::env::var("MELEE_VRR").ok().and_then(|v| VrrMode::parse(&v)).unwrap_or(VrrMode::Auto),
+        vrr_mode: melee_gx::run_setting("VRR").and_then(|v| VrrMode::parse(&v)).unwrap_or(VrrMode::Auto),
         vrr: None,
         refresh_hz: 0.0,
         next_present: None,

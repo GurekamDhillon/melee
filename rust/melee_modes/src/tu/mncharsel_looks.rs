@@ -137,7 +137,7 @@ unsafe fn portrait_box(d: usize) -> [f32; 4] {
     ext::lb_8000B1CC(j, null_mut(), &mut at);
     // the mesh of the VS doors and of the one-door selects
     let [x, bottom, top] = if one_door() { [16.4, -21.7, 0.0] } else { [14.2, -22.1, -3.1] };
-    [at.x, at.y + bottom, at.x + x, (at.y + top).min(-5.8)]
+    [at.x, at.y + bottom, at.x + x, (at.y + top).min(-5.8)] // semantics: allow(menu drawing)
 }
 
 /// A of hand `hand`, after every spot of the select's own had its turn (`taken`: one of them took it). True: a list opened.

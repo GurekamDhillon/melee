@@ -83,6 +83,11 @@ static MONITOR_ON: AtomicBool = AtomicBool::new(false);
 static VOLUME: AtomicI32 = AtomicI32::new(100);
 static RANGE: AtomicI32 = AtomicI32::new(260);
 static MUTE_FLIPS: AtomicU32 = AtomicU32::new(0);
+/// `voice_host::tick`'s own memory (the mute key is down, the flips it saved, the session was on). It is here because a
+/// rollback puts the `melee` crate's statics back, and a key held over one would count as a second press.
+pub static MUTE_WAS: AtomicBool = AtomicBool::new(false);
+pub static MUTE_SEEN: AtomicU32 = AtomicU32::new(0);
+pub static SESSION_WAS: AtomicBool = AtomicBool::new(false);
 
 pub fn configure(s: Settings) {
     let s = s.clamped();

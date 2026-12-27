@@ -111,8 +111,8 @@ Moved verbatim from RUST_PORT.md (original lines noted per block). Current truth
 - Memory rules a rollback in the windowed process needs (all in this branch): the arena is the game thread's only
   (`arena::GAME_THREAD`); a system-heap block the game frees or grows while a snapshot base exists is kept
   (`main.rs rollback_pinned`); the drawn frame is detached from the arena with fresh Arcs (`play_net::detach_frame`);
-  the GX shim is created inside the game scope; the sound mixes on the game thread (`MELEE_AUDIO_GAME_THREAD`: the
-  mixer thread held the sound's lock while a snapshot copied it, and a load restored it locked = a hang); a
+  the GX shim is created inside the game scope; the sound is a block on the system heap no load touches
+  (`melee_audio::sim`), mixed on the game thread (`MELEE_AUDIO_GAME_THREAD`); a
   resimulated frame runs its render pass with display lists suppressed; disc reads pre-touch their buffer while the
   arena is copy-on-write (`ReadFile` fails with ERROR_NOACCESS on a protected page). `MELEE_HANG_SECS=N` with
   `MELEE_SAMPLE` prints the main thread's stack of a tick that has not returned for N s.

@@ -111,7 +111,7 @@ pub(super) fn lookahead_checks(lab: &mut LabRun, sh: &Rc<RefCell<LabShared>>, ch
         return;
     }
     let (h0, fh0, d0) = (lab.g.state_hash(), lab.frame_hash(), lab.observer_digest());
-    // an (unbooted) sound installed: it must be out of the static for every speculative tick, and back after
+    // an (unbooted) sound installed: it must be out for every speculative tick, and back after
     melee_audio::sim::install(melee_audio::Sound::new());
     let t = std::time::Instant::now();
     lab.look_run(None);

@@ -575,7 +575,8 @@ impl Sound {
     pub fn audio_sfx_key_off_track(&mut self, track: i32) {
         self.tr("KOTRK", [track, 0, 0, 0, 0]);
         self.for_active(|s, i| {
-            if s.sm[i].flags & SMSTATE_MASK != 0 && s.sm[i].track as i32 == track {
+            // a rollback's rerun: a voice from this frame on is not started yet on the corrected timeline
+            if s.sm[i].flags & SMSTATE_MASK != 0 && s.sm[i].track as i32 == track && !crate::sim::net_start_pending(s.sm[i].unk) {
                 s.drv_key_off(i);
             }
         });

@@ -518,25 +518,28 @@ mod rollback_tests {
         assert!(melee_engine::arena::active());
     }
 
-    /// The sound is host state (melee_audio's statics are host-only: a rollback load leaves them alone), so the sound
-    /// objects' storage must never be served from the game arena a load rewrites. Before Dec 2026 the list grew inside
-    /// the game frame and its buffer landed in the arena: a load put back old bytes (and the arena's free lists) under
-    /// a header it left alone, and the pan step read owners out of stale or reused memory (the 40 ms soak's crash in
-    /// `obj_pan_from_owner`).
+    /// The sound is host state: neither it nor what it allocates inside a game frame may be in what a rollback load
+    /// restores, the game arena and the executable's statics. An exe with no `.snapmask` beside it (0.1.0 to 0.1.8 as
+    /// released) restores this crate's statics too: each load wound the voices back, so online a sound it cut off
+    /// stayed silent and an older one started over.
     #[test]
-    fn sound_objects_never_live_in_the_game_arena() {
+    fn the_sound_is_in_no_rollback_image() {
         let _l = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         super::host_heap_switch();
         sim::install(melee_audio::Sound::new());
-        let ptr = {
+        let at = {
             let _g = melee_engine::arena::GameScope::enter();
             for i in 0..40 {
                 // mode 6: a sweep (no owner read); the list grows (reallocates) inside the game frame
                 sim::lbaudioax_800263e8(1.0, 0x1000 + i, 6, 0x100, 127, 127, 0, 127, 60, 0, -1);
             }
-            sim::with(|s| s.lb.objs.as_ptr() as usize).unwrap()
+            sim::with(|s| [("sound", s as *const _ as usize), ("objects", s.lb.objs.as_ptr() as usize)]).unwrap()
         };
         sim::uninstall();
-        assert!(!melee_engine::arena::contains(ptr as *const u8), "the sound objects' buffer is in the game arena");
+        let statics = melee_engine::arena::static_sections();
+        for (what, p) in at {
+            assert!(!melee_engine::arena::contains(p as *const u8), "the {what}: in the game arena");
+            assert!(!statics.iter().any(|&(a, n)| (a..a + n).contains(&p)), "the {what}: in the executable's statics");
+        }
     }
 }

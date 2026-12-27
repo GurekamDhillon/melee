@@ -40,7 +40,7 @@ SLP = 'bash "$T/slippi/own_slp_check.sh" "$OUT" $PORT'
 CARGO = "cd rust && cargo"
 # the crates whose own tests need no C oracle (the oracle suites: attic.py restore oracles). Always with -p melee: without it
 # cargo picks other features and builds every crate again
-TESTS = ("test --no-run --message-format=json-render-diagnostics --profile fast --lib --bins --test all --test script_host "
+TESTS = ("test --no-run --message-format=json-render-diagnostics --profile fast --lib --bins --test all --test script_host --test asset_lookalike "
          "-p melee -p melee_net -p melee_gx -p melee_platform -p melee_engine -p melee_core -p melee_ladder -p melee_modes")
 
 # name, memory at its peak in MB, command. In a command: $EXE; $OUT, the step's own directory; $PORT, the first of its

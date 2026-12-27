@@ -743,8 +743,8 @@ pub fn DefinePlanText(kind: i32, which: i32, i: i32) -> *const core::ffi::c_char
 // resimulation of the same frame).
 //
 // Rollback (netplay): the clip cache, the PCM and the start ledger live in one host-heap value reached through a pointer
-// set before the match ([`GnHost`], `host_heap`), never in a static a load rewrites (net.md's rule), and the mixer's clip
-// slots are boxed outside the restored `Sound` (melee_audio `ClipBank`): clips play in real time. The netplay harness
+// set before the match ([`GnHost`], `host_heap`), never in a static a load rewrites (net.md's rule), and no load
+// touches the mixer's clip slots (`melee_audio::sim`): clips play in real time. The netplay harness
 // reports each logic frame ([`net_frame`]) and the confirmed frame ([`net_confirmed`]). A start is keyed by (owner, row,
 // start frame): a resimulated frame that starts a clip the ledger already holds keeps the playing instance; after a
 // rollback the starts at or after the loaded frame are tentative until resimulated again, and the ones the new timeline
@@ -1018,7 +1018,7 @@ pub fn define_audio_play(ck: i32, which: i32, sfx: i32, owner: u32) -> i32 {
             e.tentative = false;
             return 1;
         }
-        let id = host_heap(|| melee_audio::sim::with(|s| s.ax.play_owned_clip_id(pcm, frames, ch, vol, owner)).unwrap_or(0));
+        let id = melee_audio::sim::with(|s| s.ax.play_owned_clip_id(pcm, frames, ch, vol, owner)).unwrap_or(0);
         host_heap(|| net.live.push(GnStart { owner, p, slot, sfx, frame: f, id, tentative: false }));
         eprintln!(
             "geno: define audio: {name}: start sfx {sfx} owner {owner:08x} frame {f}{} ({file})",
@@ -1026,7 +1026,7 @@ pub fn define_audio_play(ck: i32, which: i32, sfx: i32, owner: u32) -> i32 {
         );
         return 1;
     }
-    host_heap(|| melee_audio::sim::with(|s| s.ax.play_owned_clip(pcm, frames, ch, vol, owner)));
+    melee_audio::sim::with(|s| s.ax.play_owned_clip(pcm, frames, ch, vol, owner));
     eprintln!("geno: {name}: plays its own {} ({file})", if which == 0 { "announcer call" } else { "voice line" });
     1
 }

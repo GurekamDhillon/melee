@@ -608,7 +608,7 @@ pub fn clip(args: &[String]) -> ExitCode {
             crate::engine_audio::attach(false);
             // the mixer's music-stream gain (melee_audio::ax: the HPS stream voices only), not a filter afterwards
             if music != Music::On {
-                melee_audio::ax::set_music_volume(0);
+                melee_audio::sim::with(|s| s.ax.set_music_volume(0));
                 log(&format!("music: the game's music off{}", if let Music::File(f) = &music { format!(", the bed {}", f.display()) } else { String::new() }));
             }
             // SAFETY: single-threaded start-up, before the engine reads it (slp_play: the stage BGM pick's draw)

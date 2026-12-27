@@ -91,3 +91,6 @@ Stadium transformation file (the plan hit). It fired only when the worker got su
 not specific to one OS. Rule now: a block whose `Layout` align is below 8 holds no native pointer (every Rust type with a
 pointer field is 8-aligned; nothing packed is decoded here), so its words are copied as data. Explicit image-relative words
 (`dat_custom::take_image_relative`) are still fixups. `MELEE_ASSET_LOG=1` counts the lookalikes kept as data per prepare.
+Blocks aligned to 8 have the same problem (2026-12-27: Peach's and Roy's ledge attack, a clip of 0x5C7A bytes decoded in
+slot 0). Their file never gets a slot whose upper address half occurs in its data (`recheap::take_slot`); the
+relocation hash set (aligned 16) is skipped as a whole.

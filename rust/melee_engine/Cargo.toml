@@ -57,5 +57,8 @@ name = "all"
 [[test]]
 name = "script_host"
 
+[[test]]
+name = "asset_lookalike"
+
 [lints]
 workspace = true

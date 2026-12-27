@@ -490,18 +490,14 @@ unsafe fn open_code_entry(gp: *mut HSD_GObj) {
     HSD_GObjFree(gp);
 }
 
-/// A key's glyph as a code character: fullwidth or ASCII letters and digits (Hero `kb_symbol`, without his share-code
-/// folding of O/I/L).
+/// A key's glyph (fullwidth Shift-JIS) as a code character: letters and digits (Hero `kb_symbol`, without his
+/// share-code folding of O/I/L).
 pub fn glyph_to_code_char(g: &[u8]) -> Option<u8> {
-    let s = core::str::from_utf8(g.split(|&b| b == 0).next().unwrap_or(&[])).ok()?;
-    let c = s.chars().next()?;
-    let c = match c as u32 {
-        0xFF21..=0xFF3A => (b'A' + (c as u32 - 0xFF21) as u8) as char,
-        0xFF41..=0xFF5A => (b'A' + (c as u32 - 0xFF41) as u8) as char,
-        0xFF10..=0xFF19 => (b'0' + (c as u32 - 0xFF10) as u8) as char,
-        _ => c.to_ascii_uppercase(),
-    };
-    (c.is_ascii_uppercase() || c.is_ascii_digit()).then_some(c as u8)
+    match *g {
+        [0x82, c @ (0x4F..=0x58 | 0x60..=0x79), ..] => Some(c - 0x1F),
+        [0x82, c @ 0x81..=0x9A, ..] => Some(c - 0x40),
+        _ => None,
+    }
 }
 
 /// Adds `c` to `code` by the code rules; false if it does not fit (a letter after '#', or the field is full).
@@ -598,9 +594,9 @@ mod tests {
         let mut n2 = 2;
         let mut c2 = *b"A#\0\0\0\0\0\0";
         assert!(!code_push(&mut c2, &mut n2, b'Z')); // no letters after '#'
-        assert_eq!(glyph_to_code_char("Ｂ".as_bytes()), Some(b'B'));
-        assert_eq!(glyph_to_code_char("２".as_bytes()), Some(b'2'));
-        assert_eq!(glyph_to_code_char("＄".as_bytes()), None);
+        assert_eq!(glyph_to_code_char(b"\x82\x61\0"), Some(b'B'));
+        assert_eq!(glyph_to_code_char(b"\x82\x51\0"), Some(b'2'));
+        assert_eq!(glyph_to_code_char(b"\x81\x90\0"), None);
     }
 
     /// Task 14 (audit #9): a long name in the sign-in panel ran into the frame beside it; `fit_name` cuts it to the

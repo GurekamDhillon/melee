@@ -190,160 +190,160 @@ static mut mnNameNew_KeyMap: MnNameNewKeyMap = MnNameNewKeyMap {
         5 as i32 as u16,
     ],
     x34: [
-        c"\xE3\x81\x82".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x84".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x86".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x88".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x8A".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x8B".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x8D".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x8F".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x91".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x93".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x95".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x97".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x99".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x9B".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x9D".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\x9F".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xA1".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xA4".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xA6".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xA8".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xAA".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xAB".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xAC".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xAD".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xAE".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xAF".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xB2".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xB5".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xB8".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xBB".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xBE".as_ptr() as *mut GlyphChar,
-        c"\xE3\x81\xBF".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x80".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x81".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x82".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x84".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x86".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x88".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x89".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x8A".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x8B".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x8C".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x8D".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x8F".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x92".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\x93".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xBC".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x82".as_ptr() as *mut GlyphChar,
+        c"\x82\xA0".as_ptr() as *mut GlyphChar,
+        c"\x82\xA2".as_ptr() as *mut GlyphChar,
+        c"\x82\xA4".as_ptr() as *mut GlyphChar,
+        c"\x82\xA6".as_ptr() as *mut GlyphChar,
+        c"\x82\xA8".as_ptr() as *mut GlyphChar,
+        c"\x82\xA9".as_ptr() as *mut GlyphChar,
+        c"\x82\xAB".as_ptr() as *mut GlyphChar,
+        c"\x82\xAD".as_ptr() as *mut GlyphChar,
+        c"\x82\xAF".as_ptr() as *mut GlyphChar,
+        c"\x82\xB1".as_ptr() as *mut GlyphChar,
+        c"\x82\xB3".as_ptr() as *mut GlyphChar,
+        c"\x82\xB5".as_ptr() as *mut GlyphChar,
+        c"\x82\xB7".as_ptr() as *mut GlyphChar,
+        c"\x82\xB9".as_ptr() as *mut GlyphChar,
+        c"\x82\xBB".as_ptr() as *mut GlyphChar,
+        c"\x82\xBD".as_ptr() as *mut GlyphChar,
+        c"\x82\xBF".as_ptr() as *mut GlyphChar,
+        c"\x82\xC2".as_ptr() as *mut GlyphChar,
+        c"\x82\xC4".as_ptr() as *mut GlyphChar,
+        c"\x82\xC6".as_ptr() as *mut GlyphChar,
+        c"\x82\xC8".as_ptr() as *mut GlyphChar,
+        c"\x82\xC9".as_ptr() as *mut GlyphChar,
+        c"\x82\xCA".as_ptr() as *mut GlyphChar,
+        c"\x82\xCB".as_ptr() as *mut GlyphChar,
+        c"\x82\xCC".as_ptr() as *mut GlyphChar,
+        c"\x82\xCD".as_ptr() as *mut GlyphChar,
+        c"\x82\xD0".as_ptr() as *mut GlyphChar,
+        c"\x82\xD3".as_ptr() as *mut GlyphChar,
+        c"\x82\xD6".as_ptr() as *mut GlyphChar,
+        c"\x82\xD9".as_ptr() as *mut GlyphChar,
+        c"\x82\xDC".as_ptr() as *mut GlyphChar,
+        c"\x82\xDD".as_ptr() as *mut GlyphChar,
+        c"\x82\xDE".as_ptr() as *mut GlyphChar,
+        c"\x82\xDF".as_ptr() as *mut GlyphChar,
+        c"\x82\xE0".as_ptr() as *mut GlyphChar,
+        c"\x82\xE2".as_ptr() as *mut GlyphChar,
+        c"\x82\xE4".as_ptr() as *mut GlyphChar,
+        c"\x82\xE6".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x82\xE7".as_ptr() as *mut GlyphChar,
+        c"\x82\xE8".as_ptr() as *mut GlyphChar,
+        c"\x82\xE9".as_ptr() as *mut GlyphChar,
+        c"\x82\xEA".as_ptr() as *mut GlyphChar,
+        c"\x82\xEB".as_ptr() as *mut GlyphChar,
+        c"\x82\xED".as_ptr() as *mut GlyphChar,
+        c"\x82\xF0".as_ptr() as *mut GlyphChar,
+        c"\x82\xF1".as_ptr() as *mut GlyphChar,
+        c"\x81\x5B".as_ptr() as *mut GlyphChar,
+        c"\x81\x42".as_ptr() as *mut GlyphChar,
     ],
     xFC: [
-        c"\xE3\x82\xA2".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xA4".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xA6".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xA8".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xAA".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xAB".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xAD".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xAF".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xB1".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xB3".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xB5".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xB7".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xB9".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xBB".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xBD".as_ptr() as *mut GlyphChar,
-        c"\xE3\x82\xBF".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x81".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x84".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x86".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x88".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x8A".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x8B".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x8C".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x8D".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x8E".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x8F".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x92".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x95".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x98".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x9B".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x9E".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\x9F".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xA0".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xA1".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xA2".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xA4".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xA6".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xA8".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xA9".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xAA".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xAB".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xAC".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xAD".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xAF".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xB2".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xB3".as_ptr() as *mut GlyphChar,
-        c"\xE3\x83\xBC".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x82".as_ptr() as *mut GlyphChar,
+        c"\x83\x41".as_ptr() as *mut GlyphChar,
+        c"\x83\x43".as_ptr() as *mut GlyphChar,
+        c"\x83\x45".as_ptr() as *mut GlyphChar,
+        c"\x83\x47".as_ptr() as *mut GlyphChar,
+        c"\x83\x49".as_ptr() as *mut GlyphChar,
+        c"\x83\x4A".as_ptr() as *mut GlyphChar,
+        c"\x83\x4C".as_ptr() as *mut GlyphChar,
+        c"\x83\x4E".as_ptr() as *mut GlyphChar,
+        c"\x83\x50".as_ptr() as *mut GlyphChar,
+        c"\x83\x52".as_ptr() as *mut GlyphChar,
+        c"\x83\x54".as_ptr() as *mut GlyphChar,
+        c"\x83\x56".as_ptr() as *mut GlyphChar,
+        c"\x83\x58".as_ptr() as *mut GlyphChar,
+        c"\x83\x5A".as_ptr() as *mut GlyphChar,
+        c"\x83\x5C".as_ptr() as *mut GlyphChar,
+        c"\x83\x5E".as_ptr() as *mut GlyphChar,
+        c"\x83\x60".as_ptr() as *mut GlyphChar,
+        c"\x83\x63".as_ptr() as *mut GlyphChar,
+        c"\x83\x65".as_ptr() as *mut GlyphChar,
+        c"\x83\x67".as_ptr() as *mut GlyphChar,
+        c"\x83\x69".as_ptr() as *mut GlyphChar,
+        c"\x83\x6A".as_ptr() as *mut GlyphChar,
+        c"\x83\x6B".as_ptr() as *mut GlyphChar,
+        c"\x83\x6C".as_ptr() as *mut GlyphChar,
+        c"\x83\x6D".as_ptr() as *mut GlyphChar,
+        c"\x83\x6E".as_ptr() as *mut GlyphChar,
+        c"\x83\x71".as_ptr() as *mut GlyphChar,
+        c"\x83\x74".as_ptr() as *mut GlyphChar,
+        c"\x83\x77".as_ptr() as *mut GlyphChar,
+        c"\x83\x7A".as_ptr() as *mut GlyphChar,
+        c"\x83\x7D".as_ptr() as *mut GlyphChar,
+        c"\x83\x7E".as_ptr() as *mut GlyphChar,
+        c"\x83\x80".as_ptr() as *mut GlyphChar,
+        c"\x83\x81".as_ptr() as *mut GlyphChar,
+        c"\x83\x82".as_ptr() as *mut GlyphChar,
+        c"\x83\x84".as_ptr() as *mut GlyphChar,
+        c"\x83\x86".as_ptr() as *mut GlyphChar,
+        c"\x83\x88".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x83\x89".as_ptr() as *mut GlyphChar,
+        c"\x83\x8A".as_ptr() as *mut GlyphChar,
+        c"\x83\x8B".as_ptr() as *mut GlyphChar,
+        c"\x83\x8C".as_ptr() as *mut GlyphChar,
+        c"\x83\x8D".as_ptr() as *mut GlyphChar,
+        c"\x83\x8F".as_ptr() as *mut GlyphChar,
+        c"\x83\x92".as_ptr() as *mut GlyphChar,
+        c"\x83\x93".as_ptr() as *mut GlyphChar,
+        c"\x81\x5B".as_ptr() as *mut GlyphChar,
+        c"\x81\x42".as_ptr() as *mut GlyphChar,
     ],
     character_bytes: [
-        c"\xEF\xBC\xAA".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB4".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x99".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x8E".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA9".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB3".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x98".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x84".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA8".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB2".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x97".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x86".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA7".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB1".as_ptr() as *mut GlyphChar,
-        c"\xE3\x80\x80".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x96".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x85".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA6".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB0".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xBA".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x95".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA0".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA5".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xAF".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB9".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x94".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x9F".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA4".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xAE".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB8".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x93".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x81".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA3".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xAD".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB7".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x92".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x9D".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA2".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xAC".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB6".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x91".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x8B".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xA1".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xAB".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\xB5".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x90".as_ptr() as *mut GlyphChar,
-        c"\xEF\xBC\x8D".as_ptr() as *mut GlyphChar,
+        c"\x82\x69".as_ptr() as *mut GlyphChar,
+        c"\x82\x73".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x82\x58".as_ptr() as *mut GlyphChar,
+        c"\x81\x44".as_ptr() as *mut GlyphChar,
+        c"\x82\x68".as_ptr() as *mut GlyphChar,
+        c"\x82\x72".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x82\x57".as_ptr() as *mut GlyphChar,
+        c"\x81\x90".as_ptr() as *mut GlyphChar,
+        c"\x82\x67".as_ptr() as *mut GlyphChar,
+        c"\x82\x71".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x82\x56".as_ptr() as *mut GlyphChar,
+        c"\x81\x95".as_ptr() as *mut GlyphChar,
+        c"\x82\x66".as_ptr() as *mut GlyphChar,
+        c"\x82\x70".as_ptr() as *mut GlyphChar,
+        c"\x81\x40".as_ptr() as *mut GlyphChar,
+        c"\x82\x55".as_ptr() as *mut GlyphChar,
+        c"\x81\x93".as_ptr() as *mut GlyphChar,
+        c"\x82\x65".as_ptr() as *mut GlyphChar,
+        c"\x82\x6F".as_ptr() as *mut GlyphChar,
+        c"\x82\x79".as_ptr() as *mut GlyphChar,
+        c"\x82\x54".as_ptr() as *mut GlyphChar,
+        c"\x81\x97".as_ptr() as *mut GlyphChar,
+        c"\x82\x64".as_ptr() as *mut GlyphChar,
+        c"\x82\x6E".as_ptr() as *mut GlyphChar,
+        c"\x82\x78".as_ptr() as *mut GlyphChar,
+        c"\x82\x53".as_ptr() as *mut GlyphChar,
+        c"\x81\x48".as_ptr() as *mut GlyphChar,
+        c"\x82\x63".as_ptr() as *mut GlyphChar,
+        c"\x82\x6D".as_ptr() as *mut GlyphChar,
+        c"\x82\x77".as_ptr() as *mut GlyphChar,
+        c"\x82\x52".as_ptr() as *mut GlyphChar,
+        c"\x81\x49".as_ptr() as *mut GlyphChar,
+        c"\x82\x62".as_ptr() as *mut GlyphChar,
+        c"\x82\x6C".as_ptr() as *mut GlyphChar,
+        c"\x82\x76".as_ptr() as *mut GlyphChar,
+        c"\x82\x51".as_ptr() as *mut GlyphChar,
+        c"\x81\x81".as_ptr() as *mut GlyphChar,
+        c"\x82\x61".as_ptr() as *mut GlyphChar,
+        c"\x82\x6B".as_ptr() as *mut GlyphChar,
+        c"\x82\x75".as_ptr() as *mut GlyphChar,
+        c"\x82\x50".as_ptr() as *mut GlyphChar,
+        c"\x81\x7B".as_ptr() as *mut GlyphChar,
+        c"\x82\x60".as_ptr() as *mut GlyphChar,
+        c"\x82\x6A".as_ptr() as *mut GlyphChar,
+        c"\x82\x74".as_ptr() as *mut GlyphChar,
+        c"\x82\x4F".as_ptr() as *mut GlyphChar,
+        c"\x81\x7C".as_ptr() as *mut GlyphChar,
     ],
 };
 pub static mut mnNameNew_NullCharacter: [c_char; 1] = unsafe {
@@ -353,197 +353,188 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
     MnNameNewGlyphTable {
         lower_glyphs: [
             [
-                c"\xE3\x81\x82".as_ptr()
+                c"\x82\xA0".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x81".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x84".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\x83".as_ptr()
+                c"\x82\x9F".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\x86".as_ptr()
+                c"\x82\xA2".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x85".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x88".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\x87".as_ptr()
+                c"\x82\xA1".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\x8A".as_ptr()
+                c"\x82\xA4".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x89".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x8B".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\x8C".as_ptr()
+                c"\x82\xA3".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\x8D".as_ptr()
+                c"\x82\xA6".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x8E".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x8F".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\x90".as_ptr()
+                c"\x82\xA5".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\x91".as_ptr()
+                c"\x82\xA8".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x92".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x93".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\x94".as_ptr()
+                c"\x82\xA7".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\x95".as_ptr()
+                c"\x82\xA9".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x96".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x97".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\x98".as_ptr()
+                c"\x82\xAA".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\x99".as_ptr()
+                c"\x82\xAB".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x9A".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x9B".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\x9C".as_ptr()
+                c"\x82\xAC".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\x9D".as_ptr()
+                c"\x82\xAD".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\x9E".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\x9F".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xA0".as_ptr()
+                c"\x82\xAE".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xA1".as_ptr()
+                c"\x82\xAF".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\xA2".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\xA4".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xA5".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xA3".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x81\xA6".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xA7".as_ptr()
+                c"\x82\xB0".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xA8".as_ptr()
+                c"\x82\xB1".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x81\xA9".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x81\xAA".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
+                c"\x82\xB2".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xAB".as_ptr()
+                c"\x82\xB3".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xB4".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xB5".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xB6".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xB7".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xB8".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xB9".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xBA".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xBB".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xBC".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xBD".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xBE".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xBF".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xC0".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xC2".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xC3".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xC1".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x82\xC4".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xC5".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xC6".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xC7".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xC8".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -552,7 +543,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xAC".as_ptr()
+                c"\x82\xC9".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -561,7 +552,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xAD".as_ptr()
+                c"\x82\xCA".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -570,7 +561,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xAE".as_ptr()
+                c"\x82\xCB".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -579,57 +570,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xAF".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xB0".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xB1".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x81\xB2".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xB3".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xB4".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x81\xB5".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xB6".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xB7".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x81\xB8".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xB9".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xBA".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x81\xBB".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xBC".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x81\xBD".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x81\xBE".as_ptr()
+                c"\x82\xCC".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -638,7 +579,57 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x81\xBF".as_ptr()
+                c"\x82\xCD".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xCE".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xCF".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x82\xD0".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xD1".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xD2".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x82\xD3".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xD4".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xD5".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x82\xD6".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xD7".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xD8".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x82\xD9".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xDA".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xDB".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x82\xDC".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -647,7 +638,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x80".as_ptr()
+                c"\x82\xDD".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -656,7 +647,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x81".as_ptr()
+                c"\x82\xDE".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -665,7 +656,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x82".as_ptr()
+                c"\x82\xDF".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -674,34 +665,43 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x84".as_ptr()
+                c"\x82\xE0".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\x83".as_ptr()
+                &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x86".as_ptr()
+                c"\x82\xE2".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\x85".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\x88".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\x87".as_ptr()
+                c"\x82\xE1".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x80\x80".as_ptr()
+                c"\x82\xE4".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xE3".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x82\xE6".as_ptr()
+                    as *mut GlyphChar,
+                c"\x82\xE5".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x81\x40".as_ptr()
                     as *mut GlyphChar,
                 c" ".as_ptr() as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
@@ -709,7 +709,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x80\x80".as_ptr()
+                c"\x81\x40".as_ptr()
                     as *mut GlyphChar,
                 c" ".as_ptr() as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
@@ -717,7 +717,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x89".as_ptr()
+                c"\x82\xE7".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -725,7 +725,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x8A".as_ptr()
+                c"\x82\xE8".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -733,7 +733,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x8B".as_ptr()
+                c"\x82\xE9".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -741,7 +741,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x8C".as_ptr()
+                c"\x82\xEA".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -749,7 +749,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x8D".as_ptr()
+                c"\x82\xEB".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -757,7 +757,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x8F".as_ptr()
+                c"\x82\xED".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -765,7 +765,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x92".as_ptr()
+                c"\x82\xF0".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -773,7 +773,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x82\x93".as_ptr()
+                c"\x82\xF1".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -781,7 +781,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xBC".as_ptr()
+                c"\x81\x5B".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -789,7 +789,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x80\x82".as_ptr()
+                c"\x81\x42".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -799,197 +799,188 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
         ],
         upper_glyphs: [
             [
-                c"\xE3\x82\xA2".as_ptr()
+                c"\x83\x41".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xA1".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xA4".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\xA3".as_ptr()
+                c"\x83\x40".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\xA6".as_ptr()
+                c"\x83\x43".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xA5".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xA8".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\xA7".as_ptr()
+                c"\x83\x42".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\xAA".as_ptr()
+                c"\x83\x45".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xA9".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xAB".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\xAC".as_ptr()
+                c"\x83\x44".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\xAD".as_ptr()
+                c"\x83\x47".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xAE".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xAF".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\xB0".as_ptr()
+                c"\x83\x46".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\xB1".as_ptr()
+                c"\x83\x49".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xB2".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xB3".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\xB4".as_ptr()
+                c"\x83\x48".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\xB5".as_ptr()
+                c"\x83\x4A".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xB6".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xB7".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\xB8".as_ptr()
+                c"\x83\x4B".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\xB9".as_ptr()
+                c"\x83\x4C".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xBA".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xBB".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x82\xBC".as_ptr()
+                c"\x83\x4D".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x82\xBD".as_ptr()
+                c"\x83\x4E".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x82\xBE".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x82\xBF".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x80".as_ptr()
+                c"\x83\x4F".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x81".as_ptr()
+                c"\x83\x50".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x83\x82".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x83\x84".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x85".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x83".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x83\x86".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x87".as_ptr()
+                c"\x83\x51".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x88".as_ptr()
+                c"\x83\x52".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x83\x89".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x83\x8A".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
+                c"\x83\x53".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x8B".as_ptr()
+                c"\x83\x54".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x55".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x56".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x57".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x58".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x59".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x5A".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x5B".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x5C".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x5D".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x5E".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x5F".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x60".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x61".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x63".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x64".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x62".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x83\x65".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x66".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x67".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x68".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x69".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -998,7 +989,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x8C".as_ptr()
+                c"\x83\x6A".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1007,7 +998,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x8D".as_ptr()
+                c"\x83\x6B".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1016,7 +1007,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x8E".as_ptr()
+                c"\x83\x6C".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1025,57 +1016,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x8F".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x90".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x91".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x83\x92".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x93".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x94".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x83\x95".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x96".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x97".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x83\x98".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x99".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x9A".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x83\x9B".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x9C".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\x9D".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-            ],
-            [
-                c"\xE3\x83\x9E".as_ptr()
+                c"\x83\x6D".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1084,7 +1025,57 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\x9F".as_ptr()
+                c"\x83\x6E".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x6F".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x70".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x83\x71".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x72".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x73".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x83\x74".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x75".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x76".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x83\x77".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x78".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x79".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x83\x7A".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x7B".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x7C".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+            ],
+            [
+                c"\x83\x7D".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1093,7 +1084,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xA0".as_ptr()
+                c"\x83\x7E".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1102,7 +1093,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xA1".as_ptr()
+                c"\x83\x80".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1111,7 +1102,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xA2".as_ptr()
+                c"\x83\x81".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1120,34 +1111,43 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xA4".as_ptr()
+                c"\x83\x82".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x83\xA3".as_ptr()
+                &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xA6".as_ptr()
+                c"\x83\x84".as_ptr()
                     as *mut GlyphChar,
-                c"\xE3\x83\xA5".as_ptr()
-                    as *mut GlyphChar,
-                &raw const mnNameNew_NullCharacter as *mut c_char
-                    as *mut GlyphChar,
-                null_mut(),
-            ],
-            [
-                c"\xE3\x83\xA8".as_ptr()
-                    as *mut GlyphChar,
-                c"\xE3\x83\xA7".as_ptr()
+                c"\x83\x83".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
                 null_mut(),
             ],
             [
-                c"\xE3\x80\x80".as_ptr()
+                c"\x83\x86".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x85".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x83\x88".as_ptr()
+                    as *mut GlyphChar,
+                c"\x83\x87".as_ptr()
+                    as *mut GlyphChar,
+                &raw const mnNameNew_NullCharacter as *mut c_char
+                    as *mut GlyphChar,
+                null_mut(),
+            ],
+            [
+                c"\x81\x40".as_ptr()
                     as *mut GlyphChar,
                 c" ".as_ptr() as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
@@ -1155,7 +1155,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x80\x80".as_ptr()
+                c"\x81\x40".as_ptr()
                     as *mut GlyphChar,
                 c" ".as_ptr() as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
@@ -1163,7 +1163,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xA9".as_ptr()
+                c"\x83\x89".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1171,7 +1171,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xAA".as_ptr()
+                c"\x83\x8A".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1179,7 +1179,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xAB".as_ptr()
+                c"\x83\x8B".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1187,7 +1187,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xAC".as_ptr()
+                c"\x83\x8C".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1195,7 +1195,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xAD".as_ptr()
+                c"\x83\x8D".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1203,7 +1203,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xAF".as_ptr()
+                c"\x83\x8F".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1211,7 +1211,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xB2".as_ptr()
+                c"\x83\x92".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1219,7 +1219,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x83\xB3".as_ptr()
+                c"\x83\x93".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1227,7 +1227,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xEF\xBD\x9E".as_ptr()
+                c"\x81\x60".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1235,7 +1235,7 @@ static mut mnNameNew_GlyphTable: MnNameNewGlyphTable = unsafe {
                 null_mut(),
             ],
             [
-                c"\xE3\x80\x81".as_ptr()
+                c"\x81\x41".as_ptr()
                     as *mut GlyphChar,
                 &raw const mnNameNew_NullCharacter as *mut c_char
                     as *mut GlyphChar,
@@ -1801,10 +1801,10 @@ pub unsafe extern "C" fn NameContainsOnlySpaces() -> i32 {
         if null_char as i32
             != *text.offset(0 as i32 as isize) as i8 as i32
         {
-            if *(c"\xE3\x80\x80".as_ptr()) as i8 as i32
+            if *(c"\x81\x40".as_ptr()) as i8 as i32
                 != *text.offset(0 as i32 as isize) as i8
                     as i32
-                || *(c"\xE3\x80\x80".as_ptr()
+                || *(c"\x81\x40".as_ptr()
                     as *mut GlyphChar)
                     .offset(1 as i32 as isize) as i32
                     != *text.offset(1 as i32 as isize)
@@ -1825,6 +1825,8 @@ unsafe extern "C" fn CopyCurrentNameToNametag(mut nametag: *mut NameTagData) {
     let mut null_ch: i8 = 0;
     let mut i: i32 = 0;
     text = &raw mut mnNameNew_CurrentNameText as *mut c_char as *mut u8;
+    // by pointer: a full name (four letters of two bytes) has its terminator in the byte after namedata, x1A0
+    let name = (&raw mut (*nametag).namedata).cast::<c_char>();
     idx = 0 as i32;
     i = 0 as i32;
     while i < 4 {
@@ -1841,14 +1843,14 @@ unsafe extern "C" fn CopyCurrentNameToNametag(mut nametag: *mut NameTagData) {
             if !(null_ch as i32 != ch as i8 as i32) {
                 break;
             }
-            (*nametag).namedata[idx as usize] = ch as i8 as c_char;
+            *name.offset(idx as isize) = ch as i8 as c_char;
             idx += 1;
             ptr = ptr.offset(1 as i32 as isize);
         }
         text = text.offset(3 as i32 as isize);
         i += 1;
     }
-    (*nametag).namedata[idx as usize] = *(&raw mut mnNameNew_NullCharacter
+    *name.offset(idx as isize) = *(&raw mut mnNameNew_NullCharacter
         as *mut c_char) as i8 as c_char;
 }
 pub unsafe extern "C" fn WriteCharactersForNameAtIndex(
@@ -2199,16 +2201,16 @@ pub unsafe extern "C" fn mnNameNew_MainInput(mut arg0: *mut HSD_GObj) {
                     as *mut [*mut GlyphChar; 4] as *mut GlyphRow)
                     .offset(sel as u8 as isize))[0 as i32 as usize];
                 space_lead = core::mem::transmute::<
-                    [u8; 4],
-                    [c_char; 4],
-                >(*b"\xE3\x80\x80\0")[0 as i32 as usize];
+                    [u8; 3],
+                    [c_char; 3],
+                >(*b"\x81\x40\0")[0 as i32 as usize];
                 if space_lead as i32
                     == *key_char.offset(0 as i32 as isize) as i8
                         as i32
                     && core::mem::transmute::<
-                        [u8; 4],
-                        [c_char; 4],
-                    >(*b"\xE3\x80\x80\0")[1 as i32 as usize] as i8
+                        [u8; 3],
+                        [c_char; 3],
+                    >(*b"\x81\x40\0")[1 as i32 as usize] as i8
                         as i32
                         == *key_char.offset(1 as i32 as isize) as i8
                             as i32
@@ -2237,14 +2239,14 @@ pub unsafe extern "C" fn mnNameNew_MainInput(mut arg0: *mut HSD_GObj) {
                 cursor = (*data).cursor_pos;
                 mnNameNew_CurrentNameText[(cursor as i32
                     * 3 as i32) as usize] = core::mem::transmute::<
-                    [u8; 4],
-                    [c_char; 4],
-                >(*b"\xE3\x80\x80\0")[0 as i32 as usize];
+                    [u8; 3],
+                    [c_char; 3],
+                >(*b"\x81\x40\0")[0 as i32 as usize];
                 mnNameNew_CurrentNameText[(cursor as i32
                     * 3 as i32 + 1 as i32) as usize] = core::mem::transmute::<
-                    [u8; 4],
-                    [c_char; 4],
-                >(*b"\xE3\x80\x80\0")[1 as i32 as usize];
+                    [u8; 3],
+                    [c_char; 3],
+                >(*b"\x81\x40\0")[1 as i32 as usize];
                 mnNameNew_CurrentNameText[(cursor as i32
                     * 3 as i32 + 2 as i32) as usize] = *(&raw mut mnNameNew_NullCharacter
                     as *mut c_char as *mut GlyphChar);
@@ -3604,4 +3606,29 @@ pub fn GetAutoNameCharacter_fp(names: &*const u8, char_idx: i32) -> u8 {
     melee_core::ct!("GetAutoNameCharacter_fp");
     // SAFETY: the C indexes the name string unchecked.
     unsafe { *names.offset(char_idx as isize) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A name of four letters from every key: the 0.1.8 crash (Dec 16) was `namedata`'s ninth byte.
+    #[test]
+    fn a_full_name_fits() {
+        for key in 0..50 {
+            let mut tag = NameTagData { x1A0: 1, rumble_enabled: 1, ..NameTagData::zeroed() };
+            let mut one = [0u8; 4];
+            unsafe {
+                AddCharacterToName(one.as_mut_ptr().cast(), key, 0, 2);
+                for slot in 0..4 {
+                    AddCharacterToName((&raw mut mnNameNew_CurrentNameText).cast::<c_char>().add(slot * 3), key, 0, 2);
+                }
+                CopyCurrentNameToNametag(&mut tag);
+            }
+            assert_eq!((one[0] & 0x80, one[2]), (0x80, 0), "key {key} is a two-byte letter");
+            let name = tag.namedata.map(|b| b as u8);
+            assert!(name.chunks(2).all(|c| c == &one[..2]), "key {key}: {name:x?}");
+            assert_eq!((tag.x1A0, tag.rumble_enabled), (0, 1), "key {key}: the terminator, and nothing after it");
+        }
+    }
 }

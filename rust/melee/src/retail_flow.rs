@@ -1064,7 +1064,7 @@ impl RetailPlay {
         lab.trace(self.lab_clock);
         // a frozen Lab holds the sound like the retail pause (music stream paused, stage sfx ducked); stepping keeps it held;
         let hold = lab.paused && !lab.g.e.ended;
-        // re-applied every held frame: a slot load or rewind restores the sound state (it is a snapshotted static)
+        // re-applied every held frame
         if (hold || self.lab_audio_held) && self.audio.is_some() {
             self.lab_audio_held = hold;
             melee_audio::sim::pause_bgm(hold);
@@ -1386,9 +1386,8 @@ impl RetailPlay {
             }
         }
         if let Some(au) = self.audio.as_mut() {
-            // a rollback run ticks the audio inside the game scope. The sound itself is host state a load leaves alone
-            // (melee_audio's statics are host-only, snapmask.rs): what of it must outlive a load is kept on the system
-            // heap where it is made (the capture below, the sound objects' list, `output::on_host_heap`)
+            // a rollback run ticks the audio inside the game scope. The sound itself is host state on the system heap,
+            // which a load leaves alone (melee_audio::sim); so is the capture below
             let _s = self.rollback_mode.then(melee_engine::arena::GameScope::enter);
             let t = std::time::Instant::now();
             au.set_fight(matches!(self.cur.1, 2 | 3)); // vs, suddendeath (scene_name)
@@ -1763,11 +1762,7 @@ impl RetailPlay {
                 }
                 "music" | "sfx" => {
                     let v: i32 = c.value.parse().unwrap_or(100);
-                    if c.key == "music" {
-                        melee_audio::ax::set_music_volume(v);
-                    } else {
-                        melee_audio::ax::set_sfx_volume(v);
-                    }
+                    melee_audio::sim::with(|s| if c.key == "music" { s.ax.set_music_volume(v) } else { s.ax.set_sfx_volume(v) });
                 }
                 k if k.starts_with("chat_") => {
                     crate::chat::setting_changed(k, &c.value);
@@ -1977,6 +1972,7 @@ impl RetailPlay {
         e.frames = sn.2;
         e.ended = sn.3;
         crate::play_net::load_sound_objs(&sn.4);
+        melee_audio::sim::with(|s| s.audio_sfx_key_off_all()); // as the lab's `load_state`
         f.at = sn.0;
         c.ff_to = Some(target);
         log(&format!("replay ctl: seek to tick {target}: snapshot of tick {} loaded (from {at})", sn.0));

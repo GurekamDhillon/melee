@@ -110,7 +110,9 @@ fn run(link: Link, play_opts: Vec<String>) -> ExitCode {
         Link::Replay { sel, range } => match find_replay(sel, &replay_dirs()) {
             Ok(p) => {
                 log(&format!("playing {}", p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())));
-                crate::play::play(&replay_args(base, &p, range))
+                let args = replay_args(base, &p, range);
+                crate::slippi_menus::settle(&args);
+                crate::play::play(&args)
             }
             Err(e) => {
                 crate::dblclick::say(&e);
@@ -119,6 +121,7 @@ fn run(link: Link, play_opts: Vec<String>) -> ExitCode {
         },
         _ => {
             push(uri);
+            crate::slippi_menus::settle(&base);
             crate::play::play(&base)
         }
     }

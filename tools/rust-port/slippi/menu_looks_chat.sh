@@ -22,7 +22,9 @@ while [ $# -gt 0 ]; do case "$1" in --mm-port) mmp=$2; shift ;; esac; shift; don
 unset MELEE_SLIPPI_INPROCESS
 # never the real ladder, its account or the Nucleus site
 export MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_ACCOUNT="$O/none.json" MELEE_LADDER_NO_BROWSER=1 MELEE_LADDER_ISSUER=http://127.0.0.1:9 MELEE_SKIN_SEEDS=0
-export MELEE_NUCLEUS_API=http://127.0.0.1:9 MELEE_LADDER_CLIENT_ID="?" # no Ladder row: the menu walk is older than it
+export MELEE_NUCLEUS_API=http://127.0.0.1:9
+# no ladder here: its row is the first of the online menu since 0.1.3, and the scripts pick Unranked
+export MELEE_LADDER_CLIENT_ID='?'
 export MELEE_INPUT=n MELEE_VOLUME=0 MELEE_WINDOW_HIDDEN=1 MELEE_PAD_IGNORE_ADAPTER=1 MELEE_WINDOW_UNFOCUSED=1 MELEE_KEYBOARD=0
 M="$repo/tools/rust-port/menus"
 rm -rf "$O"/*.csv "$O"/*.log

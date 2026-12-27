@@ -2225,6 +2225,11 @@ impl NetDriver {
         self.ls.is_some()
     }
 
+    /// The player's port in the match.
+    pub fn local_port(&self) -> usize {
+        self.sess.borrow().cfg.local_port
+    }
+
     /// The match after the first (`--np-css`): a new room (and session) on the next mux channel of the same socket; both
     /// peers get here on the same lockstep frame (the VS scene's first frame). Blocking, like the first connection.
     pub fn next_room(&mut self) -> Result<(), String> {

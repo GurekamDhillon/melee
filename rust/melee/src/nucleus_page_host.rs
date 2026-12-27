@@ -29,7 +29,8 @@ pub fn init() {
         pic: || MAIL.with(|m| m.pic()),
         act: |a| MAIL.with(|m| m.acts.push(a)),
         stages: crate::stage_looks::list,
-        tick_stage: crate::stage_looks::tick_look,
+        parts: crate::stage_looks::parts,
+        turn: crate::stage_looks::turn_look,
     });
 }
 

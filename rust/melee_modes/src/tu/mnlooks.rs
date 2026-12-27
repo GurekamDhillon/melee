@@ -4,7 +4,7 @@
 #![allow(non_snake_case, static_mut_refs)]
 
 use super::hsd::{sfxBack, sfxForward, sfxMove};
-use super::looks::{Act, Held, Key, Page, Room, Row, Tab, LINES, TABS};
+use super::looks::{on_from, Act, Held, Key, Of, Page, Room, Row, Tab, LINES, TABS};
 use super::menu_parts::{fit_text, gobj_free, gobj_new, joint_no, show, text_on, texts_free, width, wrap_to, Cursor, DIM, WHITE};
 use super::mnevent::ext::{GObj_SetupGXLink, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint, lbAudioAx_80024030};
 use super::mnnucleus::{joint, keep, quads, tint_list, HILITE_COLOR};
@@ -45,7 +45,8 @@ const MARKS: f32 = 1.0;
 /// The name list's yellow, which its first lines have.
 const YELLOW: GXColor = GXColor { r: 255, g: 255, b: 0, a: 255 };
 const TITLE_FONT: f32 = 0.046;
-const PAGES_FONT: f32 = 0.034;
+/// Between two pages' names, in the font's units.
+const PAGES_GAP: f32 = 34.0;
 const ROW_FONT: f32 = 0.040;
 const TAG_FONT: f32 = 0.028;
 const HELP_FONT: f32 = 0.034;
@@ -135,12 +136,13 @@ impl List {
         let left = self.at.left + PAD_LEFT;
         self.title = self.text(left, 0, TITLE_FONT, YELLOW);
         // from one end of the line to the other
-        let wide = (self.at.width - PAD_LEFT - PAD_RIGHT) / PAGES_FONT;
-        let gap = (wide - TABS.iter().map(|t| width(t.1)).sum::<f32>()) / (TABS.len() - 1) as f32; // semantics: allow(menu drawing)
-        self.pages = self.text(left, 0, PAGES_FONT, DIM);
+        let (room, words) = (self.at.width - PAD_LEFT - PAD_RIGHT, TABS.iter().map(|t| width(t.1)).sum::<f32>());
+        let gaps = (TABS.len() - 1) as f32;
+        let font = room / (words + gaps * PAGES_GAP); // semantics: allow(menu drawing)
+        self.pages = self.text(left, 0, font, DIM);
         TABS.iter().fold(0.0, |x, t| {
             HSD_SisLib_803A6B98(self.pages, x, 0.0, Some(t.1));
-            x + width(t.1) + gap
+            x + width(t.1) + PAGES_GAP
         });
         self.rights = self.text(left, 1, TAG_FONT, YELLOW);
         (*self.rights).default_alignment = 2;
@@ -295,14 +297,21 @@ impl Reader {
         self.cursor.go(at, self.page.len(), LINES);
     }
 
-    /// The same page, built again: the cursor stays on what it was on.
-    pub fn renew(&mut self, page: Page) {
+    /// The same page, built again: the cursor stays on what it was on. A look that was installed under it: a stage's is on,
+    /// a part's is to be put on.
+    pub fn renew(&mut self, page: Page) -> Option<Act> {
         let at = self.page.follow(self.cursor.cur, &page);
-        if let Some(says) = self.page.arrived(self.cursor.cur, &page, at) {
-            self.said = says;
-        }
+        let act = match self.page.arrived(self.cursor.cur, &page, at) {
+            Some((Of::Stage(_), l)) => {
+                self.said = on_from(l);
+                None
+            }
+            Some((of, l)) if !l.on => Some(Act::Turn(of, l.id.clone(), true)),
+            _ => None,
+        };
         self.page = page;
         self.cursor.go(at, self.page.len(), LINES);
+        act
     }
 
     /// This frame's buttons, and those that were up before; what is left for the caller to do. `free`: no other door wears

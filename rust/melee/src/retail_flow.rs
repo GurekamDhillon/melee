@@ -647,7 +647,13 @@ impl RetailPlay {
         let same = self.feed.is_some() || self.rec.is_some() || self.hosted || HOSTED_STATES.load(std::sync::atomic::Ordering::Relaxed) || cfg!(feature = "corev1");
         // and to the same menus, where the cursors find the icons by their places in the file
         let same_menus = same || self.net.as_ref().is_some_and(|n| n.css());
-        crate::stage_looks::set_run(same || self.net.is_some() || self.spec_client.is_some(), demo, !same_menus);
+        use crate::part_choice::Who;
+        let who = match self.net.as_ref() {
+            _ if self.spec_client.is_some() => Who::Nobody,
+            Some(n) => Who::Own(n.local_port()),
+            None => Who::All,
+        };
+        crate::stage_looks::set_run(same || self.net.is_some() || self.spec_client.is_some(), demo, !same_menus, who);
     }
 
     /// One engine tick with these pads: the mode loop, or the match frame(s) under the netplay / synctest session.

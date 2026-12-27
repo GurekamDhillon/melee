@@ -1,7 +1,7 @@
 //! port: the looks lists of the character select (`MELEE_LOOKS=1`): A on a portrait opens the list of that door's skins above
-//! the door (`mnlooks.rs` draws it, `looks.rs` decides), with a page for the stages. The door's portrait previews the row
+//! the door (`mnlooks.rs` draws it, `looks.rs` decides), with pages for its effects and the stages. The door's portrait previews the row
 //! under the cursor.
-use super::super::looks::{self, Act, Door, Have, Page, Press, Preview, Room, StageRow, Tab};
+use super::super::looks::{self, Act, Door, Have, Of, Page, Press, Preview, Room, Tab, Wearer};
 use super::super::menu_parts::desc_at;
 use super::super::mnlooks::{Head, Place, Reader};
 use super::super::nucleus_page::{self, Feed, Net, PageQuery};
@@ -15,8 +15,10 @@ struct Open {
     ck: i32,
     reader: Reader,
     tab: Tab,
-    /// The stage whose looks are open, on the stages page.
-    stage: Option<u8>,
+    /// The stage or the part whose looks are open.
+    one: Option<Of>,
+    /// The fighter's parts.
+    parts: Arc<Vec<Wearer>>,
     /// The fighter's old skins that could not be converted.
     broken: Vec<(String, String)>,
     /// What the door wore when `page` was built.
@@ -42,7 +44,7 @@ struct Ordered {
 struct Shared {
     have: Vec<Have>,
     feed: Feed,
-    stages: Arc<Vec<StageRow>>,
+    stages: Arc<Vec<Wearer>>,
 }
 
 /// A list stands in front of the doors, so the camera sees it this much larger.
@@ -185,7 +187,8 @@ unsafe fn open(port: usize, d: usize) {
         ck,
         reader: Reader::new(at),
         tab: TABS[port],
-        stage: None,
+        one: None,
+        parts: Arc::default(),
         broken: Vec::new(),
         worn: (*door(d)).costume,
         stale: false,
@@ -387,7 +390,7 @@ impl Open {
             let d = self.door;
             if turn != 0 {
                 self.tab = self.tab.turn(turn);
-                (TABS[port], self.stage) = (self.tab, None);
+                (TABS[port], self.one) = (self.tab, None);
                 self.fresh();
                 sfxMove();
             } else if let Some(act) = self.reader.input(button, trigger, &room(), &|c| free_on(d, c)) {
@@ -404,12 +407,18 @@ impl Open {
                 (self.broken, self.stale) = (b, true);
             }
         }
+        if let Some(parts) = self.new_parts() {
+            (self.parts, self.stale) = (parts, true);
+        }
         if self.stale || self.worn != (*door(self.door)).costume {
-            self.rebuild();
+            let page = self.page();
+            if let Some(act) = self.reader.renew(page) {
+                self.act(port, act);
+            }
         }
         self.show(self.reader.page.preview(self.reader.at()));
         let net = SHARED.as_ref().map_or(Net::Ready, |s| s.feed.net);
-        let head = if let Page::Stage(s, _) = &self.reader.page { Head::Name(s.name.clone()) } else { Head::Pages(self.tab) };
+        let head = if let Page::One(s, _) = &self.reader.page { Head::Name(s.name.clone()) } else { Head::Pages(self.tab) };
         self.reader.draw(head, &room(), net);
         // the list says it; the select writes it whenever the door changes
         let mark = SKIN_MARK[self.door];
@@ -445,19 +454,19 @@ impl Open {
                 forget(post);
                 send(nucleus_page::Act::Press(post));
             }
-            Act::Open(kind) => {
-                self.stage = Some(kind);
+            Act::Open(of) => {
+                self.one = Some(of);
                 self.fresh();
             }
             Act::Back => {
-                let was = self.stage.take();
+                let was = self.one.take();
                 let page = self.page();
-                let at = if let Page::Stages(s) = &page { s.iter().position(|s| Some(s.kind) == was) } else { None };
-                self.reader.open(page, at.unwrap_or(0));
+                let at = page.find(was);
+                self.reader.open(page, at);
             }
-            Act::Tick(kind, id, on) => {
+            Act::Turn(of, id, on) => {
                 if let Some(h) = host {
-                    (h.tick_stage)(kind, &id, on);
+                    (h.turn)(self.plays_in(), of, &id, on);
                 }
             }
             Act::Close => {
@@ -471,22 +480,34 @@ impl Open {
 
     /// The page from its first row, or the one that is on.
     unsafe fn fresh(&mut self) {
+        self.parts = self.new_parts().unwrap_or(self.parts.clone());
         let page = self.page();
         let at = page.start();
         self.reader.open(page, at);
     }
 
-    unsafe fn rebuild(&mut self) {
-        let page = self.page();
-        self.reader.renew(page);
+    /// The port the door's fighter plays in. Online the player's looks are the first port's.
+    unsafe fn plays_in(&self) -> usize {
+        match (one_door(), self.door) {
+            _ if slippi_css::active() => 0,
+            (true, 0) => mnCharSel_804D6CF0 as usize,
+            (true, _) => mnCharSel_804D6CF1 as usize,
+            (false, d) => d,
+        }
+    }
+
+    unsafe fn new_parts(&self) -> Option<Arc<Vec<Wearer>>> {
+        let host = nucleus_page::host().filter(|_| self.tab == Tab::Effects)?;
+        (host.parts)(fighter_no(self.ck), self.plays_in()).filter(|new| !Arc::ptr_eq(new, &self.parts))
     }
 
     unsafe fn page(&mut self) -> Page {
         let Some(s) = SHARED.as_ref() else { return Page::Skins(Vec::new()) };
         (self.worn, self.stale) = ((*door(self.door)).costume, false);
-        match (self.tab, self.stage) {
-            (Tab::Skins, _) => Page::Skins(looks::looks(fighter_no(self.ck), self.worn, &s.have, &s.feed.rows, &s.feed.states, &self.broken)),
-            (Tab::Stages, kind) => Page::stages(&s.stages, kind, &s.feed),
+        match self.tab {
+            Tab::Skins => Page::Skins(looks::looks(fighter_no(self.ck), self.worn, &s.have, &s.feed.rows, &s.feed.states, &self.broken)),
+            Tab::Effects => Page::of(&self.parts, self.one, &s.feed),
+            Tab::Stages => Page::of(&s.stages, self.one, &s.feed),
         }
     }
 

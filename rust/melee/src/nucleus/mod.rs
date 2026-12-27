@@ -832,9 +832,11 @@ fn row_of(m: &NcMod) -> (Row, String) {
     let costumes = if m.typ == catalog::T_COSTUME && m.bundle.is_empty() { catalog::costume_files(m) } else { Vec::new() };
     let fighters = costumes.iter().filter_map(|f| f.fighter).fold(0, |mask, f| mask | 1 << f);
     let files = costumes.iter().map(|f| f.id).collect();
-    let looks = m.files.iter().filter(|f| m.typ != catalog::T_COSTUME && m.bundle.is_empty() && f.supported && f.cat == catalog::FC_STAGE);
-    let stages = looks.filter_map(|f| modreg::RETAIL.get(modreg::skin_file_retail(f.stem.as_bytes()) as usize)).fold(0, |mask, s| mask | 1 << s.0);
-    (Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic, why: catalog::why_not(m), fighters, files, stages }, url)
+    let of = |cat| m.files.iter().enumerate().filter(move |(i, f)| m.bundle.is_empty() && f.cat == cat && catalog::usable(m, *i)).map(|(_, f)| f.stem.as_str());
+    let stages = of(catalog::FC_STAGE).filter_map(|n| modreg::RETAIL.get(modreg::skin_file_retail(n.as_bytes()) as usize)).fold(0, |mask, s| mask | 1 << s.0);
+    let parts = of(catalog::FC_FIGHTER).filter_map(|n| catalog::fighter_by_pl(n.get(2..4)?)).fold(0, |mask, f| mask | 1 << f);
+    let banks = (0..catalog::FIGHTERS.len()).filter(|&f| of(catalog::FC_EFFECT).any(|n| crate::part_choice::is_bank(f, n))).fold(0, |mask, f| mask | 1 << f);
+    (Row { id: m.id, title: m.title.clone(), author: m.author.clone(), kind: what.into(), downloads: m.downloads.clamp(0, u32::MAX as i64) as u32, pic, why: catalog::why_not(m), fighters, files, stages, parts, banks }, url)
 }
 
 /// The installed mods by title, as the site describes them where it does. Only the search narrows them.
@@ -1443,6 +1445,10 @@ mod tests {
         ] {
             assert_eq!(Engine::for_test(&[post]).view().unwrap().all[0].stages, stages);
         }
+        // Falco has Fox's effects file
+        let fx = r#"{"id":1,"filename":"Neon PlFx.dat","file_type":"other"},{"id":2,"filename":"EfFxData.dat","file_type":"effect_dat"},{"id":3,"filename":"PlSk.dat","file_type":"other"}"#;
+        let r = &Engine::for_test(&[test_mod(1, "effects", "Neon", fx)]).view().unwrap().all[0];
+        assert_eq!((r.parts, r.banks, r.fighters, r.stages), (1 << 1 | 1 << 7, 1 << 1 | 1 << 22, 0, 0));
     }
 
     #[test]

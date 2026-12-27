@@ -1,7 +1,7 @@
 //! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
 //! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
 
-use super::looks::StageRow;
+use super::looks::{Of, Wearer};
 use super::menu_parts::Cursor;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -121,6 +121,9 @@ pub struct Row {
     pub files: Box<[i64]>,
     /// The stages it has looks for: a bit for each external stage id.
     pub stages: u64,
+    /// The fighters whose parts, and whose effects file, it changes: as `fighters`.
+    pub parts: u32,
+    pub banks: u32,
 }
 
 /// Where a mod stands between the site and the running game.
@@ -241,10 +244,12 @@ pub struct Host {
     /// One that arrived: its key and RGBA pixels, PIC_W x PIC_H.
     pub pic: fn() -> Option<(u32, Arc<Vec<u8>>)>,
     pub act: fn(Act),
-    /// Every stage with its installed looks; the same Arc until something changed. None: ask again.
-    pub stages: fn() -> Option<Arc<Vec<StageRow>>>,
-    /// Turn a stage's look on or off: the stage's kind and the look's mod.
-    pub tick_stage: fn(u8, &str, bool),
+    /// Every stage with its looks, and the parts of a fighter ([`FIGHTERS`]) in a port with theirs; the same Arc until
+    /// something changed. None: ask again.
+    pub stages: fn() -> Option<Arc<Vec<Wearer>>>,
+    pub parts: fn(u8, usize) -> Option<Arc<Vec<Wearer>>>,
+    /// A look, by its id, on or off, for a port.
+    pub turn: fn(usize, Of, &str, bool),
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();

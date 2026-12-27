@@ -9,6 +9,7 @@ use melee_core::gc::GcLayout;
 use melee_engine::dat_custom::Bounds;
 use melee_engine::part_looks::{self, Part};
 use melee_gx::texture::texture_source_size;
+use melee_modes::tu::looks;
 use melee_runtime::dat::DatBuilder;
 use melee_runtime::tobj::track;
 use melee_types::{ftData, ftLk_DatAttrs, MarsAttributes};
@@ -82,6 +83,25 @@ pub fn file_name(fighter: usize, part: Part, file: i64) -> String {
         Part::Item(slot) => format!("looks/{pl}-{slot}-{file}.dat"),
         Part::Trail => format!("looks/{pl}-trail-{file}.dat"),
     }
+}
+
+/// The fighter, the part and the site's file number in [`file_name`], without its folder.
+pub fn of_file_name(name: &str) -> Option<(usize, looks::Part, i64)> {
+    let mut w = name.strip_suffix(".dat")?.split('-');
+    let fighter = super::catalog::fighter_by_pl(w.next()?)?;
+    let part = match w.next()? {
+        "trail" => looks::Part::Trail,
+        slot => looks::Part::Item(slot.parse().ok()?),
+    };
+    let file = w.next()?.parse().ok()?;
+    parts_of(fighter).contains(&part).then_some((fighter, part, file))
+}
+
+/// The parts of a fighter that can have a look, in the lists' order.
+pub fn parts_of(fighter: usize) -> Vec<looks::Part> {
+    let names = PARTS.iter().find(|p| p.0 == FIGHTERS[fighter].pl).map_or(&[][..], |p| p.1);
+    let slots = (0..names.len()).filter(|&i| !names[i].is_empty()).map(|i| looks::Part::Item(i as u8));
+    slots.chain(trail_offset(fighter).map(|_| looks::Part::Trail)).collect()
 }
 
 /// What a pointer leads to. The copy follows only what is listed here, so nothing else of the file can come along.

@@ -208,47 +208,67 @@ impl Look {
     }
 }
 
-// ---- stages
+// ---- what takes looks: the stages, and the parts of a fighter
 
-/// A look of a stage. Every one that is on gets its turn, one match each.
+/// A part of a fighter that can look different.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Part {
+    /// The slot in the fighter's items.
+    Item(u8),
+    Trail,
+    /// The file of its effects, which is one for every player.
+    Bank,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Of {
+    /// The game's external stage id, below 64.
+    Stage(u8),
+    /// Index into [`nucleus_page::FIGHTERS`].
+    Part(u8, Part),
+}
+
+/// A look that is here.
 #[derive(Clone, Default, PartialEq, Debug)]
-pub struct StageLook {
-    /// Its mod; "" is the disc's.
+pub struct Own {
+    /// "" is the disc's.
     pub id: String,
     pub post: i64,
     pub name: String,
     pub author: String,
+    /// A stage can have several: each gets its turn, one match each. A part has one.
     pub on: bool,
     /// Why it is not used online.
     pub why: Option<&'static str>,
     pub pic: u32,
 }
 
+/// A stage or a part with the looks it has, the disc's first.
 #[derive(Clone, PartialEq, Debug)]
-pub struct StageRow {
-    /// The game's external stage id, below 64.
-    pub kind: u8,
+pub struct Wearer {
+    pub of: Of,
     pub name: String,
-    /// The disc's first.
-    pub looks: Vec<StageLook>,
+    pub looks: Vec<Own>,
 }
 
 /// The line for a stage's look that was just installed.
 pub const NEXT_MATCH: &str = "On from your next match. Only you see it.";
+/// Why an effects file is not used online.
+pub const PARTICLES: &str = "its particles can change a match";
+const MORE: &str = "A: get more from Nucleus.";
+const NORMAL: &str = "Always the normal look.";
+const ALWAYS: &str = "Always this look.";
 
 fn offline_only(why: &str) -> String {
     format!("Offline only: {why}.")
 }
 
-const NORMAL: &str = "Always the normal look.";
-const ALWAYS: &str = "Always this look.";
-
-/// The looks the next matches get. `strict`: only what may be used online.
-fn in_use(looks: &[StageLook], strict: bool) -> Vec<&StageLook> {
+/// The looks a stage's next matches get. `strict`: only what may be used online.
+fn in_use(looks: &[Own], strict: bool) -> Vec<&Own> {
     looks.iter().filter(|l| l.on && !(strict && l.why.is_some())).collect()
 }
 
-fn rotation(in_use: &[&StageLook]) -> &'static str {
+fn rotation(in_use: &[&Own]) -> &'static str {
     match in_use {
         [] => NORMAL,
         [l] if l.id.is_empty() => NORMAL,
@@ -257,32 +277,89 @@ fn rotation(in_use: &[&StageLook]) -> &'static str {
     }
 }
 
-impl StageRow {
-    fn row(&self) -> Row {
+impl Wearer {
+    fn row(&self, strict: bool) -> Row {
         let n = self.looks.iter().filter(|l| l.on).count();
-        Row { name: self.name.clone(), right: if n == 0 { String::new() } else { format!("{n} on") }, dim: false }
+        let right = match self.of {
+            Of::Stage(_) if n == 0 => String::new(),
+            Of::Stage(_) => format!("{n} on"),
+            Of::Part(..) => nucleus_page::fit(&self.looks[self.worn()].name, 12),
+        };
+        Row { name: self.name.clone(), right, dim: self.refused(strict).is_some() }
     }
-}
 
-/// A on a look: whether it is on from now. `strict`: an online select.
-pub fn tick(l: &StageLook, strict: bool) -> Result<bool, String> {
-    match l.why {
-        Some(why) if strict => Err(offline_only(why)),
-        _ => Ok(!l.on),
+    /// The look a part has.
+    fn worn(&self) -> usize {
+        self.looks.iter().position(|l| l.on).unwrap_or(0)
     }
-}
 
-fn stage_line(looks: &[StageLook], i: usize, strict: bool) -> String {
-    let l = &looks[i];
-    let says = rotation(&in_use(looks, strict));
-    let first = match (tick(l, strict), l.why) {
-        (Err(why), _) => return why,
-        (_, Some(_)) => "OFFLINE ONLY".into(),
-        _ if l.on || l.id.is_empty() && says != ALWAYS => says.into(),
-        _ if l.author.is_empty() => String::new(),
-        _ => by(&l.author),
-    };
-    format!("{first}\nA: turn {}", if l.on { "off" } else { "on" })
+    /// Why nothing of it can be changed. `strict`: an online select.
+    fn refused(&self, strict: bool) -> Option<String> {
+        (strict && matches!(self.of, Of::Part(_, Part::Bank))).then(|| offline_only(PARTICLES))
+    }
+
+    /// The line for its row in the list of all.
+    fn line(&self, strict: bool) -> String {
+        match self.of {
+            Of::Stage(_) => {
+                let says = match in_use(&self.looks, strict)[..] {
+                    [l] if !l.id.is_empty() => &l.name,
+                    ref l => rotation(l),
+                };
+                format!("{says}\nA: open")
+            }
+            Of::Part(_, Part::Bank) => self.refused(strict).unwrap_or(format!("One for every player.\n{MORE}")),
+            Of::Part(..) if self.looks.len() > 1 => format!("Left, Right: change.\n{MORE}"),
+            Of::Part(..) => MORE.into(),
+        }
+    }
+
+    /// The line for look `i`.
+    fn look_line(&self, i: usize, strict: bool) -> String {
+        let l = &self.looks[i];
+        let stage = matches!(self.of, Of::Stage(_));
+        let says = rotation(&in_use(&self.looks, strict));
+        let first = match (self.press(i, strict), l.why) {
+            (Act::Refuse(why), _) => return why,
+            (_, Some(_)) => "OFFLINE ONLY".into(),
+            _ if stage && (l.on || l.id.is_empty() && says != ALWAYS) => says.into(),
+            _ if l.author.is_empty() => String::new(),
+            _ => by(&l.author),
+        };
+        let a = match (stage, l.on) {
+            (true, true) => "A: turn off",
+            (true, false) => "A: turn on",
+            (false, true) if l.id.is_empty() => "",
+            (false, true) => "A: take off",
+            (false, false) => "A: use",
+        };
+        format!("{first}\n{a}")
+    }
+
+    /// A on look `i`: a stage's goes on or off, a part's in place of the one it has.
+    fn press(&self, i: usize, strict: bool) -> Act {
+        if let Some(why) = self.refused(strict) {
+            return Act::Refuse(why);
+        }
+        let l = &self.looks[i];
+        match (self.of, l.why) {
+            (_, Some(why)) if strict => Act::Refuse(offline_only(why)),
+            (Of::Part(..), _) if l.on && l.id.is_empty() => Act::Refuse(String::new()),
+            _ => Act::Turn(self.of, l.id.clone(), !l.on),
+        }
+    }
+
+    /// Left and right on a part: its next look, round the ends.
+    fn next(&self, by: isize, room: &Room) -> Act {
+        if room.locked {
+            return Act::Refuse(LOCKED.into());
+        }
+        if let Some(why) = self.refused(room.online) {
+            return Act::Refuse(why);
+        }
+        let to = (self.worn() as isize + by).rem_euclid(self.looks.len() as isize) as usize;
+        if to == self.worn() { Act::Refuse(String::new()) } else { Act::Turn(self.of, self.looks[to].id.clone(), true) }
+    }
 }
 
 /// A held direction as the game's menus repeat it (`gm_1A36.rs` `fn_801A396C`).
@@ -335,11 +412,11 @@ pub enum Act {
     Install(i64),
     Stop(i64),
     Refuse(String),
-    /// Open a stage, by its kind; back to all of them.
-    Open(u8),
+    /// Open a stage or a part; back to all of them.
+    Open(Of),
     Back,
-    /// A stage's look on or off: the kind and the mod.
-    Tick(u8, String, bool),
+    /// A look of it on or off.
+    Turn(Of, String, bool),
     Close,
 }
 
@@ -409,10 +486,11 @@ pub fn empty(net: Net) -> &'static str {
 pub enum Tab {
     #[default]
     Skins,
+    Effects,
     Stages,
 }
 
-pub const TABS: [(Tab, &str); 2] = [(Tab::Skins, "SKINS"), (Tab::Stages, "STAGES")];
+pub const TABS: [(Tab, &str); 3] = [(Tab::Skins, "SKINS"), (Tab::Effects, "EFFECTS"), (Tab::Stages, "STAGES")];
 
 impl Tab {
     /// The page `by` places on, round the ends.
@@ -425,9 +503,10 @@ impl Tab {
 /// A page as it is drawn, all that the select knows of it. Its rows' meaning stays in here.
 pub enum Page {
     Skins(Vec<Look>),
-    Stages(Arc<Vec<StageRow>>),
+    /// The stages, or a fighter's parts.
+    All(Arc<Vec<Wearer>>),
     /// One of them: its looks, then the posts that have more.
-    Stage(StageRow, Vec<Look>),
+    One(Wearer, Vec<Look>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -441,29 +520,39 @@ pub enum Key {
 }
 
 impl Page {
-    /// The stages, or the one that is open.
-    pub fn stages(all: &Arc<Vec<StageRow>>, open: Option<u8>, feed: &Feed) -> Page {
-        match all.iter().find(|s| Some(s.kind) == open) {
-            Some(s) => Page::stage(s, &feed.rows, &feed.states),
-            None => Page::Stages(all.clone()),
+    /// The stages or the parts, or the one of them that is open.
+    pub fn of(all: &Arc<Vec<Wearer>>, open: Option<Of>, feed: &Feed) -> Page {
+        match all.iter().find(|s| Some(s.of) == open) {
+            Some(s) => Page::one(s, &feed.rows, &feed.states),
+            None => Page::All(all.clone()),
         }
     }
 
-    fn stage(row: &StageRow, posts: &[nucleus_page::Row], states: &HashMap<i64, Status>) -> Page {
-        let mut row = row.clone();
-        for l in row.looks.iter_mut().filter(|l| l.post > 0) {
+    fn one(w: &Wearer, posts: &[nucleus_page::Row], states: &HashMap<i64, Status>) -> Page {
+        let mut w = w.clone();
+        for l in w.looks.iter_mut().filter(|l| l.post > 0) {
             l.pic = posts.iter().find(|p| p.id == l.post).map_or(0, |p| p.pic);
         }
-        let more = posts.iter().filter(|p| p.stages & 1 << row.kind != 0 && !row.looks.iter().any(|l| l.post == p.id));
-        let more = more.map(|p| Look::site(p, site_state(states.get(&p.id)))).collect();
-        Page::Stage(row, more)
+        let has = |p: &nucleus_page::Row| match w.of {
+            Of::Stage(kind) => p.stages & 1 << kind != 0,
+            Of::Part(fighter, Part::Bank) => p.banks & 1 << fighter != 0,
+            Of::Part(fighter, _) => p.parts & 1 << fighter != 0,
+        };
+        let state = |id| match states.get(&id) {
+            // which parts a post changes shows only when it is here
+            Some(s) if matches!(w.of, Of::Part(..)) && matches!(s.state, nucleus_page::State::On | nucleus_page::State::Offline) => State::Broken("It leaves this part as it is.".into()),
+            s => site_state(s),
+        };
+        let more = posts.iter().filter(|p| has(p) && !w.looks.iter().any(|l| l.post == p.id));
+        let more = more.map(|p| Look::site(p, state(p.id))).collect();
+        Page::One(w, more)
     }
 
     pub fn len(&self) -> usize {
         match self {
             Page::Skins(l) => l.len(),
-            Page::Stages(s) => s.len(),
-            Page::Stage(s, more) => s.looks.len() + more.len(),
+            Page::All(a) => a.len(),
+            Page::One(w, more) => w.looks.len() + more.len(),
         }
     }
 
@@ -471,10 +560,10 @@ impl Page {
     pub fn row(&self, i: usize, room: &Room) -> Row {
         match self {
             Page::Skins(l) => l[i].row(),
-            Page::Stages(s) => s[i].row(),
-            Page::Stage(s, more) => match s.looks.get(i) {
-                Some(l) => Row { name: l.name.clone(), right: if l.on { "On".into() } else { String::new() }, dim: tick(l, room.online).is_err() },
-                None => more[i - s.looks.len()].row(),
+            Page::All(a) => a[i].row(room.online),
+            Page::One(w, more) => match w.looks.get(i) {
+                Some(l) => Row { name: l.name.clone(), right: if l.on { "On".into() } else { String::new() }, dim: room.online && l.why.is_some() },
+                None => more[i - w.looks.len()].row(),
             },
         }
     }
@@ -482,11 +571,11 @@ impl Page {
     pub fn preview(&self, i: usize) -> Preview {
         match self {
             Page::Skins(l) => l.get(i).map_or(Preview::Door, Look::preview),
-            Page::Stages(_) => Preview::Door,
-            Page::Stage(s, more) => match s.looks.get(i) {
+            Page::All(_) => Preview::Door,
+            Page::One(w, more) => match w.looks.get(i) {
                 Some(l) if l.pic != 0 => Preview::Site(l.pic),
                 Some(_) => Preview::Door,
-                None => more.get(i - s.looks.len()).map_or(Preview::Door, Look::preview),
+                None => more.get(i - w.looks.len()).map_or(Preview::Door, Look::preview),
             },
         }
     }
@@ -495,32 +584,31 @@ impl Page {
     pub fn line(&self, i: usize, room: &Room, net: Net) -> String {
         match self {
             Page::Skins(l) => l.get(i).map_or(empty(net).into(), |l| line(l, room)),
-            Page::Stages(s) => s.get(i).map_or(String::new(), |s| {
-                let says = match in_use(&s.looks, room.online)[..] {
-                    [l] if !l.id.is_empty() => &l.name,
-                    ref l => rotation(l),
-                };
-                format!("{says}\nA: open")
-            }),
-            Page::Stage(s, more) if i < s.looks.len() => stage_line(&s.looks, i, room.online),
-            Page::Stage(s, more) => more.get(i - s.looks.len()).map_or(String::new(), |l| line(l, room)),
+            Page::All(a) => a.get(i).map_or(String::new(), |w| w.line(room.online)),
+            Page::One(w, _) if i < w.looks.len() => w.look_line(i, room.online),
+            Page::One(w, more) => more.get(i - w.looks.len()).map_or(String::new(), |l| line(l, room)),
         }
     }
 
     pub fn press(&self, key: Key, i: usize, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
+        let nothing = Act::Refuse(String::new());
+        let part = |a: &Vec<Wearer>| a.get(i).filter(|w| matches!(w.of, Of::Part(..))).cloned();
         match (key, self) {
             (Key::Up, _) => Act::Move(-1),
             (Key::Down, _) => Act::Move(1),
-            (Key::Left, _) => Act::Move(-(LINES as isize)),
-            (Key::Right, _) => Act::Move(LINES as isize),
-            (Key::B, Page::Stage(..)) => Act::Back,
+            (Key::Left | Key::Right, page) => {
+                let by = if key == Key::Left { -1 } else { 1 };
+                let part = if let Page::All(a) = page { part(a) } else { None };
+                part.map_or(Act::Move(by * LINES as isize), |w| w.next(by, room))
+            }
+            (Key::B, Page::One(..)) => Act::Back,
             (Key::B, _) => Act::Close,
-            (Key::A, Page::Skins(l)) => l.get(i).map_or(Act::Refuse(String::new()), |l| on_a(l, room, free)),
-            (Key::A, Page::Stages(s)) => s.get(i).map_or(Act::Refuse(String::new()), |s| Act::Open(s.kind)),
-            (Key::A, Page::Stage(s, more)) => match s.looks.get(i) {
+            (Key::A, Page::Skins(l)) => l.get(i).map_or(nothing, |l| on_a(l, room, free)),
+            (Key::A, Page::All(a)) => a.get(i).map_or(nothing, |w| Act::Open(w.of)),
+            (Key::A, Page::One(w, more)) => match w.looks.get(i) {
                 Some(_) if room.locked => Act::Refuse(LOCKED.into()),
-                Some(l) => tick(l, room.online).map_or_else(Act::Refuse, |on| Act::Tick(s.kind, l.id.clone(), on)),
-                None => more.get(i - s.looks.len()).map_or(Act::Refuse(String::new()), |l| on_a(l, room, free)),
+                Some(_) => w.press(i, room.online),
+                None => more.get(i - w.looks.len()).map_or(nothing, |l| on_a(l, room, free)),
             },
         }
     }
@@ -529,10 +617,16 @@ impl Page {
     pub fn start(&self) -> usize {
         match self {
             Page::Skins(l) => l.iter().position(|l| matches!(l.state, State::Worn(_))),
-            Page::Stages(_) => None,
-            Page::Stage(s, _) => s.looks.iter().position(|l| l.on),
+            Page::All(_) => None,
+            Page::One(w, _) => w.looks.iter().position(|l| l.on),
         }
         .unwrap_or(0)
+    }
+
+    /// The row of `of`.
+    pub fn find(&self, of: Option<Of>) -> usize {
+        let Page::All(a) = self else { return 0 };
+        a.iter().position(|w| Some(w.of) == of).unwrap_or(0)
     }
 
     /// Where it goes from row `i` when the page was built again as `now`.
@@ -540,8 +634,8 @@ impl Page {
         let to = match (self, now) {
             // a post that is only partly here has rows of both kinds
             (Page::Skins(was), Page::Skins(now)) => was.get(i).and_then(|w| now.iter().position(|l| w.is(l) && l.costume() == w.costume()).or_else(|| now.iter().position(|l| w.is(l)))),
-            (Page::Stage(was, _), Page::Stage(now, _)) if i < was.looks.len() => now.looks.iter().position(|l| l.id == was.looks[i].id),
-            (Page::Stage(was, more), Page::Stage(now, left)) => more.get(i - was.looks.len()).and_then(|w| {
+            (Page::One(was, _), Page::One(now, _)) if i < was.looks.len() => now.looks.iter().position(|l| l.id == was.looks[i].id),
+            (Page::One(was, more), Page::One(now, left)) => more.get(i - was.looks.len()).and_then(|w| {
                 let here = now.looks.iter().position(|l| l.post == w.post);
                 here.or_else(|| left.iter().position(|l| w.is(l)).map(|at| at + now.looks.len()))
             }),
@@ -550,12 +644,16 @@ impl Page {
         to.unwrap_or(i)
     }
 
-    /// What there is to say when the look on row `i` was installed since, and is row `at` of `now`.
-    pub fn arrived(&self, i: usize, now: &Page, at: usize) -> Option<String> {
-        let (Page::Stage(was, _), Page::Stage(now, _)) = (self, now) else { return None };
-        let l = now.looks.get(at).filter(|_| i >= was.looks.len())?;
-        Some(l.why.map_or(NEXT_MATCH.into(), offline_only))
+    /// The look on row `at` of `now` when that was row `i` here and was installed since.
+    pub fn arrived<'a>(&self, i: usize, now: &'a Page, at: usize) -> Option<(Of, &'a Own)> {
+        let (Page::One(was, _), Page::One(now, _)) = (self, now) else { return None };
+        now.looks.get(at).filter(|_| i >= was.looks.len()).map(|l| (now.of, l))
     }
+}
+
+/// What there is to say about a stage's look that was just installed.
+pub fn on_from(l: &Own) -> String {
+    l.why.map_or(NEXT_MATCH.into(), offline_only)
 }
 
 /// The skin that `post` put on `fighter` since it had `from` costumes.
@@ -630,35 +728,35 @@ mod tests {
         let x = 15.0 * n as f32;
         Door { portrait: [P[0] + x, P[1], P[2] + x, P[3]], kind, fighter }
     }
-    fn press(x: f32, y: f32) -> Press {
+    fn at(x: f32, y: f32) -> Press {
         Press { hand: (x, y), own: 0, taken: false, age: 60, locked: false }
     }
 
     #[test]
     fn whose_portrait_opens() {
         let d = [door(0, 0, true), door(1, 0, true), door(2, 1, true), door(3, 3, false)];
-        assert_eq!(portrait_door(&press(-26.0, -12.0), &d), Some(0));
-        assert_eq!(portrait_door(&press(-11.0, -12.0), &d), None, "another human's");
-        assert_eq!(portrait_door(&press(4.0, -12.0), &d), Some(2), "a CPU's");
-        assert_eq!(portrait_door(&press(19.0, -12.0), &d), None, "a closed door");
+        assert_eq!(portrait_door(&at(-26.0, -12.0), &d), Some(0));
+        assert_eq!(portrait_door(&at(-11.0, -12.0), &d), None, "another human's");
+        assert_eq!(portrait_door(&at(4.0, -12.0), &d), Some(2), "a CPU's");
+        assert_eq!(portrait_door(&at(19.0, -12.0), &d), None, "a closed door");
     }
 
     #[test]
     fn what_stops_it() {
         let d = [door(0, 0, true)];
-        let at = |f: fn(&mut Press)| {
-            let mut p = press(-26.0, -12.0);
+        let with = |f: fn(&mut Press)| {
+            let mut p = at(-26.0, -12.0);
             f(&mut p);
             portrait_door(&p, &d)
         };
-        assert_eq!(at(|p| p.taken = true), None, "a spot, the name list or a coin had the press");
-        assert_eq!(at(|p| p.age = 29), None, "the entry delay");
-        assert_eq!(at(|p| p.age = 30), Some(0));
-        assert_eq!(at(|p| p.locked = true), None);
-        assert_eq!(portrait_door(&press(-26.0, -12.0), &[door(0, 0, false)]), None, "no fighter");
+        assert_eq!(with(|p| p.taken = true), None, "a spot, the name list or a coin had the press");
+        assert_eq!(with(|p| p.age = 29), None, "the entry delay");
+        assert_eq!(with(|p| p.age = 30), Some(0));
+        assert_eq!(with(|p| p.locked = true), None);
+        assert_eq!(portrait_door(&at(-26.0, -12.0), &[door(0, 0, false)]), None, "no fighter");
         // the HMN/CPU spot (y -4.6 to 0.2) and the team spot (y -5.8 to -1.0) end above the portrait
         for y in [0.1, -2.2, -3.4, -4.6, -5.7] {
-            assert_eq!(portrait_door(&press(-26.0, y), &d), None, "{y}");
+            assert_eq!(portrait_door(&at(-26.0, y), &d), None, "{y}");
         }
     }
 
@@ -716,40 +814,54 @@ mod tests {
         }
     }
 
-    fn stage_look(id: &str, on: bool, why: Option<&'static str>) -> StageLook {
-        StageLook { id: id.into(), post: id.strip_prefix('m').map_or(0, |n| n.parse().unwrap()), name: if id.is_empty() { "Normal".into() } else { format!("Look {id}") }, author: if id.is_empty() { String::new() } else { "Ann".into() }, on, why, pic: 0 }
+    fn own(id: &str, on: bool, why: Option<&'static str>) -> Own {
+        let disc = id.is_empty();
+        Own { id: id.into(), post: id.strip_prefix('m').map_or(0, |n| n.parse().unwrap()), name: if disc { "Normal".into() } else { format!("Look {id}") }, author: if disc { String::new() } else { "Ann".into() }, on, why, pic: 0 }
     }
-    const BF: u8 = 31;
-    fn stage(looks: &[(&str, bool)]) -> StageRow {
-        StageRow { kind: BF, name: "Battlefield".into(), looks: looks.iter().map(|l| stage_look(l.0, l.1, None)).collect() }
+    const BF: Of = Of::Stage(31);
+    const LASER: Of = Of::Part(FOX, Part::Item(0));
+    const BANK: Of = Of::Part(FOX, Part::Bank);
+    fn wearer(of: Of, looks: &[(&str, bool)]) -> Wearer {
+        Wearer { of, name: "It".into(), looks: looks.iter().map(|l| own(l.0, l.1, None)).collect() }
     }
-    fn opened(s: &StageRow) -> Page {
-        Page::stage(s, &[], &HashMap::new())
+    fn stage(looks: &[(&str, bool)]) -> Wearer {
+        wearer(BF, looks)
+    }
+    fn opened(w: &Wearer) -> Page {
+        Page::one(w, &[], &HashMap::new())
+    }
+    fn all(w: &[Wearer]) -> Page {
+        Page::All(Arc::new(w.to_vec()))
+    }
+    fn press(p: &Page, key: Key, i: usize, room: &Room) -> Act {
+        p.press(key, i, room, &|_| true)
     }
     fn a(p: &Page, i: usize, room: &Room) -> Act {
-        p.press(Key::A, i, room, &|_| true)
+        press(p, Key::A, i, room)
     }
+    const ONLINE: Room = Room { online: true, ..ROOM };
+    const IN: Room = Room { locked: true, ..ONLINE };
 
     #[test]
     fn a_ticks_and_unticks() {
         let p = opened(&stage(&[("", false), ("m1", true), ("m2", false)]));
-        assert_eq!((a(&p, 0, &ROOM), a(&p, 1, &ROOM), a(&p, 2, &ROOM)), (Act::Tick(BF, "".into(), true), Act::Tick(BF, "m1".into(), false), Act::Tick(BF, "m2".into(), true)));
+        assert_eq!((a(&p, 0, &ROOM), a(&p, 1, &ROOM), a(&p, 2, &ROOM)), (Act::Turn(BF, "".into(), true), Act::Turn(BF, "m1".into(), false), Act::Turn(BF, "m2".into(), true)));
         assert_eq!([0, 1, 2].map(|i| p.row(i, &ROOM).right), ["", "On", ""]);
         assert_eq!(p.start(), 1);
-        assert_eq!(a(&p, 1, &Room { locked: true, online: true, ..ROOM }), Act::Refuse(LOCKED.into()));
+        assert_eq!(a(&p, 1, &IN), Act::Refuse(LOCKED.into()));
     }
 
     #[test]
     fn an_offline_only_look_stays_untouched_online() {
         let mut s = stage(&[("", false), ("m1", true)]);
         s.looks[1].why = Some("it changes the ground");
-        let (p, online) = (opened(&s), Room { online: true, ..ROOM });
+        let p = opened(&s);
         let says = "Offline only: it changes the ground.";
-        assert_eq!((a(&p, 1, &online), p.line(1, &online, Net::Ready)), (Act::Refuse(says.into()), says.into()));
-        assert!(p.row(1, &online).dim && !p.row(1, &ROOM).dim && !p.row(0, &online).dim);
-        assert_eq!((a(&p, 1, &ROOM), p.line(1, &ROOM, Net::Ready)), (Act::Tick(BF, "m1".into(), false), "OFFLINE ONLY\nA: turn off".into()));
+        assert_eq!((a(&p, 1, &ONLINE), p.line(1, &ONLINE, Net::Ready)), (Act::Refuse(says.into()), says.into()));
+        assert!(p.row(1, &ONLINE).dim && !p.row(1, &ROOM).dim && !p.row(0, &ONLINE).dim);
+        assert_eq!((a(&p, 1, &ROOM), p.line(1, &ROOM, Net::Ready)), (Act::Turn(BF, "m1".into(), false), "OFFLINE ONLY\nA: turn off".into()));
         // it is on, but the game would not use it
-        assert_eq!(p.line(0, &online, Net::Ready), "Always the normal look.\nA: turn on");
+        assert_eq!(p.line(0, &ONLINE, Net::Ready), "Always the normal look.\nA: turn on");
     }
 
     #[test]
@@ -762,33 +874,69 @@ mod tests {
         assert_eq!(says(&[("", true), ("m1", true), ("m2", false)], 1), "Shuffles the looks that are on.\nA: turn off");
         assert_eq!(says(&[("", true), ("m1", true), ("m2", false)], 2), "by Ann\nA: turn on");
         assert_eq!(says(&[("", false), ("m1", true), ("m2", true)], 0), "Shuffles the looks that are on.\nA: turn on");
-        let all = Page::Stages(Arc::new(vec![stage(&[("", false)]), stage(&[("", false), ("m1", true)]), stage(&[("", true), ("m1", true)])]));
+        let all = all(&[stage(&[("", false)]), stage(&[("", false), ("m1", true)]), stage(&[("", true), ("m1", true)])]);
         assert_eq!([0, 1, 2].map(|i| all.row(i, &ROOM).right), ["", "1 on", "2 on"]);
         assert_eq!([0, 1, 2].map(|i| all.line(i, &ROOM, Net::Ready)), ["Always the normal look.\nA: open", "Look m1\nA: open", "Shuffles the looks that are on.\nA: open"]);
-        assert_eq!((a(&all, 0, &ROOM), all.press(Key::B, 0, &ROOM, &|_| true)), (Act::Open(BF), Act::Close));
-        assert_eq!(opened(&stage(&[])).press(Key::B, 0, &ROOM, &|_| true), Act::Back);
+        assert_eq!((a(&all, 0, &ROOM), press(&all, Key::B, 0, &ROOM), press(&all, Key::Right, 0, &ROOM)), (Act::Open(BF), Act::Close, Act::Move(5)));
+        assert_eq!(press(&opened(&stage(&[])), Key::B, 0, &ROOM), Act::Back);
     }
 
     /// The posts for a stage, and the cursor on one while it is installed.
     #[test]
     fn a_stage_gets_more_from_the_site() {
         let post = |id, stages| Row { stages, ..post(id, &[], &[]) };
-        let posts = [post(1, 1 << BF), post(2, 1 << 2), post(3, 1 << 2 | 1 << BF)];
-        let was = Page::stage(&stage(&[("", false)]), &posts, &doing(3, S::Running(40)));
+        let posts = [post(1, 1 << 31), post(2, 1 << 2), post(3, 1 << 2 | 1 << 31)];
+        let was = Page::one(&stage(&[("", false)]), &posts, &doing(3, S::Running(40)));
         assert_eq!((0..was.len()).map(|i| was.row(i, &ROOM)).map(|r| (r.name, r.right)).collect::<Vec<_>>(), [("Normal".into(), String::new()), ("Post 1".into(), "".into()), ("Post 3".into(), "40".into())]);
         assert_eq!((a(&was, 1, &ROOM), a(&was, 2, &ROOM), was.preview(1)), (Act::Install(1), Act::Stop(3), Preview::Site(1)));
-        assert_eq!(a(&was, 1, &Room { online: true, ..ROOM }), Act::Refuse(OFFLINE.into()));
+        assert_eq!(a(&was, 1, &ONLINE), Act::Refuse(OFFLINE.into()));
         let mut s = stage(&[("", false), ("m3", true)]);
-        let now = Page::stage(&s, &posts, &HashMap::new());
+        let now = Page::one(&s, &posts, &HashMap::new());
         assert_eq!((now.len(), now.preview(1), was.follow(2, &now), was.follow(1, &now)), (3, Preview::Site(3), 1, 2));
-        assert_eq!((was.arrived(2, &now, 1), was.arrived(1, &now, 2), now.arrived(1, &now, 1)), (Some(NEXT_MATCH.into()), None, None));
+        assert_eq!((was.arrived(2, &now, 1).map(|l| (l.0, on_from(l.1))), was.arrived(1, &now, 2), now.arrived(1, &now, 1)), (Some((BF, NEXT_MATCH.into())), None, None));
         s.looks[1].why = Some("it changes the ground");
-        assert_eq!(was.arrived(2, &Page::stage(&s, &posts, &HashMap::new()), 1).unwrap(), "Offline only: it changes the ground.");
+        assert_eq!(on_from(&s.looks[1]), "Offline only: it changes the ground.");
     }
 
     #[test]
-    fn the_pages_go_round() {
-        assert_eq!((Tab::Skins.turn(-1), Tab::Stages.turn(1), Tab::Skins.turn(1)), (Tab::Stages, Tab::Skins, Tab::Stages));
+    fn left_and_right_go_round() {
+        let p = all(&[wearer(LASER, &[("", true), ("m1", false), ("m2", false)]), wearer(LASER, &[("", false), ("m1", false), ("m2", true)]), wearer(LASER, &[("", true)])]);
+        let turn = |id: &str| Act::Turn(LASER, id.into(), true);
+        assert_eq!((press(&p, Key::Right, 0, &ROOM), press(&p, Key::Left, 0, &ROOM)), (turn("m1"), turn("m2")));
+        assert_eq!((press(&p, Key::Right, 1, &ROOM), press(&p, Key::Left, 1, &ONLINE)), (turn(""), turn("m1")));
+        assert_eq!((press(&p, Key::Right, 2, &ROOM), press(&p, Key::Right, 0, &IN)), (Act::Refuse(String::new()), Act::Refuse(LOCKED.into())));
+        assert_eq!([0, 1, 2].map(|i| p.row(i, &ROOM).right), ["Normal", "Look m2", "Normal"]);
+        assert_eq!((p.line(0, &ROOM, Net::Ready), p.line(2, &ROOM, Net::Ready)), ("Left, Right: change.\nA: get more from Nucleus.".into(), "A: get more from Nucleus.".into()));
+        assert_eq!((a(&p, 0, &ROOM), p.find(Some(LASER))), (Act::Open(LASER), 0));
+    }
+
+    #[test]
+    fn a_part_has_one_look() {
+        let p = opened(&wearer(LASER, &[("", false), ("m1", true), ("m2", false)]));
+        assert_eq!([0, 1, 2].map(|i| a(&p, i, &ONLINE)), [Act::Turn(LASER, "".into(), true), Act::Turn(LASER, "m1".into(), false), Act::Turn(LASER, "m2".into(), true)]);
+        assert_eq!([0, 1, 2].map(|i| p.line(i, &ROOM, Net::Ready)), ["\nA: use", "by Ann\nA: take off", "by Ann\nA: use"]);
+        assert_eq!(a(&opened(&wearer(LASER, &[("", true)])), 0, &ROOM), Act::Refuse(String::new()));
+        // a post that is here and has no look for this part
+        let post = Row { parts: 1 << FOX, banks: 0, ..post(9, &[], &[]) };
+        let more = Page::one(&wearer(LASER, &[("", true)]), &[post.clone()], &doing(9, S::On));
+        assert!(more.row(1, &ROOM).dim && matches!(a(&more, 1, &ROOM), Act::Refuse(why) if !why.is_empty()));
+        assert_eq!((Page::one(&wearer(LASER, &[("", true)]), &[post.clone()], &HashMap::new()).len(), Page::one(&wearer(BANK, &[("", true)]), &[post], &HashMap::new()).len()), (2, 1));
+    }
+
+    #[test]
+    fn the_bank_is_one_choice_and_offline() {
+        let mut w = wearer(BANK, &[("", false), ("m1", true)]);
+        w.looks[1].why = Some(PARTICLES);
+        let says = "Offline only: its particles can change a match.";
+        let (p, one) = (all(&[w.clone()]), opened(&w));
+        assert_eq!((press(&p, Key::Left, 0, &ROOM), press(&p, Key::Left, 0, &ONLINE), a(&one, 0, &ONLINE), a(&one, 1, &ONLINE)), (Act::Turn(BANK, "".into(), true), Act::Refuse(says.into()), Act::Refuse(says.into()), Act::Refuse(says.into())));
+        assert!(p.row(0, &ONLINE).dim && !p.row(0, &ROOM).dim);
+        assert_eq!((p.line(0, &ONLINE, Net::Ready), p.line(0, &ROOM, Net::Ready)), (says.into(), "One for every player.\nA: get more from Nucleus.".into()));
+    }
+
+    #[test]
+    fn three_pages_go_round() {
+        assert_eq!([Tab::Skins, Tab::Effects, Tab::Stages].map(|t| (t.turn(-1), t.turn(1))), [(Tab::Stages, Tab::Effects), (Tab::Skins, Tab::Stages), (Tab::Effects, Tab::Skins)]);
     }
 
     const ROOM: Room = Room { online: false, teams: false, locked: false };

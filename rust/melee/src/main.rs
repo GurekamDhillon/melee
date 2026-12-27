@@ -55,6 +55,7 @@ mod card_import;
 mod nucleus;
 mod nucleus_page_host;
 mod live_mods;
+mod part_choice;
 mod stage_looks;
 mod settings_overlay;
 mod setflow;

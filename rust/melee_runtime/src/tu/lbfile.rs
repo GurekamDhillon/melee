@@ -70,7 +70,9 @@ pub fn lbFile_800161C4(file: i32, src: usize, dst: usize, size: usize, ty: i32, 
     waitForDisc();
 }
 
-const MAX_FILENAME_LENGTH: usize = 0x20;
+/// Retail: 0x20. A skin names its files by path, `skins/<sha16>/partner.dat` for the second half; `SK_PATH` (skins_host.rs)
+/// is the longest one allowed.
+const MAX_FILENAME_LENGTH: usize = 160;
 const FILE_EXTENSION_LENGTH: i32 = 4; // ".usd" or ".dat"
 const MAX_BASENAME_LENGTH: i32 = MAX_FILENAME_LENGTH as i32 - FILE_EXTENSION_LENGTH;
 
@@ -282,4 +284,13 @@ pub fn result_buffer() -> [u8; MAX_FILENAME_LENGTH] {
 pub fn set_cancel(v: bool) {
     melee_core::ct!("set_cancel");
     unsafe { cancel = v }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_second_half_of_a_skin_has_room_for_its_name() {
+        let name = c"skins/c75ce224e96f4336/partner.dat";
+        assert_eq!(unsafe { std::ffi::CStr::from_ptr(super::lbFileGetFullName(name.as_ptr())) }, name);
+    }
 }

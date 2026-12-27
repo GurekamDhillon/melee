@@ -26,6 +26,7 @@ pub mod catalog;
 pub mod http;
 pub mod install;
 pub mod installed;
+pub mod picture;
 pub mod queue;
 
 use catalog::{Catalog, NcMod, Query, SyncState};
@@ -936,21 +937,22 @@ fn pic_thread(sh: Arc<Shared>) {
                 ((r.status == 200 && r.body.len() >= 16).then_some(r.body), false, r.status)
             }
         };
-        let decoded = bytes.as_ref().map(|b| crate::cosmetics_import::decode_png_up_to(b, 4096));
-        let had = decoded.is_some();
-        let mut g = sh.lock();
-        let ok = match decoded {
-            Some(Ok(p)) => {
-                if !from_disk {
-                    let _ = queue::write_atomic(&path, bytes.as_deref().unwrap_or_default());
-                }
-                Some(Arc::new(fit(&p.rgba, p.w, p.h)))
+        let card = bytes.as_ref().map(|b| picture::card(b));
+        match (&card, from_disk) {
+            (Some(Ok(_)), false) => {
+                let _ = queue::write_atomic(&path, bytes.as_deref().unwrap_or_default());
             }
+            (Some(Err(_)), true) => {
+                let _ = std::fs::remove_file(&path);
+            }
+            _ => {}
+        }
+        let had = card.is_some();
+        let mut g = sh.lock();
+        let ok = match card {
+            Some(Ok(px)) => Some(Arc::new(px)),
             Some(Err(e)) => {
                 g.logq.push(format!("picture {url}: {e}"));
-                if from_disk {
-                    let _ = std::fs::remove_file(&path);
-                }
                 None
             }
             None => None,

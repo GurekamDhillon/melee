@@ -276,28 +276,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<melee_gx::tex_override::Picture, Strin
     decode_png_up_to(bytes, 1024)
 }
 
-/// `decode_png` with another size cap (the Nucleus browser's screenshots, fitted down to a thumbnail).
+/// `decode_png` with another size cap (a skin's art, resized afterwards).
 pub fn decode_png_up_to(bytes: &[u8], max: u32) -> Result<melee_gx::tex_override::Picture, String> {
-    let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
-    d.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut r = d.read_info().map_err(|e| format!("not a PNG: {e}"))?;
-    // the header's size, before anything is allocated for it
-    let (w, h) = r.info().size();
-    if w == 0 || h == 0 || w > max || h > max {
-        return Err(format!("picture {w}x{h} (at most {max}x{max})"));
-    }
-    let mut buf = vec![0; r.output_buffer_size().ok_or("PNG too large")?];
-    let info = r.next_frame(&mut buf).map_err(|e| format!("bad PNG: {e}"))?;
-    let (w, h) = (info.width, info.height);
-    let n = (w * h) as usize;
-    let rgba = match info.color_type {
-        png::ColorType::Rgba => buf[..n * 4].to_vec(),
-        png::ColorType::Rgb => buf[..n * 3].chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-        png::ColorType::GrayscaleAlpha => buf[..n * 2].chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        png::ColorType::Grayscale => buf[..n].iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        c => return Err(format!("PNG colour type {c:?} not supported")),
-    };
-    Ok(melee_gx::tex_override::Picture { w, h, rgba })
+    crate::nucleus::picture::decode(bytes, &[image::ImageFormat::Png], max)
 }
 
 // ---------------------------------------------------------------- names

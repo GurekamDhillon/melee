@@ -424,6 +424,16 @@ pub struct RetailPlay {
     frame_scene: u8,
 }
 
+/// `MELEE_TEST_TYPE=<tick>:<text>`: what the real keyboard types on that tick, if the search has it (a line end is Enter).
+/// Test only; compiled out of real-net builds.
+#[cfg(not(feature = "real-net"))]
+fn test_type(tick: u64, q: &mut Vec<u32>) {
+    let Ok(v) = std::env::var("MELEE_TEST_TYPE") else { return };
+    if let Some((_, text)) = v.split_once(':').filter(|(at, _)| at.parse() == Ok(tick)) {
+        q.extend(text.chars().map(|c| if c == '\n' { 1 << 24 | 1 } else { 3 << 24 | c as u32 }));
+    }
+}
+
 impl RetailPlay {
     /// The FPS / ping readout's choices: online matches on unless turned off, offline off unless turned on (Ctrl+F,
     /// settings.cfg `perf_overlay_online` / `perf_overlay_offline`, MELEE_PERF_OVERLAY_ONLINE / _OFFLINE).
@@ -1165,6 +1175,9 @@ impl RetailPlay {
             crate::chat::set_scene(online_match, melee_modes::tu::slippi_css::active());
             chat_taken = crate::chat::filter_pads(&mut four);
         }
+        // the keyboard's owners, in order: a link's prompt (it reads the pads' keys), the settings overlay, a UI mod's
+        // capture, the Nucleus page's search
+        let searching = !link_owns && unsafe { melee_modes::tu::mnnucleus_search::active() };
         if let Some(u) = self.ui.as_mut() {
             u.set_native_modal(self.settings.as_ref().is_some_and(|o| o.open));
             u.set_session(pres_frame.session);
@@ -1178,8 +1191,8 @@ impl RetailPlay {
                 (true, None) => pads.ui_keys = Some(Vec::with_capacity(256)),
                 (false, _) => {
                     u.push_keys(&[]);
-                    if !overlay_keys {
-                        pads.ui_keys = None;
+                    if !overlay_keys && !searching {
+                        pads.hold_keyboard(false, None);
                     }
                 }
             }
@@ -1206,6 +1219,15 @@ impl RetailPlay {
         } else {
             // no UI host: nothing captures, nothing held from one (a stale capture would fake a release later)
             (self.ui_capture, self.ui_swallow, self.ui_guard) = ([0; 4], [0; 4], [0; 4]);
+        }
+        if self.feed.is_none() && !overlay_keys && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
+            pads.hold_keyboard(searching, None);
+            if let Some(q) = pads.ui_keys.as_mut() {
+                #[cfg(not(feature = "real-net"))]
+                test_type(self.tick_no, q);
+                melee_modes::tu::name_keyboard::keys(q);
+                q.clear();
+            }
         }
         // the masks reach what holds input read before them (input_delay::compose_masks): the early-input sampler (its
         // hints carry what the confirmed input will, never a menu's presses) and the offline input delay's queue (a
@@ -1664,19 +1686,22 @@ impl RetailPlay {
         }
         o.ticker_low = self.cur.1 as u32 == melee_types::GS_CSS;
         // Shift+Tab under YouGame (own window) opens this menu too: one F1 press.
-        let f1 = (pads.focused && pads.keys_down.contains(&winit::keyboard::KeyCode::F1)) || melee_platform::yougame::take_menu_request();
-        let keys: Vec<u32> = if o.open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
+        let f1_key = winit::keyboard::KeyCode::F1;
+        let (was_open, searching) = (o.open, unsafe { melee_modes::tu::mnnucleus_search::active() });
+        let f1 = (pads.focused && pads.keys_down.contains(&f1_key)) || melee_platform::yougame::take_menu_request()
+            // the search holds the keyboard, so its F1 is not among the pads' keys
+            || (searching && !was_open && pads.ui_keys.is_some() && pads.ui_key_pressed.take_if(|k| *k == f1_key).is_some());
+        let keys: Vec<u32> = if was_open { pads.ui_keys.as_mut().map(std::mem::take).unwrap_or_default() } else { Vec::new() };
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
-        if held && pads.ui_keys.is_none() {
-            pads.ui_keys = Some(Vec::with_capacity(64));
-            // the overlay takes the keyboard: every key the pads hold is let go (as chat does), so a key held before F1
-            // never keeps driving the keyboard's port (nor the sampler's copy) while the menu holds the keyboard
-            // (not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it)
-            for k in pads.keys_down.clone().into_iter().filter(|&k| k != winit::keyboard::KeyCode::F1) {
-                pads.key_event(k, false);
+        if held {
+            // not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it
+            pads.hold_keyboard(true, Some(f1_key));
+        } else if searching {
+            if was_open {
+                pads.ui_key_pressed = None; // the key that closed the overlay does not repeat into the search
             }
-        } else if !held && self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
-            pads.ui_keys = None;
+        } else if self.ui.as_ref().is_none_or(|u| !u.keyboard_wanted()) {
+            pads.hold_keyboard(false, None);
         }
         let changes = o.take_changes();
         // the CONTROLS page: its rows, its changes to the pads and its files (controls_page.rs)

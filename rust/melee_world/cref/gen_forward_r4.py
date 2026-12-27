@@ -16,6 +16,7 @@ Usage: python gen_forward_r4.py <repo root> <out dir>   (gen_forward_r4_ref.sh r
 import glob, os, re, sys
 
 root, out = sys.argv[1], sys.argv[2]
+sys.path.insert(0, os.path.join(root, 'tools/rust-port')); import attic; attic.need('c')  # else it empties live source (notes/attic.md)
 SKIP = {'stage.c', 'ground.c', 'grlib.c'}
 PAT = [(re.compile(r'^grZakoGenerator_801CAE04\(NULL\);$'), 'zako'),
        (re.compile(r'^Ground_UpdateMapColl\((\w+)\);$'), 'umc'),

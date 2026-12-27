@@ -1206,6 +1206,9 @@ def check_field_rules(txt):
 
 
 def main():
+    sys.path.insert(0, str(ROOT / "tools/rust-port"))
+    import attic
+    attic.need("c")  # reads the retired C tree (docs/rust-port/notes/attic.md)
     nprobe = write_probe()
     nat = native_sizes([parse(NAT, src) for src in EXTRA_SOURCES])
     for c, name, owner_tu in local_records(NAT):

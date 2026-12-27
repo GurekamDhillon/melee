@@ -23,8 +23,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
 CRATE = HERE.parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(ROOT / "tools/rust-port")]
 import chref  # noqa: E402  (shares the compiler flags)
+import attic  # noqa: E402
+
+attic.need("c")  # else this and port_r3.py to port_r14.py, which import it, empty live source (notes/attic.md)
 
 BUILD = ROOT / "rust/target/port_r2"
 
@@ -325,9 +328,6 @@ def emit(tus):
 
 
 def main():
-    sys.path.insert(0, str(ROOT / "tools/rust-port"))
-    import attic
-    attic.need("c")  # else it empties live source (docs/rust-port/notes/attic.md)
     tus = scan()
     eval_consts(tus)
     by_char = emit(tus)

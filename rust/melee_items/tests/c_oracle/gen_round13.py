@@ -6,10 +6,11 @@ all ported (it_8027C794, it_802DDBE8, it_802E37A4, itFlipper_Repel_inline) or th
 This writes tests/c_oracle/round13_bodies.h, the verbatim decomp C bodies of the HAND list,
 #included by round13.c, each source file's group preceded by that file's own verbatim
 `#define GET_ATTRS` (when it has one). Never edit the output by hand."""
-import glob, re
+import glob, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools/rust-port")); import attic; attic.need("c")  # reads the retired C tree (notes/attic.md)
 OR = ROOT / "rust/melee_items/tests/c_oracle"
 src = (OR / 'gen_round8.py').read_text(encoding='utf-8')
 exec(src[src.index('defre'):src.index('ported = set()')])  # defre, NOTFN, funcs()

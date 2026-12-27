@@ -8,7 +8,7 @@ Both are in git, whole, at the commit ATTIC. This script only copies files betwe
 makes no commit and never touches your index.
 
   python tools/rust-port/attic.py status  [c|oracles]   what is here, missing or changed
-  python tools/rust-port/attic.py restore [c|oracles]   put the missing files back, byte for byte
+  python tools/rust-port/attic.py restore [c|oracles]   put the missing files back, as any checkout writes them
   python tools/rust-port/attic.py clean   [c|oracles]   take them away again (a changed file is left alone)
   python tools/rust-port/attic.py list    [c|oracles]   print the paths
 
@@ -30,18 +30,25 @@ HOME = "GurekamDhillon/melee"
 ROOT = Path(__file__).resolve().parents[2]
 LISTS = {"c": ".gitignore", "oracles": "rust/.gitignore"}
 WHAT = {"c": "the retired C tree", "oracles": "the generated oracle tests"}
+# A git hook sets these, and they would point git at another tree or index; this script means the checkout it is in.
+ENV = {k: v for k, v in os.environ.items()
+       if k not in {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_NAMESPACE"}}
+
+
+def run(*args, env=None, **kw):
+    # differ() needs the refresh: without it a file with a fresh time stamp counts as changed
+    return subprocess.run(["git", "-C", str(ROOT), "-c", "diff.autoRefreshIndex=true", *args], env={**ENV, **(env or {})}, **kw)
 
 
 def git(*args, data=None, env=None, ok=(0,)):
-    p = subprocess.run(["git", "-C", str(ROOT), *args], input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       env={**os.environ, **(env or {})})
+    p = run(*args, env=env, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if p.returncode not in ok:
         sys.exit(f"attic: git {args[0]} failed ({p.returncode}): {p.stderr.decode(errors='replace').strip()}")
     return p.stdout.decode()
 
 
 def have_commit():
-    return subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", ATTIC + "^{tree}"], stderr=subprocess.DEVNULL).returncode == 0
+    return run("cat-file", "-e", ATTIC + "^{tree}", stderr=subprocess.DEVNULL).returncode == 0
 
 
 def fetch_commit():
@@ -50,7 +57,7 @@ def fetch_commit():
     depth = ["--depth=1"] if git("rev-parse", "--is-shallow-repository").strip() == "true" else []
     for name, _ in sorted(remotes, key=lambda r: HOME.lower() not in r[1].lower()):
         print(f"attic: fetching {ATTIC[:12]} from {name}", file=sys.stderr)
-        subprocess.run(["git", "-C", str(ROOT), "fetch", "--no-tags", *depth, name, ATTIC])
+        run("fetch", "--no-tags", *depth, name, ATTIC)
         if have_commit():
             return
     sys.exit(f"attic: commit {ATTIC} is not in this clone and no remote has it; it is on https://github.com/{HOME}")
@@ -72,8 +79,9 @@ def members(part):
         tree[path] = tuple(meta.split()[::2])
     # -v names the rule that decided, so a file some other ignore rule matches is not mistaken for one of ours
     f = git("check-ignore", "-v", "-z", "--stdin", data="".join(p + "\0" for p in tree).encode(), ok=(0, 1)).split("\0")
-    return {path: tree[path] for src, line, rule, path in zip(f[0::4], f[1::4], f[2::4], f[3::4])
-            if src == name and first < int(line) < last and not rule.startswith("!")}
+    found = {path: tree[path] for src, line, rule, path in zip(f[0::4], f[1::4], f[2::4], f[3::4])
+             if src == name and first < int(line) < last and not rule.startswith("!")}
+    return found or sys.exit(f"attic: git matched no file with the list in {name}, so what is missing is unknown")
 
 
 @contextlib.contextmanager
@@ -152,8 +160,8 @@ def need(part):
 
 def main():
     cmd, parts = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:] or list(LISTS)
-    run = {"status": status, "restore": restore, "clean": clean}
-    if cmd not in {*run, "list"} or any(p not in LISTS for p in parts):
+    verbs = {"status": status, "restore": restore, "clean": clean}
+    if cmd not in {*verbs, "list"} or any(p not in LISTS for p in parts):
         sys.exit(__doc__)
     for part in parts:
         files = members(part)
@@ -161,7 +169,9 @@ def main():
             print("\n".join(files))
             continue
         with index(files) as env:
-            run[cmd](part, files, env)
+            verbs[cmd](part, files, env)
+    if cmd == "restore":
+        print("git does not track these files: `git add -f` one you edit, or a branch switch or a clean can take the edit with it")
 
 
 if __name__ == "__main__":

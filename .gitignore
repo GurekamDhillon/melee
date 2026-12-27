@@ -417,7 +417,6 @@ docs/rust-port/shots/play_*.png
 /pc/tests/atlas_tiles_test.c
 /pc/tests/atlas_tokens_test.c
 /pc/tests/atlas_toy_test.c
-/pc/tests/atlas_ui_stub.lua
 /pc/tests/atlas_ui_stub_test.lua
 /pc/tests/atlas_walker_test.c
 /pc/tests/boss_end.lua
@@ -530,7 +529,6 @@ docs/rust-port/shots/play_*.png
 /pc/tests/gdlp_whole/
 /pc/tests/geno_css_art_capture.py
 /pc/tests/geno_css_art_registry.inc
-/pc/tests/geno_css_art_schema_test.py
 /pc/tests/geno_css_art_test.c
 /pc/tests/geno_define_core_test.c
 /pc/tests/geno_items_registry_test.c

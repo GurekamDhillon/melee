@@ -7,6 +7,7 @@ Nothing here writes disc-derived data anywhere: callers print counts and names o
 import os
 import re
 import struct
+import sys
 from bisect import bisect_right
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -562,6 +563,9 @@ def _strip_comments(s):
 
 
 def _iter_sources():
+    sys.path.insert(0, os.path.join(REPO, "tools", "rust-port"))
+    import attic
+    attic.need("c")  # else no function has a prototype and the audit passes (docs/rust-port/notes/attic.md)
     for top in SRC_ROOTS:
         for root, _, files in os.walk(top):
             for fn in files:

@@ -5,10 +5,11 @@ Round 10 is hand-ported only (src/itkinds10.rs): functions whose only unported c
 lbVector_* / atan2f / MSL sinf, cosf (now native in melee_runtime) and HSD_Randi / HSD_Randf.
 This writes tests/c_oracle/round10_bodies.h, the verbatim decomp C bodies of the HAND list,
 #included by round10.c. Never edit the output by hand."""
-import glob, re
+import glob, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools/rust-port")); import attic; attic.need("c")  # reads the retired C tree (notes/attic.md)
 OR = ROOT / "rust/melee_items/tests/c_oracle"
 src = (OR / 'gen_round8.py').read_text(encoding='utf-8')
 exec(src[src.index('defre'):src.index('ported = set()')])  # defre, NOTFN, funcs()

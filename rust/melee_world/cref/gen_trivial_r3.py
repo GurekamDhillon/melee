@@ -11,6 +11,7 @@ Usage: python gen_trivial_r3.py <repo root> <out dir>   (gen_trivial_r3_ref.sh r
 import glob, os, re, sys
 
 root, out = sys.argv[1], sys.argv[2]
+sys.path.insert(0, os.path.join(root, 'tools/rust-port')); import attic; attic.need('c')  # else it empties live source (notes/attic.md)
 KEEP = {'return false;': '0', 'return 0;': '0', 'return true;': '1', 'return 1;': '1',
         'return NULL;': 'null', 'return;': None, '': None}
 SKIP = {'stage.c', 'ground.c', 'grlib.c'}

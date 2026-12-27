@@ -11,6 +11,7 @@ import re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(ROOT / "tools/rust-port")); import attic; attic.need("c")  # reads the retired C tree (notes/attic.md)
 HERE = Path(__file__).resolve().parent
 
 

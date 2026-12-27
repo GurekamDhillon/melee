@@ -1,14 +1,14 @@
 # The attic: what left the branch, and how to get it back
 
-2026-12-26. Two things made up 63.7% of the repo's code and none of the game. They are no longer in the branch:
+2026-12-26. Two things made up 63.6% of the repo's code and none of the game. They are no longer in the branch:
 
 | part | files | lines of code | what |
 |---|---|---|---|
-| `c` | 4,924 | 1,161,048 | the retired C build: `src/`, `libs/`, `extern/`, `cmake/`, most of `pc/`, the decomp's tools and nix files |
+| `c` | 4,920 | 1,159,958 | the retired C build: `src/`, `libs/`, `extern/`, `cmake/`, most of `pc/`, the decomp's tools and nix files |
 | `oracles` | 1,174 | 1,509,940 | 1,040 generated files that compare the port with that C, 107 hand-written tests that do not compile without them, 27 helpers only they use |
 
 Nothing was deleted from git. Both parts are whole at commit `4bc093f0d` (tag `attic-2026-12-26`), an ancestor of this
-branch, and come back byte for byte. No game source, no recorded test data and no live tool went with them.
+branch, and come back exactly as a checkout writes them. No game source, no recorded test data and no live tool went with them.
 
 ## Getting them back
 
@@ -53,6 +53,8 @@ The list itself is the marked section at the end of `.gitignore` (c) and of `rus
 - **`config/`**: the live referee, the mod importer and the DOL tools read `symbols.txt` and `splits.txt`.
 - **From `pc/`**: the LAB mods and their tools, the Envoy art and its generators (compiled into the game), the README's
   logos, one test fixture, the licences, `gdlp_export.py`, `png2gx.py`.
+- **Three files of the old UI**: `pc/tests/atlas_ui_stub.lua`, `pc/platform/gw_ui_screen.h` and `gw_ui_val.h`. The LAB check
+  (`pc/geno/tools/lab_stage_d_check.lua`) runs on the stub, and the stub reads its limits from the two headers.
 - **36 generated tests of melee_runtime** and what they use. `melee_runtime/Cargo.toml` names them one by one, and cargo
   refuses the whole workspace when such a file is missing. Taking the entries out instead would be worse: after a
   restore cargo would find the files by itself, with the wrong harness, and run nothing.
@@ -69,14 +71,16 @@ them were written for.
 ## Traps
 
 - **To git a restored file is disposable.** Switching to a commit from before 2026-12-26 overwrites it without a word, your
-  edits included, and switching back removes it. `git add -f` what you edited first, or switch with
-  `git checkout --no-overwrite-ignore`, which stops instead.
+  edits included, and switching back removes it. `git clean -X` and `git worktree remove` delete it too, and `git status`
+  never mentions it. `git add -f` what you edited first, or switch with `git checkout --no-overwrite-ignore`, which stops
+  instead.
 - **Regenerating is not restoring.** Of 176 regenerated items oracles, 107 came out identical, 50 differ and 19
   generators fail: some files were edited by hand afterwards. Get them from git.
 - **A generator that finds no C can still write its output.** Without the tree, `gen_extattr.py` wrote an empty table
-  over a live one, `rust/melee_chara/gen/port_r2.py` emptied a character module and exited 0, and `gen_round5.py` to
-  `gen_round8.py` overwrote live `itfwd*.rs` files before crashing. These and the scripts that glob the C now start
-  with `attic.need("c")`, which stops and names the restore command. Do the same in a new one.
+  over a live one, `rust/melee_chara/gen/port_r2.py` emptied a character module and exited 0, `gen_round5.py` to
+  `gen_round8.py` overwrote live `itfwd*.rs` files before crashing, and `melee_world/cref/gen_forward_r4_ref.sh` and
+  `gen_trivial_r3_ref.sh` did the same to `gr/forward.rs` and `gr/trivial.rs`. These and the other scripts that search the
+  C now call `attic.need("c")`, which stops and names the restore command. Do the same in a new one.
 - **Two scans of the C became files**, so that nothing live needs it: `tools/mex-import/src/returns.tsv` (return types for
   the mod importer; without them it built fine and mistyped guest pointers) and `tools/rust-port/c_index.tsv` (the logic
   lint; `lint_logic.py --write-c-index` rebuilds it from a restored tree).

@@ -205,6 +205,9 @@ impl RetailPlay {
 
     /// A start, asked for by a menu's row or the panel.
     fn browser_start(&mut self, s: Start) {
+        if matches!(&s, Start::Replay(p) if !p.is_file()) {
+            return crate::replays::read_again(); // it is gone, and the new game would only close
+        }
         let what = match &s { Start::Lab => "mode lab", Start::Replay(_) => "replay", Start::Host => "online host", Start::Join(_) => "online join", Start::Spectate(_) => "spectate", Start::Again => "mod mode" };
         match start_args(&s, np_server().as_deref()) {
             Ok((args, scene)) => self.browser_relaunch(&args, scene, what),

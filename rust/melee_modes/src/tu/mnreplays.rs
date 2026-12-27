@@ -23,18 +23,17 @@ pub(super) const LIST: Screen = Screen {
     },
     back: None,
 };
-static REPLAYS: Screen = LIST;
 
 /// The Data menu's row was picked.
 pub(super) unsafe fn open() -> bool {
-    open_as(&REPLAYS);
+    open_as(&LIST, "A: watch. Restarts the game.");
     true
 }
 
-/// The plates need as long to go as before the Nucleus page, and the folder is read by then.
-pub(super) unsafe fn open_as(s: &'static Screen) {
+/// `a`: what A does there, for the bar. The plates need as long to go as before the Nucleus page, and the folder is read by then.
+pub(super) unsafe fn open_as(s: &'static Screen, a: &'static str) {
     if let Some(h) = host() {
-        (h.read_replays)();
+        (h.read_replays)(a);
     }
     mnrows::open(s, 0, 0x14);
 }

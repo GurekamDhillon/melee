@@ -54,7 +54,7 @@ impl List {
     /// `owner`: two slots of the page's for our GObjs. `table`: its left, bottom, right and top edge.
     pub unsafe fn build(owner: *mut *mut HSD_GObj, table: [f32; 4]) -> List {
         build_plates(owner, table);
-        arrows(owner.add(1), table[2] + 0.55);
+        arrows(owner.add(1), table);
         let [x, end] = ends(table);
         let rows = text(x, -ROW_Y - 16.0 * ROW_FONT, ROW_FONT, WHITE);
         (*rows).default_fitting = 1;
@@ -129,14 +129,14 @@ unsafe fn con_ev() -> StaticModelDesc {
     m
 }
 
-/// Its scroll arrows, at `x`: its character icon, score and row marks are hidden.
-pub(super) unsafe fn arrows(slot: *mut *mut HSD_GObj, x: f32) {
+/// Its scroll arrows, beside `table`: its character icon, score and row marks are hidden.
+pub(super) unsafe fn arrows(slot: *mut *mut HSD_GObj, table: [f32; 4]) {
     let tree = load(&con_ev());
     let g = model_new(slot, tree);
     for n in [4, 6, 10, 12] {
         show(joint_no(tree, n), false);
     }
-    HSD_JObjSetTranslateX(joint_no(tree, 1), x);
+    HSD_JObjSetTranslateX(joint_no(tree, 1), table[2] + 0.55);
     proc_new(g, swing);
 }
 

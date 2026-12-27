@@ -126,7 +126,7 @@ pub struct Host {
     pub closed: fn() -> Option<&'static str>,         // why nothing can restart now
     pub codes: fn() -> bool,                          // a server is set, so a short code is enough
     pub lab: fn() -> bool,                            // the LAB's own mod is loaded
-    pub read_replays: fn(),                           // the Replays page opens: a worker reads the folder
+    pub read_replays: fn(&'static str),               // the Replays page opens: a worker reads the folder; what A does, for the bar
     pub replays: fn() -> Option<Arc<Vec<Line>>>,      // its rows, as they come; None: still reading the first
 }
 
@@ -231,7 +231,7 @@ pub(super) mod tests {
 
     fn switch(on: bool) {
         SWITCH.set(Some(on));
-        set_host(Host { start: |_| Ok(STARTS.set(STARTS.get() + 1)), closed: || CLOSED.get(), codes: || false, lab: || LAB.get(), read_replays: || (), replays: || None });
+        set_host(Host { start: |_| Ok(STARTS.set(STARTS.get() + 1)), closed: || CLOSED.get(), codes: || false, lab: || LAB.get(), read_replays: |_| (), replays: || None });
     }
 
     #[test]

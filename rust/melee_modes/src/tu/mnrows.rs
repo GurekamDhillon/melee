@@ -238,7 +238,6 @@ const STEP_Y: f32 = 2.6;
 
 /// The table, as wide as Event Match's. The arrows have their place there beside seven plates too.
 pub(super) const TABLE: [f32; 4] = [-11.97, -5.89, 11.8, 6.12];
-const ARROWS_X: f32 = 12.35;
 
 /// Seven rows are the rules page's own. Four are larger, in the Nucleus page's frame.
 struct Look {
@@ -318,7 +317,7 @@ impl View {
             self.list = Some(List::build(addr_of_mut!(GOBJS[MODEL]), TABLE));
         } else {
             self.rows = build_model(self.s);
-            arrows(addr_of_mut!(GOBJS[ARROWS]), ARROWS_X);
+            arrows(addr_of_mut!(GOBJS[ARROWS]), TABLE);
         }
         let y = -look(self.s).head_y - 16.0 * TABS_FONT;
         self.head = text(TABS_X, y, TABS_FONT, GOLD);

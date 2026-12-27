@@ -1,6 +1,7 @@
 //! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
 //! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
 
+use super::looks::StageRow;
 use super::menu_parts::Cursor;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -118,6 +119,8 @@ pub struct Row {
     /// The fighters whose costumes it installs: bit n is [`FIGHTERS`]`[n]`; and those files.
     pub fighters: u32,
     pub files: Box<[i64]>,
+    /// The stages it has looks for: a bit for each external stage id.
+    pub stages: u64,
 }
 
 /// Where a mod stands between the site and the running game.
@@ -238,6 +241,10 @@ pub struct Host {
     /// One that arrived: its key and RGBA pixels, PIC_W x PIC_H.
     pub pic: fn() -> Option<(u32, Arc<Vec<u8>>)>,
     pub act: fn(Act),
+    /// Every stage with its installed looks; the same Arc until something changed. None: ask again.
+    pub stages: fn() -> Option<Arc<Vec<StageRow>>>,
+    /// Turn a stage's look on or off: the stage's kind and the look's mod.
+    pub tick_stage: fn(u8, &str, bool),
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
@@ -483,6 +490,19 @@ pub fn fit(s: &str, max: usize) -> String {
     t
 }
 
+/// The middle of a site's picture (RGBA, PIC_W x PIC_H) in the shape `w` by `h`, without the empty bars around it: its
+/// pixels and their size.
+pub fn middle(px: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+    let seen = |x: usize, y: usize| px[(y * PIC_W + x) * 4 + 3] != 0;
+    // it stands in the middle, so the bars are as wide on both sides
+    let left = (0..PIC_W / 2).find(|&x| (0..PIC_H).any(|y| seen(x, y))).unwrap_or(0);
+    let top = (0..PIC_H / 2).find(|&y| (0..PIC_W).any(|x| seen(x, y))).unwrap_or(0);
+    let (pw, ph) = (PIC_W - 2 * left, PIC_H - 2 * top);
+    let (cw, ch) = (pw.min(ph * w / h), ph.min(pw * h / w)); // semantics: allow(a shape, never 0)
+    let (x, y) = ((PIC_W - cw) / 2, (PIC_H - ch) / 2);
+    ((y..y + ch).flat_map(|y| px[(y * PIC_W + x) * 4..][..cw * 4].iter().copied()).collect(), cw, ch)
+}
+
 /// Linear RGBA to GX RGBA8: 4x4 tiles of 64 bytes, the A R pairs then the G B pairs. Missing pixels are zero.
 pub fn rgba_to_gx(px: &[u8], w: usize, h: usize) -> Vec<u8> {
     let across = w.div_ceil(4);
@@ -512,6 +532,19 @@ mod tests {
         [State::Waiting, State::Running(45), State::Failed, State::On, State::Offline, State::OnNext, State::Off, State::OffNext, State::Removing, State::Refused];
     fn with(p: &Page, state: State, note: &str) -> Feed {
         Feed { states: Arc::new(HashMap::from([(1, Status { state, note: note.into() })])), ..feed(p, 1..=3) }
+    }
+
+    #[test]
+    fn the_middle_of_a_picture() {
+        // a screenshot, a portrait and no picture at all: their pixels say where they were
+        for (w, h, shape, want) in [(256, 144, (4, 3), (192, 144)), (256, 144, (136, 188), (104, 144)), (138, 192, (136, 188), (138, 190)), (0, 0, (4, 3), (256, 192))] {
+            let (x0, y0) = ((PIC_W - w) / 2, (PIC_H - h) / 2);
+            let px: Vec<u8> = (0..PIC_W * PIC_H).flat_map(|i| { let (x, y) = (i % PIC_W, i / PIC_W); let on = x >= x0 && x < x0 + w && y >= y0 && y < y0 + h; [x as u8, y as u8, 0, if on { 255 } else { 0 }] }).collect();
+            let (out, cw, ch) = middle(&px, shape.0, shape.1);
+            assert_eq!(((cw, ch), out.len()), (want, cw * ch * 4));
+            assert_eq!((out[0] as usize, out[1] as usize), ((PIC_W - cw) / 2, (PIC_H - ch) / 2));
+            assert!(w == 0 || out.chunks(4).all(|p| p[3] == 255));
+        }
     }
 
     #[test]

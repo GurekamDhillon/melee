@@ -1,22 +1,26 @@
-//! port: a list on a select screen (`MELEE_LOOKS=1`): the select's own name-list plate, loaded a second time, with a title,
-//! five rows, a highlight and two lines of help. Whose list it is and what its rows mean is its caller's
-//! (`mncharsel_looks.rs`).
+//! port: a list on a select screen (`MELEE_LOOKS=1`): the character select's own name-list plate, loaded a second time, with
+//! the names of its pages or a title, five rows, a highlight and two lines of help. Whose list it is and what its rows
+//! mean is its caller's (`mncharsel_looks.rs`, `mnstagesel_looks.rs`).
 #![allow(non_snake_case, static_mut_refs)]
 
-use super::looks::{Row, LINES};
+use super::hsd::{sfxBack, sfxForward, sfxMove};
+use super::looks::{Act, Held, Key, Page, Room, Row, Tab, LINES, TABS};
 use super::menu_parts::{fit_text, gobj_free, gobj_new, joint_no, show, text_on, texts_free, width, wrap_to, Cursor, DIM, WHITE};
-use super::mnevent::ext::{GObj_SetupGXLink, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint};
+use super::mnevent::ext::{GObj_SetupGXLink, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint, lbAudioAx_80024030};
 use super::mnnucleus::{joint, keep, quads, tint_list, HILITE_COLOR};
+use super::nucleus_page::Net;
 use core::ptr::{addr_of_mut, null_mut};
 use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
-use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A6B98_bytes, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0};
+use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0};
 use melee_types::*;
+use std::vec::Vec;
 
 /// Where a list stands and what it is made of, in the select's units (y up).
 #[derive(Clone, Copy)]
 pub(super) struct Place {
     pub canvas: i32,
     pub gx_link: u8,
+    pub gx_prio: u32,
     /// The name list's plate: its descriptor, and its own left, bottom, right and top.
     pub plate: *mut HSD_Joint,
     pub plate_box: [f32; 4],
@@ -37,10 +41,11 @@ const PAD_LEFT: f32 = 0.9;
 const PAD_RIGHT: f32 = 1.27;
 const TAG_GAP: f32 = 0.3;
 /// The marks for more have a column of their own in a list that scrolls.
-const MARKS: f32 = 0.7;
+const MARKS: f32 = 1.0;
 /// The name list's yellow, which its first lines have.
 const YELLOW: GXColor = GXColor { r: 255, g: 255, b: 0, a: 255 };
 const TITLE_FONT: f32 = 0.046;
+const PAGES_FONT: f32 = 0.034;
 const ROW_FONT: f32 = 0.040;
 const TAG_FONT: f32 = 0.028;
 const HELP_FONT: f32 = 0.034;
@@ -49,8 +54,16 @@ const BACKING: [u8; 4] = [0, 0, 0, 225];
 /// The name list opens and closes over ten frames.
 const GROW: u32 = 10;
 
+/// The first line: the pages with the one that is open, or a name.
+#[derive(Clone, PartialEq)]
+pub(super) enum Head {
+    Pages(Tab),
+    Name(String),
+}
+
 #[derive(Default)]
 struct Shown {
+    head: Option<Head>,
     /// With the room its texts had, and whether it was the one under the cursor.
     rows: [(Row, f32, bool); LINES],
     help: String,
@@ -60,6 +73,7 @@ pub(super) struct List {
     at: Place,
     gobj: *mut HSD_GObj,
     title: *mut HSD_Text,
+    pages: *mut HSD_Text,
     /// One each, as the help: the box a line is squeezed into is the text's.
     names: [*mut HSD_Text; LINES],
     rights: *mut HSD_Text,
@@ -109,19 +123,25 @@ unsafe fn tree(plate: *mut HSD_Joint) -> *mut HSD_Joint {
 }
 
 impl List {
-    pub fn new(at: Place) -> List {
-        List { at, gobj: null_mut(), title: null_mut(), names: [null_mut(); LINES], rights: null_mut(), help: [null_mut(); 2], shown: Shown::default(), grown: 0, leaving: false }
+    fn new(at: Place) -> List {
+        List { at, gobj: null_mut(), title: null_mut(), pages: null_mut(), names: [null_mut(); LINES], rights: null_mut(), help: [null_mut(); 2], shown: Shown::default(), grown: 0, leaving: false }
     }
 
-    /// The list has its final address: the engine clears `gobj` when it destroys the object. `title` is the game's own
-    /// string, which may be Shift-JIS.
-    pub unsafe fn build(&mut self, title: &core::ffi::CStr) {
+    /// The list has its final address: the engine clears `gobj` when it destroys the object.
+    unsafe fn build(&mut self) {
         let g = gobj_new(addr_of_mut!(self.gobj), 4, 5);
         HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, HSD_JObjLoadJoint(tree(self.at.plate)).cast());
-        GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), self.at.gx_link, 0x81);
+        GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), self.at.gx_link, self.at.gx_prio);
         let left = self.at.left + PAD_LEFT;
         self.title = self.text(left, 0, TITLE_FONT, YELLOW);
-        HSD_SisLib_803A6B98_bytes(self.title, 0.0, 0.0, Some(title.to_bytes()));
+        // from one end of the line to the other
+        let wide = (self.at.width - PAD_LEFT - PAD_RIGHT) / PAGES_FONT;
+        let gap = (wide - TABS.iter().map(|t| width(t.1)).sum::<f32>()) / (TABS.len() - 1) as f32; // semantics: allow(menu drawing)
+        self.pages = self.text(left, 0, PAGES_FONT, DIM);
+        TABS.iter().fold(0.0, |x, t| {
+            HSD_SisLib_803A6B98(self.pages, x, 0.0, Some(t.1));
+            x + width(t.1) + gap
+        });
         self.rights = self.text(left, 1, TAG_FONT, YELLOW);
         (*self.rights).default_alignment = 2;
         for i in 0..LINES {
@@ -129,7 +149,7 @@ impl List {
             self.names[i] = self.text(left, 1 + i, ROW_FONT, WHITE);
         }
         self.help = [0, 1].map(|i| self.text(left, 1 + LINES + i, HELP_FONT, WHITE));
-        for t in self.names.into_iter().chain(self.help) {
+        for t in self.names.into_iter().chain(self.help).chain([self.title]) {
             // a line too long is squeezed, as the name list's are
             (*t).default_fitting = 1;
             HSD_SisLib_803A6B98(t, 0.0, 0.0, Some(""));
@@ -144,9 +164,9 @@ impl List {
         t
     }
 
-    unsafe fn texts(&self) -> [*mut HSD_Text; 4 + LINES] {
+    unsafe fn texts(&self) -> [*mut HSD_Text; 5 + LINES] {
         let ([a, b, c, d, e], [f, g]) = (self.names, self.help);
-        [self.title, self.rights, a, b, c, d, e, f, g]
+        [self.title, self.pages, self.rights, a, b, c, d, e, f, g]
     }
 
     /// The list is open far enough to be read, and takes input.
@@ -158,12 +178,16 @@ impl List {
         self.leaving = true;
     }
 
+    pub fn leaving(&self) -> bool {
+        self.leaving
+    }
+
     pub fn gone(&self) -> bool {
         self.leaving && self.grown == 0
     }
 
     /// Once a frame: the plate grows as the name list's does; then the highlight and the marks for more.
-    pub unsafe fn draw(&mut self, c: Cursor, rows: usize) {
+    unsafe fn draw(&mut self, c: Cursor, rows: usize) {
         self.grown = if self.leaving { self.grown.saturating_sub(1) } else { (self.grown + 1).min(GROW) };
         let tree = (*self.gobj).hsd_obj.cast();
         let [x0, y0, x1, y1] = self.at.plate_box;
@@ -178,6 +202,7 @@ impl List {
         for t in self.texts() {
             (*t).hidden = !ready as u8;
         }
+        (*self.pages).hidden |= !matches!(self.shown.head, Some(Head::Pages(_))) as u8;
         // beside the first and the last row; they are the plate's children, whose stretch is undone
         for (j, on, line) in [(MORE_ABOVE, c.top > 0, 1), (MORE_BELOW, c.top + LINES < rows, LINES)] {
             let at = [x1 - (PAD_RIGHT + 0.2) / sx, y1 - down(line) / HEIGHT * (y1 - y0), 1.0]; // semantics: allow(menu drawing)
@@ -189,8 +214,21 @@ impl List {
         show(joint_no(tree, HILITE), ready && rows > 0);
     }
 
+    /// The first line.
+    unsafe fn head(&mut self, head: Head) {
+        if self.shown.head.as_ref() == Some(&head) {
+            return;
+        }
+        let name = if let Head::Name(n) = &head { n.as_str() } else { "" };
+        line(self.title, name, self.at.width - PAD_LEFT - PAD_RIGHT, TITLE_FONT);
+        for (i, t) in TABS.iter().enumerate() {
+            HSD_SisLib_803A74F0(self.pages, i as i32, if head == Head::Pages(t.0) { &YELLOW } else { &DIM });
+        }
+        self.shown.head = Some(head);
+    }
+
     /// The rows on screen, `on` the one under the cursor, and the line under them. `all`: how many the list has.
-    pub unsafe fn write(&mut self, rows: &[Row], on: usize, all: usize, help: &str) {
+    unsafe fn write(&mut self, rows: &[Row], on: usize, all: usize, help: &str) {
         let wide = self.at.width - PAD_LEFT - PAD_RIGHT - if all > LINES { MARKS } else { 0.0 };
         (*self.rights).pos_x = self.at.left + PAD_LEFT + wide;
         for (i, (&t, was)) in self.names.iter().zip(&mut self.shown.rows).enumerate() {
@@ -223,6 +261,86 @@ impl List {
         gobj_free(self.gobj);
         // the engine writes it from outside
         (!core::ptr::addr_of!(self.gobj).read_volatile().is_null() as usize, texts)
+    }
+}
+
+/// A page in a list, with the player's place in it.
+pub(super) struct Reader {
+    pub list: List,
+    pub page: Page,
+    cursor: Cursor,
+    held: Held,
+    /// Why the last A did nothing, or what happened: until the next press.
+    pub said: String,
+}
+
+impl Reader {
+    pub fn new(at: Place) -> Reader {
+        Reader { list: List::new(at), page: Page::Skins(Vec::new()), cursor: Cursor::default(), held: Held::default(), said: String::new() }
+    }
+
+    /// The reader has its final address, see [`List::build`].
+    pub unsafe fn build(&mut self) {
+        self.list.build();
+    }
+
+    pub fn at(&self) -> usize {
+        self.cursor.cur
+    }
+
+    /// Another page, with the cursor on row `at`.
+    pub fn open(&mut self, page: Page, at: usize) {
+        (self.page, self.cursor) = (page, Cursor::default());
+        self.said.clear();
+        self.cursor.go(at, self.page.len(), LINES);
+    }
+
+    /// The same page, built again: the cursor stays on what it was on.
+    pub fn renew(&mut self, page: Page) {
+        let at = self.page.follow(self.cursor.cur, &page);
+        if let Some(says) = self.page.arrived(self.cursor.cur, &page, at) {
+            self.said = says;
+        }
+        self.page = page;
+        self.cursor.go(at, self.page.len(), LINES);
+    }
+
+    /// This frame's buttons, and those that were up before; what is left for the caller to do. `free`: no other door wears
+    /// that costume.
+    pub unsafe fn input(&mut self, button: u32, trigger: u32, room: &Room, free: &dyn Fn(u8) -> bool) -> Option<Act> {
+        for key in self.held.keys(button, trigger) {
+            self.said.clear();
+            match self.page.press(key, self.cursor.cur, room, free) {
+                Act::Move(n) => {
+                    if self.cursor.by(n, self.page.len(), LINES) {
+                        sfxMove();
+                    }
+                }
+                Act::Refuse(why) => {
+                    self.said = why;
+                    lbAudioAx_80024030(3);
+                }
+                act => {
+                    if key == Key::B { sfxBack() } else { sfxForward() }
+                    return Some(act);
+                }
+            }
+        }
+        None
+    }
+
+    pub unsafe fn draw(&mut self, head: Head, room: &Room, net: Net) {
+        let (at, len) = (self.cursor, self.page.len());
+        self.list.head(head);
+        let rows: Vec<_> = (at.top..len).take(LINES).map(|i| self.page.row(i, room)).collect();
+        let help = if self.said.is_empty() { self.page.line(at.cur, room, net) } else { self.said.clone() };
+        self.list.write(&rows, at.cur - at.top, len, &help);
+        self.list.draw(at, len);
+    }
+
+    /// While it folds up.
+    pub unsafe fn fold(&mut self) {
+        self.list.draw(self.cursor, 0);
     }
 }
 

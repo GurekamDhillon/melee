@@ -6487,7 +6487,7 @@ mod skin_art_tests {
 }
 
 #[path = "mncharsel_looks.rs"]
-mod lists;
+pub(super) mod lists;
 
 // ------------------------------------------------------------------------------------------
 // quick-vault drawer glue (the player's skin UI; nucleus_drawer.rs has the decisions, melee skin_drawer.rs the data)
@@ -6682,7 +6682,7 @@ unsafe fn nd_door_of(port: usize) -> Option<usize> {
 }
 
 /// The pad is the drawer's this frame: every reader after this sees it neutral.
-unsafe fn nd_swallow(port: usize) {
+pub(super) unsafe fn nd_swallow(port: usize) {
     let p = pad(port);
     (*p).button = 0;
     (*p).trigger = 0;

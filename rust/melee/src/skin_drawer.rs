@@ -249,7 +249,8 @@ fn entry_of(st: &mut St, key: u64) -> Option<ApprovedEntry> {
 }
 
 pub fn online() -> bool {
-    melee_modes::tu::slippi_css::rollback_is_live() || melee_modes::tu::slippi_css::active()
+    use melee_modes::tu::slippi_css as css;
+    css::rollback_is_live() || css::active() || css::on_sss()
 }
 
 /// The game thread, the drawer's rows for `ck`.

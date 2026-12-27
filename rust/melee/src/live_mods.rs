@@ -33,6 +33,11 @@ fn group(id: &str) -> Option<&str> {
     post.parse::<u32>().is_ok().then_some(group)
 }
 
+/// The post a folder is from, 0 for any other.
+pub fn post(id: &str) -> i64 {
+    group(id).and_then(|_| id.split('-').nth(1)?.parse().ok()).unwrap_or(0)
+}
+
 pub fn is_look(id: &str) -> bool {
     group(id).is_some_and(|g| g.starts_with("stage-"))
 }
@@ -60,7 +65,7 @@ pub const HIDDEN: &str = "Slippi's menus go before it.";
 /// When one that is turned on shows, for the player.
 pub fn when(k: Kind) -> &'static str {
     match k {
-        Kind::Stage => "On from your next match. Only you see it.",
+        Kind::Stage => melee_modes::tu::looks::NEXT_MATCH,
         Kind::Song => "On from the next song.",
         Kind::Bank => "On from the next match, offline only.",
         Kind::Menu => "On the next time that screen opens.",

@@ -4,13 +4,14 @@
 //! in `<mods>/.looks/stages.json`. Looks are named by their mod's folder; the disc's is "".
 use crate::cosmetics_import::Json;
 use crate::live_mods::{self, Disc, Kind};
-use crate::nucleus::{catalog::q, install, queue::write_atomic};
+use crate::nucleus::{catalog::{q, STAGE_NAMES}, install, installed, queue::write_atomic};
 use crate::stage_check;
 use melee_data::modreg::{skin_file_retail, Mod, ModSet, RETAIL};
 use melee_engine::{arena::{SysScope, SysStatic}, asset, gcm::Gcm, swaps, swaps::ModFile};
+use melee_modes::tu::looks::{StageLook, StageRow};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
@@ -152,6 +153,9 @@ struct State {
     menu_rows: Vec<String>,
     /// The table has these menu files, or none because they are not allowed.
     menus_put: Option<bool>,
+    /// The stages for the lists of the select screens, from the first time one is open; and that they are to be made.
+    list: Option<Arc<Vec<StageRow>>>,
+    list_due: bool,
     rescan: bool,
     quit: bool,
 }
@@ -183,6 +187,10 @@ static GAME: SysStatic<Option<Arc<Game>>> = SysStatic::new(|| None);
 static STRICT: AtomicBool = AtomicBool::new(true);
 /// The title's demo matches use no turn.
 static DEMO: AtomicBool = AtomicBool::new(false);
+/// What the lists turned on or off and is still to be written: the stage's row, the look, on.
+static TICKS: SysStatic<VecDeque<(usize, String, bool)>> = SysStatic::new(VecDeque::new);
+/// How often the mods folder was read: the mod page reads it again then.
+static SCANS: AtomicU64 = AtomicU64::new(0);
 
 fn owned(m: &Mod) -> bool {
     live_mods::kind(m) == Some(Kind::Stage)
@@ -267,6 +275,45 @@ impl Game {
         }
         let mut s = self.lock();
         (s.rows, s.songs, s.banks, s.menus, s.menus_put) = (rows, songs, banks, menus, None);
+        s.list_due |= s.list.is_some();
+        SCANS.fetch_add(1, Relaxed);
+    }
+
+    /// Every stage with its looks, for the lists.
+    fn stages(&self, disc: Disc) -> Vec<StageRow> {
+        let (set, bags, gone) = (self.set(), load(&self.mods), installed::pending(&self.mods));
+        let mut all = bare_stages();
+        for s in &mut all {
+            let row = (0..RETAIL.len()).find(|&r| RETAIL[r].0 == s.kind as i32).unwrap();
+            s.looks[0].on = bags.get(stem(row)).is_some_and(|b| b.disc);
+            let there = |m: &&Mod| owned(m) && m.skin_mask >> row & 1 != 0 && (m.enabled_boot || !install::has(&gone, &m.id_str()));
+            for m in set.mods.iter().filter(there) {
+                let (id, name) = (m.id_str(), String::from_utf8_lossy(&m.name));
+                let author = install::meta(&self.mods, &id).and_then(|j| j.get("authors")?.str().map(str::to_string)).unwrap_or_default();
+                // the installer puts the stage behind a title that does not say it
+                let name = name.strip_suffix(&format!(" ({})", s.name)).unwrap_or(&name).to_string();
+                let why = why_not(&self.mods, m, disc);
+                s.looks.push(StageLook { post: live_mods::post(&id), id, name, author, on: m.enabled_boot, why, pic: 0 });
+            }
+            s.looks[1..].sort_by_key(|l| (l.name.to_lowercase(), l.id.clone()));
+        }
+        all
+    }
+
+    /// A tick of the lists, written.
+    fn turn(&self, row: usize, id: String, on: bool) {
+        let done = if id.is_empty() {
+            let _lock = install::lock(&self.mods);
+            let mut bags = load(&self.mods);
+            bags.entry(stem(row).into()).or_default().disc = on;
+            save(&self.mods, &bags).map_err(|e| e.to_string())
+        } else {
+            installed::set_on(&self.mods, &[id], on).map(|_| ())
+        };
+        if let Err(e) = done {
+            eprintln!("stage looks: a look was not turned {}: {e}", if on { "on" } else { "off" });
+        }
+        self.changed();
     }
 
     fn work(&self, disc: Disc) {
@@ -290,6 +337,9 @@ impl Game {
                         eprintln!("stage looks: the rotation was not saved: {e}");
                     }
                 }
+            } else if let Some((row, id, on)) = TICKS.with(|t| t.pop_front()) {
+                drop(s);
+                self.turn(row, id, on);
             } else if let Some(&ask) = s.asks.front() {
                 drop(s);
                 let (id, files) = self.pick(ask, &mut turns, disc);
@@ -301,6 +351,10 @@ impl Game {
                 s.asks.retain(|a| (a.row, a.no, a.strict) != (ask.row, ask.no, ask.strict));
                 s.ready.push(Ready { ask, id, files, hinted: false });
                 self.cv.notify_all();
+            } else if std::mem::take(&mut s.list_due) {
+                drop(s);
+                let all = Arc::new(self.stages(disc));
+                self.lock().list = Some(all);
             } else {
                 // the launcher and other games write enabled.txt too
                 let idle = self.cv.wait_timeout(s, Duration::from_secs(1)).is_ok_and(|(_, t)| t.timed_out());
@@ -426,6 +480,43 @@ pub fn start(mods: &Path, enabled: Option<Vec<String>>, iso: Option<String>, mou
 /// This run's mods folder and disc.
 pub fn run_mods() -> Option<(PathBuf, Option<String>)> {
     game().map(|g| (g.mods.clone(), g.iso.clone()))
+}
+
+/// The stages with the disc's looks alone, the ones played most first.
+fn bare_stages() -> Vec<StageRow> {
+    let normal = || vec![StageLook { name: "Normal".into(), ..StageLook::default() }];
+    let kind = |stem: &str| RETAIL.iter().find(|r| r.1.trim_end_matches(".dat") == stem).map(|r| r.0 as u8);
+    STAGE_NAMES.iter().filter_map(|(stem, name)| Some(StageRow { kind: kind(stem)?, name: name.to_string(), looks: normal() })).collect()
+}
+
+/// For the lists: every stage with its looks, the same Arc until one changed. None: ask again.
+pub fn list() -> Option<Arc<Vec<StageRow>>> {
+    static BARE: SysStatic<Option<Arc<Vec<StageRow>>>> = SysStatic::new(|| None);
+    let _h = SysScope::enter();
+    if let Some(g) = game() {
+        let mut s = g.s.try_lock().ok()?;
+        if s.list.is_some() {
+            return s.list.clone();
+        }
+        if !std::mem::replace(&mut s.list_due, true) {
+            g.cv.notify_all();
+        }
+    }
+    BARE.with(|b| Some(b.get_or_insert_with(|| Arc::new(bare_stages())).clone()))
+}
+
+/// A look of the stage with that external id on or off, "" the disc's.
+pub fn tick_look(kind: u8, id: &str, on: bool) {
+    let _h = SysScope::enter();
+    if let (Some(g), Some(row)) = (game(), RETAIL.iter().position(|r| r.0 == kind as i32)) {
+        TICKS.with(|t| t.push_back((row, id.to_string(), on)));
+        g.cv.notify_all();
+    }
+}
+
+/// Changes when the mods folder was read again.
+pub fn scans() -> u64 {
+    SCANS.load(Relaxed)
 }
 
 /// What `DiscFs` asks before the disc. A song that plays keeps its bytes.
@@ -871,6 +962,35 @@ mod tests {
             g.scan(&mut |_| None);
             assert_eq!(song().as_deref(), Some(want));
         }
+    }
+
+    #[test]
+    fn the_lists_show_and_write_the_ticks() {
+        let t = Tmp::new("stage-list");
+        let (a, b) = (put_look(&t, 1, 64), put_look(&t, 2, 64));
+        t.put(&format!("{a}/mod.json"), r#"{"name":"Night (Battlefield)","kind":"stage","authors":"Ann"}"#);
+        t.put("by-hand/mod.json", r#"{"kind":"stage"}"#);
+        t.put("by-hand/files/GrNBa.dat", "mounted at boot");
+        t.put("enabled.txt", &a);
+        let g = game_of(&t);
+        let looks = || {
+            let all = g.stages(&mut |_| Some(vec![0; 64]));
+            assert!(all.len() == RETAIL.len() && all[1..].iter().all(|s| s.looks.len() == 1));
+            assert_eq!((all[0].kind, all[0].name.as_str()), (31, "Battlefield"));
+            all[0].looks.iter().map(|l| (l.id.clone(), l.post, l.on)).collect::<Vec<_>>()
+        };
+        let want = |ticks: [bool; 3]| vec![(String::new(), 0, ticks[0]), (a.clone(), 1, ticks[1]), (b.clone(), 2, ticks[2])];
+        assert_eq!(looks(), want([false, true, false]));
+        let night = g.stages(&mut |_| Some(vec![0; 64]))[0].looks.iter().find(|l| l.post == 1).cloned().unwrap();
+        assert_eq!((night.name.as_str(), night.author.as_str(), night.why), ("Night", "Ann", Some("the game could not check it")));
+        for (id, on, ticks) in [(&b, true, [false, true, true]), (&String::new(), true, [true, true, true]), (&a, false, [true, false, true]), (&String::new(), false, [false, false, true])] {
+            g.turn(ROW, id.clone(), on);
+            assert_eq!(looks(), want(ticks));
+        }
+        assert_eq!(t.on(), [b.clone()]);
+        // removed on the mod page: gone from the list, and its post can be installed again
+        installed::mark_removed(&t.0, &[b.clone()]).unwrap();
+        assert_eq!(looks().len(), 2);
     }
 
     #[test]

@@ -1,34 +1,31 @@
 //! port: the looks lists of the character select (`MELEE_LOOKS=1`): A on a portrait opens the list of that door's skins above
-//! the door (`mnlooks.rs` draws it, `looks.rs` decides). The door's portrait previews the row under the cursor.
-use super::super::looks::{self, Act, Door, Have, Held, Key, Page, Press, Preview, Room, LINES};
-use super::super::menu_parts::{desc_at, Cursor};
-use super::super::mnlooks::{List, Place};
-use super::super::nucleus_page::{self, rgba_to_gx, Feed, Net, PageQuery, Tab, PIC_H, PIC_W};
-use super::super::gm_1A36::{PAD_STICK_DOWN, PAD_STICK_LEFT, PAD_STICK_RIGHT, PAD_STICK_UP};
+//! the door (`mnlooks.rs` draws it, `looks.rs` decides), with a page for the stages. The door's portrait previews the row
+//! under the cursor.
+use super::super::looks::{self, Act, Door, Have, Page, Press, Preview, Room, StageRow, Tab};
+use super::super::menu_parts::desc_at;
+use super::super::mnlooks::{Head, Place, Reader};
+use super::super::nucleus_page::{self, Feed, Net, PageQuery};
 use super::super::{skins_view, slippi_css};
 use super::*;
+use std::sync::Arc;
 
 /// An open list, of the port that opened it.
 struct Open {
     door: usize,
     ck: i32,
-    list: List,
-    page: Page,
+    reader: Reader,
+    tab: Tab,
+    /// The stage whose looks are open, on the stages page.
+    stage: Option<u8>,
     /// The fighter's old skins that could not be converted.
     broken: Vec<(String, String)>,
     /// What the door wore when `page` was built.
     worn: u8,
     stale: bool,
-    cursor: Cursor,
-    held: Held,
-    /// Why the last A did nothing, or what happened to the site: until the next press.
-    said: String,
     preview: Preview,
     pic: Option<Picture>,
     /// The site's picture still to come.
     want: u32,
-    /// Closed by the player, and still folding up.
-    leaving: bool,
 }
 
 /// An install a door waits for: its fighter, the post, how many costumes there were and what it wore.
@@ -45,6 +42,7 @@ struct Ordered {
 struct Shared {
     have: Vec<Have>,
     feed: Feed,
+    stages: Arc<Vec<StageRow>>,
 }
 
 /// A list stands in front of the doors, so the camera sees it this much larger.
@@ -55,6 +53,8 @@ static mut LISTS: [Option<Open>; 4] = [const { None }; 4];
 static mut SHARED: Option<Shared> = None;
 static mut ORDERS: [Option<Ordered>; 4] = [None; 4];
 static mut CANVAS: i32 = -1;
+/// The page each port had open last.
+static mut TABS: [Tab; 4] = [Tab::Skins; 4];
 /// Frames since the select opened.
 static mut AGE: u32 = 0;
 /// Per door: no pick is put on before this frame. A dropped one can still be listed for a moment.
@@ -158,48 +158,56 @@ unsafe fn open(port: usize, d: usize) {
     let Some(ck) = fighter_on(d) else { return };
     let host = nucleus_page::host();
     if LISTS.iter().all(Option::is_none) {
-        SHARED = Some(Shared { have: installed(), feed: Feed::default() });
+        SHARED = Some(Shared { have: installed(), ..Shared::default() });
         if let Some(h) = host {
-            (h.open)(&PageQuery { tab: Tab::Fighters, can_install: true, ..PageQuery::default() });
+            // one question for every list and page
+            (h.open)(&PageQuery { can_install: true, ..PageQuery::default() });
         }
     }
-    let (root, mut n) = if one_door() { ((*css_models).regend_menu.joint, 0x4A) } else { ((*css_models).menu.joint, 0x70) };
-    let Some((plate, _)) = desc_at(root, null_mut(), &mut n) else { return };
+    let plate = if one_door() { desc_at((*css_models).regend_menu.joint, null_mut(), &mut 0x4A).map(|p| p.0) } else { vs_plate(css_models) };
+    let Some(plate) = plate else { return };
     let door_box = portrait_box(d);
     let at = Place {
         canvas: CANVAS,
         gx_link: GX_LINK,
+        gx_prio: 0x81,
         plate,
-        plate_box: if one_door() { [0.0, -3.72, 11.6, 13.56] } else { [0.0, -5.22, 11.6, 12.06] },
+        plate_box: if one_door() { [0.0, -3.72, 11.6, 13.56] } else { VS_PLATE },
         left: (door_box[0] - 0.2) * NEARER,
         bottom: -1.0,
         width: (door_box[2] - door_box[0] + 0.4) * NEARER,
     };
-    let title = if ext::lbLang_IsSavedLanguageUS() != 0 && (*door(d)).sel_icon == 0x16 { addr_of!(mnCharSel_803F0A48.gnw_name) as *const i8 } else { ext::gm_80160980(ck as u8) };
     LISTS[port] = Some(Open {
         door: d,
         ck,
-        list: List::new(at),
-        page: Page::Skins(Vec::new()),
+        reader: Reader::new(at),
+        tab: TABS[port],
+        stage: None,
         broken: Vec::new(),
         worn: (*door(d)).costume,
         stale: false,
-        cursor: Cursor::default(),
-        held: Held::default(),
-        said: String::new(),
         preview: Preview::Door,
         pic: None,
         want: 0,
-        leaving: false,
     });
     let l = LISTS[port].as_mut().unwrap();
-    l.list.build(core::ffi::CStr::from_ptr(title));
-    l.rebuild();
-    // on the skin it wears
-    l.cursor.go(l.page.start(), l.page.len(), LINES);
+    l.reader.build();
+    l.fresh();
     hand(port, false);
     sfxForward();
-    eprintln!("looks: open door {} port {}, {} rows", d + 1, port + 1, l.page.len());
+    eprintln!("looks: open door {} port {}, {} rows", d + 1, port + 1, l.reader.page.len());
+}
+
+/// The plate of the VS select's name list: left, bottom, right and top; and its descriptor.
+pub(in super::super) const VS_PLATE: [f32; 4] = [0.0, -5.22, 11.6, 12.06];
+unsafe fn vs_plate(models: *mut MnSelectChrModels) -> Option<*mut HSD_Joint> {
+    Some(desc_at((*models).menu.joint, null_mut(), &mut 0x70)?.0)
+}
+
+/// The same from a character select's archive.
+pub(in super::super) unsafe fn plate_of(archive: *mut HSD_Archive) -> Option<*mut HSD_Joint> {
+    let table = ext::HSD_ArchiveGetPublicAddress(archive, c"MnSelectChrDataTable".as_ptr()) as *mut MnSelectChrDataTable;
+    if table.is_null() { None } else { vs_plate(addr_of_mut!((*table).models)) }
 }
 
 /// The hand of a port whose list is open is out of the way: the highlight is its cursor, and the portrait the preview.
@@ -215,7 +223,7 @@ unsafe fn close(port: usize, why: &str) {
     let Some(l) = LISTS[port].as_mut() else { return };
     // the door shows what it wears again, before the list's picture goes
     mnCharSel_8025DB34(l.door as u8);
-    let (gobjs, texts) = l.list.free();
+    let (gobjs, texts) = l.reader.list.free();
     LISTS[port] = None;
     eprintln!("looks: closed ({why}), gobjs {gobjs}, texts {texts}");
     HOLD[port] = true;
@@ -288,14 +296,19 @@ unsafe fn news() {
         }
     }
     let Some(s) = SHARED.as_mut() else { return };
-    if let Some(f) = nucleus_page::host().and_then(|h| (h.feed)()) {
+    let host = nucleus_page::host();
+    if let Some(stages) = host.and_then(|h| (h.stages)()).filter(|new| !Arc::ptr_eq(new, &s.stages)) {
+        s.stages = stages;
+        LISTS.iter_mut().flatten().for_each(|l| l.stale = true);
+    }
+    if let Some(f) = host.and_then(|h| (h.feed)()) {
         // told once, over the installed skins
         let away = f.net == Net::Unreachable && s.feed.net != Net::Unreachable;
         s.feed = f;
         for l in LISTS.iter_mut().flatten() {
             l.stale = true;
             if away {
-                l.said = looks::empty(Net::Unreachable).into();
+                l.reader.said = looks::empty(Net::Unreachable).into();
             }
         }
     }
@@ -342,13 +355,8 @@ unsafe fn pictures() {
     (h.want)(&keys);
     while let Some((key, px)) = (h.pic)() {
         for l in LISTS.iter_mut().flatten().filter(|l| l.want == key) {
-            // a portrait stands in the middle of the site's wide picture
-            let w = 136;
-            let x = (PIC_W - w) / 2;
-            let middle: Vec<u8> = px.chunks_exact(PIC_W * 4).flat_map(|row| row[x * 4..(x + w) * 4].iter().copied()).collect();
-            let mut p = Picture::new(w, PIC_H, 6);
-            p.write(&rgba_to_gx(&middle, w, PIC_H));
-            (l.pic, l.want) = (Some(p), 0);
+            // the shape of a portrait
+            (l.pic, l.want) = (Some(Picture::of_site(&px, 136, 188)), 0);
         }
     }
 }
@@ -362,20 +370,24 @@ impl Open {
         if fighter_on(self.door) != Some(self.ck) || kind_of(self.door) == 3 {
             return Some("no fighter");
         }
-        if self.leaving {
-            self.list.draw(self.cursor, 0);
-            return self.list.gone().then_some("B");
+        if self.reader.list.leaving() {
+            self.reader.fold();
+            return self.reader.list.gone().then_some("B");
         }
-        if self.list.ready() {
-            if trigger & PAD_B != 0 {
-                sfxBack();
-                self.leaving = true;
-                self.list.leave();
-                self.show(Preview::Door);
-                hand(port, true);
+        if self.reader.list.ready() {
+            let turn = (trigger & HSD_PAD_R as u32 != 0) as isize - (trigger & HSD_PAD_L as u32 != 0) as isize;
+            let d = self.door;
+            if turn != 0 {
+                self.tab = self.tab.turn(turn);
+                (TABS[port], self.stage) = (self.tab, None);
+                self.fresh();
+                sfxMove();
+            } else if let Some(act) = self.reader.input(button, trigger, &room(), &|c| free_on(d, c)) {
+                self.act(port, act);
+            }
+            if self.reader.list.leaving() {
                 return None;
             }
-            self.input(button, trigger);
         }
         // an empty answer can also be a busy one
         if AGE % 30 == 0 { // semantics: allow(a constant)
@@ -387,54 +399,23 @@ impl Open {
         if self.stale || self.worn != (*door(self.door)).costume {
             self.rebuild();
         }
-        let (at, len) = (self.cursor, self.page.len());
-        self.show(self.page.preview(at.cur));
-        let rows: Vec<_> = (at.top..len).take(LINES).map(|i| self.page.row(i)).collect();
+        self.show(self.reader.page.preview(self.reader.at()));
         let net = SHARED.as_ref().map_or(Net::Ready, |s| s.feed.net);
-        let help = if self.said.is_empty() { self.page.line(at.cur, &room(), net) } else { self.said.clone() };
-        self.list.write(&rows, at.cur - at.top, len, &help);
+        let head = if let Page::Stage(s, _) = &self.reader.page { Head::Name(s.name.clone()) } else { Head::Pages(self.tab) };
+        self.reader.draw(head, &room(), net);
         // the list says it; the select writes it whenever the door changes
         let mark = SKIN_MARK[self.door];
         if !mark.is_null() {
             (*mark).hidden = 1;
         }
-        self.list.draw(at, len);
         None
     }
 
-    unsafe fn input(&mut self, button: u32, trigger: u32) {
-        let on = |b: u32| (button & b != 0) as isize;
-        let up = on(HSD_PAD_DPADUP as u32 | PAD_STICK_UP as u32);
-        let down = on(HSD_PAD_DPADDOWN as u32 | PAD_STICK_DOWN as u32);
-        let left = on(HSD_PAD_DPADLEFT as u32 | PAD_STICK_LEFT as u32);
-        let right = on(HSD_PAD_DPADRIGHT as u32 | PAD_STICK_RIGHT as u32);
-        let (y, x) = (down - up, right - left);
-        // a number for each direction, 0 for none
-        if self.held.press(if y != 0 { (y + 2) as u32 } else if x != 0 { (x + 5) as u32 } else { 0 }) {
-            match (y, x) {
-                (0, 1) => self.press(Key::Right),
-                (0, _) => self.press(Key::Left),
-                _ => self.go(y),
-            }
-        }
-        if trigger & PAD_A != 0 {
-            self.press(Key::A);
-        }
-    }
-
-    unsafe fn go(&mut self, by: isize) {
-        self.said.clear();
-        if self.cursor.by(by, self.page.len(), LINES) {
-            sfxMove();
-        }
-    }
-
-    unsafe fn press(&mut self, key: Key) {
-        self.said.clear();
+    unsafe fn act(&mut self, port: usize, act: Act) {
         let d = self.door;
-        let send = |a| if let Some(h) = nucleus_page::host() { (h.act)(a) };
-        match self.page.press(key, self.cursor.cur, &room(), &|c| free_on(d, c)) {
-            Act::Move(n) => return self.go(n),
+        let host = nucleus_page::host();
+        let send = |a| if let Some(h) = host { (h.act)(a) };
+        match act {
             Act::Wear(c) => wear(d, c),
             Act::TakeOff => {
                 let worn = (*door(d)).costume;
@@ -446,29 +427,58 @@ impl Open {
                 wear(d, looks::without(skins_view::retail_color(self.ck, worn as i32) as u8, n, &picks, &mut |c| free_on(d, c)));
             }
             Act::Install(post) => {
-                ORDERS[d] = Some(Ordered { ck: self.ck, post, from: costumes(d as i32).0, worn: (*door(d)).costume });
+                if self.tab == Tab::Skins {
+                    ORDERS[d] = Some(Ordered { ck: self.ck, post, from: costumes(d as i32).0, worn: (*door(d)).costume });
+                }
                 send(nucleus_page::Act::Get(post));
             }
             Act::Stop(post) => {
                 ORDERS.iter_mut().filter(|o| o.is_some_and(|o| o.post == post)).for_each(|o| *o = None);
                 send(nucleus_page::Act::Press(post));
             }
-            Act::Refuse(why) => {
-                self.said = why;
-                return ext::lbAudioAx_80024030(3);
+            Act::Open(kind) => {
+                self.stage = Some(kind);
+                self.fresh();
             }
+            Act::Back => {
+                let was = self.stage.take();
+                let page = self.page();
+                let at = if let Page::Stages(s) = &page { s.iter().position(|s| Some(s.kind) == was) } else { None };
+                self.reader.open(page, at.unwrap_or(0));
+            }
+            Act::Tick(kind, id, on) => {
+                if let Some(h) = host {
+                    (h.tick_stage)(kind, &id, on);
+                }
+            }
+            Act::Close => {
+                self.reader.list.leave();
+                self.show(Preview::Door);
+                hand(port, true);
+            }
+            Act::Move(_) | Act::Refuse(_) => {}
         }
-        sfxForward();
+    }
+
+    /// The page from its first row, or the one that is on.
+    unsafe fn fresh(&mut self) {
+        let page = self.page();
+        let at = page.start();
+        self.reader.open(page, at);
     }
 
     unsafe fn rebuild(&mut self) {
-        let Some(s) = SHARED.as_ref() else { return };
+        let page = self.page();
+        self.reader.renew(page);
+    }
+
+    unsafe fn page(&mut self) -> Page {
+        let Some(s) = SHARED.as_ref() else { return Page::Skins(Vec::new()) };
         (self.worn, self.stale) = ((*door(self.door)).costume, false);
-        let new = looks::looks(fighter_no(self.ck), self.worn, &s.have, &s.feed.rows, &s.feed.states, &self.broken);
-        let new = Page::Skins(new);
-        let at = self.page.follow(self.cursor.cur, &new);
-        self.page = new;
-        self.cursor.go(at, self.page.len(), LINES);
+        match (self.tab, self.stage) {
+            (Tab::Skins, _) => Page::Skins(looks::looks(fighter_no(self.ck), self.worn, &s.have, &s.feed.rows, &s.feed.states, &self.broken)),
+            (Tab::Stages, kind) => Page::stages(&s.stages, kind, &s.feed),
+        }
     }
 
     /// The door's portrait: the row's own picture over what the door wears.

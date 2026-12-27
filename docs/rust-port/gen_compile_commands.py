@@ -12,7 +12,7 @@ the layout assertions that fail on a 64-bit target; it is a probe, not a build.
 build/GALE01/include holds generated font .inc files (debug_font.inc, sislib_font.inc); they are
 not in the worktree, so --gale-include can point at another checkout's build dir for --check.
 """
-import argparse, collections, json, os, re, subprocess
+import argparse, collections, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -36,6 +36,9 @@ def main():
     ap.add_argument("--mask-asserts", action="store_true")
     ap.add_argument("--gale-include")
     a = ap.parse_args()
+    sys.path.insert(0, str(ROOT / "tools/rust-port"))
+    import attic
+    attic.need("c")
     tus = [l.strip() for l in a.files.read_text().splitlines() if l.strip()]
     db = [{"directory": ROOT.as_posix(), "file": f,
            "arguments": [CLANG, *FLAGS, "-c", f, "-o", f + ".o"]} for f in tus]

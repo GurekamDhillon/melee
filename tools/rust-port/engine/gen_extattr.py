@@ -7,9 +7,11 @@ the public `ftData<Name>` of the fighter's Pl file carries there. The decoder re
 the big-endian file would hand the port's float fields byte-swapped words).
 Usage: gen_extattr.py
 """
-import os, re, glob
+import os, re, glob, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'tools', 'rust-port'))
+import attic; attic.need('c')  # reads the retired C tree (notes/attic.md)
 KINDS = os.path.join(ROOT, 'src', 'melee', 'ft', 'kinds')
 GEN = os.path.join(ROOT, 'rust', 'melee_types', 'src', 'gen.rs')
 OUT = os.path.join(ROOT, 'rust', 'melee_engine', 'src', 'extattr.rs')

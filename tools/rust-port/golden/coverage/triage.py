@@ -30,6 +30,8 @@ WS = Path(os.environ.get("GW_WORKSPACE", "E:/Projects/Melee Workspace"))
 ROOT = Path(os.environ.get("TRIAGE_ROOT", WS / "_build/agents/triage"))
 COV = REPO / "docs/rust-port/golden/coverage"
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO / "tools/rust-port"))
+import attic  # noqa: E402  (the C tree is archived: notes/attic.md)
 EXE = os.environ.get("MELEE_EXE", str(REPO / "build/cargo/release/melee.exe"))
 CTEXE = os.environ.get("MELEE_CT_EXE", str(REPO / "build/cargo-ct/release/melee.exe"))
 ANCHOR = "Fighter_procHitlag"
@@ -331,8 +333,8 @@ def locate(name):
     files = [l for l in out.splitlines() if l.endswith(".rs")]
     files.sort(key=lambda p: ("/tu/" not in p, p))
     rs = files[0] if files else ""
-    rc, out = sh(["git", "grep", "-i", "-l", "-E", rf"^[A-Za-z_][A-Za-z0-9_ \*]*\b{re.escape(name)}\s*\(", "--", "src/*.c", "pc/*.c"])
-    files = sorted((l for l in out.splitlines() if l.endswith(".c")), key=lambda p: ("test" in p, p))
+    rc, out = sh(["git", "grep", "-i", "-l", "-E", rf"^[A-Za-z_][A-Za-z0-9_ \*]*\b{re.escape(name)}\s*\(", attic.ATTIC, "--", "src/*.c", "pc/*.c"])
+    files = sorted((l.partition(":")[2] for l in out.splitlines() if l.endswith(".c")), key=lambda p: ("test" in p, p))
     cs = files[0] if files else ""
     _loc[name] = (rs, cs)
     return _loc[name]

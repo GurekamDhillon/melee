@@ -87,6 +87,9 @@ def parse(body, depth=0):
 
 
 def collect():
+    sys.path.insert(0, str(ROOT / "tools/rust-port"))
+    import attic
+    attic.need("c")
     load_structs()
     rows = []
     for p in sorted(SRC.glob("gr*.rs")):

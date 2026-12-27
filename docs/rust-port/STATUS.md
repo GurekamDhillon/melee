@@ -32,7 +32,9 @@
   reference, never change it. The C goldens stay as frozen regression baselines: when a Rust change moves the engine
   toward the console and away from a golden, say so with the console evidence and re-baseline the golden from the
   engine. The correctness reference is the retail `main.dol` (and Slippi's own code lists), checked by the DOL referee
-  (vanilla Melee only; notes/referee.md).
+  (vanilla Melee only; notes/referee.md). Its source left the branch on 2026-12-26 and stays in git (notes/attic.md):
+  `git grep <pattern> 4bc093f0d -- src pc`, `git show 4bc093f0d:<path>`, `python tools/rust-port/attic.py restore c`.
+  `src/...` and `pc/...` paths in these notes mean the tree at that commit.
 - Native little-endian Rust, no emulation. Game logic is bit-exact against the C build, which is compiled with
   clang's shipping float contraction (`-ffp-contract=on`): fused sites are ported as `fmadds`/`fmsubs` (f64 then f32),
   never `f32::mul_add`. Oracles are built the same way. Detail: notes/fma.md.
@@ -47,7 +49,8 @@
   hooks; test runs use `MELEE_PAD_IGNORE_ADAPTER=1`, `MELEE_WINDOW_UNFOCUSED=1`, `MELEE_WINDOW_TITLE=<who>:<scenario>`.
 - NEVER commit disc-derived data (snapshots, DATs, renders, audio). Never print the disc path.
 - The golden hash (NHV1, notes/golden.md, docs/rust-port/neutral-hash.md) is the definition of "done" for sim code.
-- C builds use a private build root `_build/agents/<name>` (pc/docs/PORT_DEV_QUICKREF.md, workspace `tools/port`).
+- Existing C builds live in a private build root `_build/agents/<name>` (workspace `tools/port`; their guide is
+  `git show 4bc093f0d:pc/docs/PORT_DEV_QUICKREF.md`).
 - Cargo: prefix `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`; test only crates you change.
 
 ## Crate map (rust/)
@@ -78,6 +81,7 @@
 ## Commands
 Env: `GW_ISO_VANILLA` via the workspace `.env` (`set -a; . .env; set +a`). Run from the repo root; `cd rust` for cargo.
 - Build: `cd rust && cargo build -p melee --release` (exe: `build/cargo/release/melee.exe`). Tests: `cargo test -p <crate>`.
+  The generated C-vs-Rust tests: `bash tools/rust-port/oracle_tests.sh -p <crate>` (restores them first; notes/attic.md).
   Fast loop: `bash tools/rust-port/cargo_fast.sh build -p melee --profile fast` and `PROFILE=fast bash tools/rust-port/gate.sh` (notes/fastbuild.md).
 - Golden run: `melee golden --iso $GW_ISO_VANILLA --out <csv> --scenario cpu_fox_falco_dl [--idle-pads for cpu_*]`
   then `python tools/rust-port/compare_golden.py docs/rust-port/golden/<scn>.csv <csv> --allow-short`.
@@ -214,6 +218,7 @@ Licensing (user decision, 2026-11-02): implement the codes from Slippi's own pub
 - Add ONE line to the changelog in `RUST_PORT.md` (`- 2026-10-30 branch: what, see notes/<topic>.md`). Never paste long text there.
 
 ## Topic notes
+- notes/attic.md: the retired C tree and the generated oracle tests: why they left the branch, how to read or restore them.
 - notes/toolchain.md: oracle, phases, c2rust/translation, workspace layout, inventory (old).
 - notes/golden.md: golden corpus, record/compare, every golden round and its traps.
 - notes/diff.md: `melee diff` usage, baseline, proofs.   notes/snapshots.md: state dump/resume.

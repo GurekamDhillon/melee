@@ -228,6 +228,8 @@ def scan_tu(src):
 
 
 def cmd_scan(a):
+    import attic
+    attic.need("c")
     tus = sorted({n for _, _, n in int_audit.load_splits()})
     srcs = [f"src/{n}" for n in tus if (ROOT / "src" / n).exists() and n.endswith(".c")]
     rows, failed, eff = [], [], {}

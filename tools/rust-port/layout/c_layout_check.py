@@ -248,6 +248,9 @@ def bits_signed_rust(ctype_kind):
 
 def main():
     verbose = "--verbose" in sys.argv
+    sys.path.insert(0, str(ROOT / "tools/rust-port"))
+    import attic
+    attic.need("c")
     recs, aliases = gentab.parse(GEN)
     c = CSide()
     text, dropped = probe_text()

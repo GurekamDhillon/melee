@@ -48,7 +48,7 @@ GXTX RGBA8 texture layout and an indexed GXMS mesh with big-endian positions,
 UVs, and triangle indices. The separate glow texture is added by the current renderer. At the default scale, 8 Blender metres produce 40 game world units
 of width; the Lua platform can choose any collision width.
 
-The example mod is [pc/scripts/examples/bf_platform](../pc/scripts/examples/bf_platform/).
+The example mod is [pc/scripts/examples/bf_platform](https://github.com/GurekamDhillon/melee/tree/4bc093f0db46a885da0130c74d15204bdc59711a/pc/scripts/examples/bf_platform/).
 Copy that folder to `scripts/bf_platform` beside `melee-pc.exe`, then enable
 the mod. It puts three modelled platforms on Final Destination in an offline
 match. The port log should contain `script stage: model ... loaded`,
@@ -333,7 +333,7 @@ world-space batches still use the camera matrix and its replay interpolation.
 
 ## Example and checks
 
-[runtime_models](../pc/scripts/examples/runtime_models/) assembles parts from a
+[runtime_models](https://github.com/GurekamDhillon/melee/tree/4bc093f0db46a885da0130c74d15204bdc59711a/pc/scripts/examples/runtime_models/) assembles parts from a
 Lua data table and moves one using its snapshotted position. Run its
 `make_models.py` once to generate original placeholder GXMS v2 parts, sidecars,
 and a shared atlas; replace those assets with the Blender kit exports as desired.

@@ -19,11 +19,10 @@ DECOMP = None
 def decomp_stems(root):
     """Lower-case stems of the decomp's C files (src/melee, src/sysdolphin): a TU file of the same stem is ported game
     code; the port's own TUs (script_game, geno_*, the tests) have none and are left out."""
-    st = set()
-    for d in ("src/melee", "src/sysdolphin"):
-        for dp, _, fs in os.walk(os.path.join(root, d)):
-            st.update(f[:-2].lower() for f in fs if f.endswith(".c"))
-    return st
+    sys.path.insert(0, os.path.join(root, "tools", "rust-port"))
+    import attic  # the C tree is archived (notes/attic.md); its file list is in git
+    return {os.path.basename(f)[:-2].lower() for f in attic.members("c")
+            if f.startswith(("src/melee/", "src/sysdolphin/")) and f.endswith(".c")}
 
 
 def crate_of(path):

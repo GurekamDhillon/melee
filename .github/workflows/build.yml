@@ -146,6 +146,7 @@ jobs:
   gen-pages:
     name: Generate pages
     runs-on: ubuntu-latest
+    if: github.repository == 'doldecomp/melee'
     steps:
       - uses: cachix/install-nix-action@v31
       - uses: cachix/cachix-action@v17
@@ -188,6 +189,7 @@ jobs:
   native-build:
     name: Build ${{ matrix.package }} with CMake
     runs-on: ubuntu-latest
+    if: github.repository == 'doldecomp/melee'
     strategy:
       fail-fast: false
       matrix:

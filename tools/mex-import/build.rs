@@ -1,7 +1,7 @@
 //! Two tables generated from this checkout's sources (never from disc data):
 //!   aliases.rs: melee_types typedef aliases (`pub type Vec3 = Vec;`, `pub type Vec2Ptr = *mut
 //!     Vec2;`), so a field typed `Vec3` resolves to the record GC_RECORDS names `Vec`.
-//!   returns.rs: vanilla functions declared `T *name(` in the decomp headers (src/**/*.h), keyed
+//!   returns.rs: vanilla functions the decomp headers declare `T *name(` (src/returns.tsv), keyed
 //!     by their GC address from config/GALE01/symbols.txt: a `bl` to one leaves r3 = T*; and
 //!     NAMES, every symbols.txt function by address (bridge logs).
 use std::collections::{BTreeMap, HashMap};
@@ -311,11 +311,13 @@ fn ident(s: &str) -> bool {
 }
 
 fn returns(root: &Path) -> String {
-    let syms = root.join("config/GALE01/symbols.txt");
-    println!("cargo:rerun-if-changed={}", syms.display());
-    println!("cargo:rerun-if-changed={}", root.join("src").display());
+    // Both files are required: without them the importer would build, then mistype every guest pointer these return.
+    let read = |p: PathBuf| {
+        println!("cargo:rerun-if-changed={}", p.display());
+        std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+    };
     let mut addr = HashMap::new();
-    for l in std::fs::read_to_string(&syms).unwrap_or_default().lines() {
+    for l in read(root.join("config/GALE01/symbols.txt")).lines() {
         if !l.contains("type:function") {
             continue;
         }
@@ -326,41 +328,10 @@ fn returns(root: &Path) -> String {
         }
     }
     let mut found = BTreeMap::new();
-    let mut stack = vec![root.join("src")];
-    while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        for e in rd.flatten() {
-            let p = e.path();
-            if p.is_dir() {
-                stack.push(p);
-                continue;
-            }
-            if p.extension().map(|x| x != "h").unwrap_or(true) {
-                continue;
-            }
-            for l in std::fs::read_to_string(&p).unwrap_or_default().lines() {
-                let mut l = l.trim();
-                if let Some(r) = l.strip_prefix("/*") {
-                    match r.find("*/") {
-                        Some(i) => l = r[i + 2..].trim(),
-                        None => continue,
-                    }
-                }
-                for pre in ["extern ", "struct ", "union "] {
-                    l = l.strip_prefix(pre).unwrap_or(l).trim_start();
-                }
-                let Some(star) = l.find('*') else { continue };
-                let ty = l[..star].trim();
-                let rest = l[star + 1..].trim_start();
-                let Some(paren) = rest.find('(') else { continue };
-                let name = rest[..paren].trim();
-                if !ident(ty) || !ident(name) || matches!(ty, "void" | "char" | "return" | "const") {
-                    continue;
-                }
-                if let Some(a) = addr.get(name) {
-                    found.insert(*a, (name.to_string(), ty.to_string()));
-                }
-            }
+    for l in read(root.join("tools/mex-import/src/returns.tsv")).lines() {
+        let Some((name, ty)) = l.split_once('\t') else { continue };
+        if let Some(a) = addr.get(name) {
+            found.insert(*a, (name.to_string(), ty.to_string()));
         }
     }
     let mut o = String::from("pub static RETURNS: &[(u32, &str, &str)] = &[\n");

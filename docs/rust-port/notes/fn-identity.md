@@ -25,6 +25,7 @@ lookup can tell them apart, so the oracle tests run with merging off:
 
     bash tools/rust-port/oracle_tests.sh -p melee_items --no-fail-fast
 
+It first restores the generated tests, which are archived (notes/attic.md).
 (`RUSTC_BOOTSTRAP=1 RUSTFLAGS=-Zmerge-functions=disabled`, `RUST_TEST_THREADS=1` since the harnesses share `static
  mut` state across a binary's tests, own target dir `build/cargo-oracle`, overridable with
 `ORACLE_TARGET_DIR`). `fnsym::require_unmerged` runs on the first lookup and panics with that command when two

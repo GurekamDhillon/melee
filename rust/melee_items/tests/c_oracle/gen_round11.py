@@ -6,10 +6,11 @@ callees are now native elsewhere in the workspace (jobj.h inline getters in mele
 MSL sqrtf_accurate and HSD_Randi in melee_runtime). This writes tests/c_oracle/round11_bodies.h,
 the verbatim decomp C bodies of the HAND list, #included by round11.c. Never edit the output by
 hand."""
-import glob, re
+import glob, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "tools/rust-port")); import attic; attic.need("c")  # reads the retired C tree (notes/attic.md)
 OR = ROOT / "rust/melee_items/tests/c_oracle"
 src = (OR / 'gen_round8.py').read_text(encoding='utf-8')
 exec(src[src.index('defre'):src.index('ported = set()')])  # defre, NOTFN, funcs()

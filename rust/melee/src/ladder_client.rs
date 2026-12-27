@@ -327,8 +327,10 @@ struct UpDone {
     res: Result<ladder_api::Uploaded, String>,
 }
 
-static UP_DONE: Mutex<Vec<UpDone>> = Mutex::new(Vec::new());
-static CORPUS_JOBS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+/// Off the rollback image, as [`JOBS`]: an upload stopped by the next online game ends just as its snapshots begin.
+static UP_DONE: melee_engine::arena::SysStatic<Vec<UpDone>> = melee_engine::arena::SysStatic::new(Vec::new);
+/// Matches outside a ladder set waiting to go (`game_over` pushes, the ladder thread drains). Off the rollback image, as [`JOBS`].
+static CORPUS_JOBS: melee_engine::arena::SysStatic<Vec<Vec<u8>>> = melee_engine::arena::SysStatic::new(Vec::new);
 
 /// A command from the ladder's own threads (never the game's: this waits for the channel's lock).
 fn wake(c: Cmd) {
@@ -375,7 +377,7 @@ pub fn game_over(end: &'static str, remote_port: usize) {
     if set_id == 0 {
         if crate::cfg::flag("save_my_replays", true) {
             if let Some(slp) = crate::slp_export::take_corpus_match() {
-                CORPUS_JOBS.lock().unwrap_or_else(|e| e.into_inner()).push(slp);
+                CORPUS_JOBS.with(|q| q.push(slp));
                 send(Cmd::UploadCorpus);
             }
         }
@@ -1367,8 +1369,7 @@ impl Worker {
             }
             Cmd::SaveReplaysSync(local) => self.save_sync(local),
             Cmd::Uploaded => {
-                let done: Vec<UpDone> = std::mem::take(&mut *UP_DONE.lock().unwrap_or_else(|e| e.into_inner()));
-                for d in done {
+                for d in UP_DONE.with(std::mem::take) {
                     self.upload_done(d);
                 }
                 self.upload_all();
@@ -1775,7 +1776,7 @@ impl Worker {
                     let stop = || PROC_FIGHT.load(Ordering::Relaxed);
                     let res = ladder_api::upload(&base, "/ladder/api/games", &r.bearer, "application/octet-stream", &headers, &r.body, &ladder_api::UPLOAD, &stop);
                     let d = UpDone { set_id: r.set_id, game_no: r.game_no, end: r.end, bytes: r.body.len(), elapsed: t0.elapsed(), res };
-                    UP_DONE.lock().unwrap_or_else(|e| e.into_inner()).push(d);
+                    UP_DONE.with(|q| q.push(d));
                     wake(Cmd::Uploaded);
                 });
                 if let Err(e) = spawned {
@@ -1795,8 +1796,7 @@ impl Worker {
         if !crate::cfg::flag("save_my_replays", true) {
             return;
         }
-        let jobs: Vec<Vec<u8>> = std::mem::take(&mut *CORPUS_JOBS.lock().unwrap_or_else(|e| e.into_inner()));
-        for slp in jobs {
+        for slp in CORPUS_JOBS.with(std::mem::take) {
             let key = melee_ladder::upload::sha256_hex(&slp);
             let bearer = self.token().unwrap_or_default();
             let base = self.base.clone();

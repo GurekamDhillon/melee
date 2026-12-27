@@ -1,6 +1,7 @@
 import re,os,glob,sys
 sys.path.insert(0,'tools/rust-port/golden/coverage')
 tab=open('rust/melee_link/src/gen_table.rs',encoding='utf8').read()
+sys.path.insert(0,'tools/rust-port'); import attic; attic.need('c')  # reads the retired C tree (notes/attic.md)
 csrc={}
 for root,_,files in os.walk('src/melee'):
     for fn in files:

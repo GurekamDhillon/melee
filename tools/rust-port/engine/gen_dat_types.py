@@ -109,6 +109,9 @@ def render(rows):
 
 
 def coverage(rows):
+    sys.path.insert(0, str(ROOT / "tools/rust-port"))
+    import attic
+    attic.need("c")
     syms = set()
     pat = re.compile(r'(?:lbArchive_LoadSymbols|lbArchive_8001\w+|lbArchive_800\w+|HSD_ArchiveGetPublicAddress)\s*\([^;]*?"([A-Za-z_][\w]*)"', re.S)
     for p in (ROOT / "src").rglob("*.c"):

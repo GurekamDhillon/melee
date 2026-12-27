@@ -19,6 +19,8 @@ ROOT = fma_sites.ROOT
 
 
 def tus():
+    import attic
+    attic.need("c")
     seen = []
     for line in (ROOT / "config/GALE01/splits.txt").read_text().splitlines():
         if line and not line[0].isspace() and line.endswith(":") and line != "Sections:":

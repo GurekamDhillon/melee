@@ -9,6 +9,7 @@ from pathlib import Path
 from collections import Counter
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import lint_logic as L
+import attic; attic.need("c")  # reads the retired C tree (notes/attic.md)
 args = sys.argv[1:]
 def opt(n, d=''):
     return args[args.index(n) + 1] if n in args else d

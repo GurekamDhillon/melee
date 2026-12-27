@@ -226,6 +226,8 @@ def ir_sites(text, rust):
 
 
 def scan_cir(args):
+    import attic
+    attic.need("c")
     tus = sorted({n for _, _, n in load_splits()})
     srcs = [f"src/{n}" for n in tus if (ROOT / "src" / n).exists() and n.endswith(".c")]
     rows = []

@@ -99,6 +99,9 @@ def read_linked():
 
 def load_sources():
     """All src/ .h then .c text (headers first so a prototype wins over a definition)."""
+    sys.path.insert(0, os.path.join(ROOT, "tools", "rust-port"))
+    import attic
+    attic.need("c")
     hs, cs = [], []
     for d, _, files in os.walk(os.path.join(ROOT, "src")):
         for fn in files:

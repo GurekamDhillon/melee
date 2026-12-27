@@ -267,7 +267,7 @@ impl Store {
         };
         let prov = Provenance { title: pstr("title"), author: pstr("author"), page_url: pstr("page_url") };
         let (csp, stock) = (self.art(&urls.0, &src.short(), "portrait"), self.art(&urls.1, &src.short(), "stock icon"));
-        let (dir, fk, like) = write_mod(&mods, src, &prov, &dat, partner.as_deref(), csp.as_deref(), stock.as_deref())?;
+        let (dir, fk, like) = write_mod(&mods, src, &prov, &dat, partner.as_deref(), csp.as_deref(), stock.as_deref(), &|_| Ok(()))?;
         melee_engine::skins_host::queue_session_skin(melee_engine::skins_host::SkinMod { id: mod_id(src), payload: dir.join("files"), dir });
         Ok((fk, like))
     }
@@ -482,7 +482,7 @@ pub(crate) fn partner_of(f: usize) -> Option<usize> {
 /// as the Nucleus media host serves them (PNG); each is fitted and encoded as a `.gxtex` (skin_art.rs) beside the DAT
 /// and named by the costume's `csp` / `stock` keys. A picture that cannot be converted is left out (default art, one
 /// log line); it never fails the install. Returns (mod folder, fk, like).
-pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], partner: Option<&[u8]>, csp: Option<&[u8]>, stock: Option<&[u8]>) -> Result<(PathBuf, i32, i32), String> {
+pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], partner: Option<&[u8]>, csp: Option<&[u8]>, stock: Option<&[u8]>, gate: crate::nucleus::install::Gate) -> Result<(PathBuf, i32, i32), String> {
     if melee_data::sysfiles::sha256(dat) != src.sha256 {
         return Err(format!("{}: the bytes do not hash to the skin's sha256", src.short()));
     }
@@ -568,33 +568,15 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
         catalog::q(&prov.page_url),
         catalog::q(target)
     );
-    let mut files = vec![(format!("files/{rel}"), dat), ("mod.json".into(), json.as_bytes())];
-    files.extend(partner.filter(|_| !pjson.is_empty()).map(|pd| (format!("files/{prel}"), pd)));
-    files.extend(art.iter().map(|(rel, g)| (format!("files/{rel}"), g.as_slice())));
+    let mut files: install::Files = vec![(format!("files/{rel}"), dat.into()), ("mod.json".into(), json.into_bytes().into())];
+    files.extend(partner.filter(|_| !pjson.is_empty()).map(|pd| (format!("files/{prel}"), pd.into())));
+    files.extend(art.into_iter().map(|(rel, g)| (format!("files/{rel}"), g.into())));
     use crate::nucleus::install;
-    let failed = |e: std::io::Error| {
-        eprintln!("skins: {id}: {e}");
-        install::io_reason(&e).to_string()
-    };
     // the seeds, the quick vault, the Nucleus page and another game may want the same skin at once: the second one waits
     // here, and then finds it done
     let _lock = install::lock(mods);
-    if !files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == *b)) {
-        let stage = mods.join(format!(".staging-{id}"));
-        install::rmtree(&stage);
-        for (n, b) in &files {
-            let p = stage.join(n);
-            std::fs::create_dir_all(p.parent().unwrap_or(&stage)).and_then(|_| std::fs::write(&p, b)).map_err(|e| {
-                install::rmtree(&stage);
-                failed(e)
-            })?;
-        }
-        if !install::swap_dir(&stage, &dir) {
-            install::rmtree(&stage);
-            return Err(format!("{}: could not be put in place", dir.display()));
-        }
-    }
-    install::enabled_edit(mods, &id, true, &[]).map_err(failed)?;
+    install::put_dir(mods, &id, &files, gate)?;
+    install::enabled_edit(mods, &[id], &[]).map_err(|e| install::io_reason(&e))?;
     Ok((dir, fk as i32, like as i32))
 }
 
@@ -1153,7 +1135,7 @@ mod tests {
         for (s, d) in [(&sa, &a), (&sb, &b)] {
             write_atomic(&st.cached(&s.sha256), d).unwrap();
         }
-        write_mod(st.mods.as_deref().unwrap(), &sa, &Provenance::default(), &a, None, None, None).unwrap();
+        write_mod(st.mods.as_deref().unwrap(), &sa, &Provenance::default(), &a, None, None, None, &|_| Ok(())).unwrap();
         st.trim();
         assert!(st.cached(&sa.sha256).exists());
         assert!(!st.cached(&sb.sha256).exists());
@@ -1227,19 +1209,19 @@ mod tests {
         let (popo, nana) = (costume_of("Popo", "Or", 8), costume_of("Nana", "Aq", 9));
         let p = Provenance::default();
         // Popo without its Nana: refused (never a skinned Popo with a retail Nana)
-        assert!(write_mod(&mods, &src(1, 1, &popo), &p, &popo, None, None, None).unwrap_err().contains("one unit"));
+        assert!(write_mod(&mods, &src(1, 1, &popo), &p, &popo, None, None, None, &|_| Ok(())).unwrap_err().contains("one unit"));
         // the partner named but its bytes not given, or not matching
-        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, None, None, None).is_err());
-        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&costume_of("Nana", "Aq", 10)), None, None).unwrap_err().contains("partner_sha256"));
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, None, None, None, &|_| Ok(())).is_err());
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&costume_of("Nana", "Aq", 10)), None, None, &|_| Ok(())).unwrap_err().contains("partner_sha256"));
         // a partner of another colour slot (Nana's Ye is colour 1, the Popo is colour 2)
         let ye = costume_of("Nana", "Ye", 11);
-        assert!(write_mod(&mods, &ic_src(1, &popo, &ye), &p, &popo, Some(&ye), None, None).unwrap_err().contains("colour 2"));
+        assert!(write_mod(&mods, &ic_src(1, &popo, &ye), &p, &popo, Some(&ye), None, None, &|_| Ok(())).unwrap_err().contains("colour 2"));
         // a partner on Fox
         let fox = costume("Gr", 12);
-        assert!(write_mod(&mods, &ic_src(1, &fox, &nana), &p, &fox, Some(&nana), None, None).unwrap_err().contains("has none"));
+        assert!(write_mod(&mods, &ic_src(1, &fox, &nana), &p, &fox, Some(&nana), None, None, &|_| Ok(())).unwrap_err().contains("has none"));
         assert!(installed(&st).is_empty());
         // and the unit itself is fine
-        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&nana), None, None).is_ok());
+        assert!(write_mod(&mods, &ic_src(1, &popo, &nana), &p, &popo, Some(&nana), None, None, &|_| Ok(())).is_ok());
     }
 
     #[test]
@@ -1259,8 +1241,8 @@ mod tests {
         let fox = costume("Gr", 23);
         assert_eq!(mod_id(&src(1, 1, &fox)), format!("skins-nucleus-{}", &src(1, 1, &fox).hex()[..16]));
         // the same Popo with another Nana is a second install, not a replacement
-        write_mod(&mods, &a, &Provenance::default(), &popo, Some(&n1), None, None).unwrap();
-        write_mod(&mods, &b, &Provenance::default(), &popo, Some(&n2), None, None).unwrap();
+        write_mod(&mods, &a, &Provenance::default(), &popo, Some(&n1), None, None, &|_| Ok(())).unwrap();
+        write_mod(&mods, &b, &Provenance::default(), &popo, Some(&n2), None, None, &|_| Ok(())).unwrap();
         let mut got = installed(&st);
         got.sort();
         let mut want = vec![mod_id(&a), mod_id(&b)];

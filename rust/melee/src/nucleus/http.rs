@@ -169,6 +169,7 @@ mod imp {
     const QUERY_RETRY_AFTER: u32 = 36;
     const QUERY_FLAG_NUMBER: u32 = 0x2000_0000;
     const QUERY_LOCATION: u32 = 33;
+    const QUERY_CONTENT_ENCODING: u32 = 29;
     const OPTION_URL: u32 = 34;
     const OPTION_DISABLE_FEATURE: u32 = 63;
     const DISABLE_REDIRECTS: u32 = 0x2;
@@ -358,8 +359,9 @@ mod imp {
             if late() {
                 return Ok(Resp::fail("the answer took too long"));
             }
-            // WinHTTP takes a connection that closes early for the end of the answer
-            if body.len() < expect {
+            // WinHTTP takes a connection that closes early for the end of the answer. The length of a packed answer is not
+            // that of the body, which is unpacked by now
+            if body.len() < expect && text(req, QUERY_CONTENT_ENCODING).is_none() {
                 return Ok(Resp::fail(format!("the answer broke off ({} of {expect} bytes)", body.len())));
             }
             Ok(Resp { status, body, retry_after, err: String::new() })

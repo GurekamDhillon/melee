@@ -14,7 +14,7 @@
 //!     `MELEE_BROWSER_DRY_RUN=1` logs the relaunch instead (the headless checks). The log never shows the disc path.
 //!   - The Modes list has only rows that start and can be left (the settings overlay's SESSION page exits any of them);
 //!     MELEE_DEV_MODES=1 adds the dev rows: the workbench (two CPUs, no human port) and the modes that cannot launch.
-//!   - MOD_SET: enabled.txt for the next launch (`ModSet::set_enabled` + `save`).
+//!   - MOD_SET: enabled.txt for the next launch (`installed::switch`).
 //!   - SKIN_SET: `skin_<slot>=name` in settings.cfg, mounted live offline through `cosmetics::mount` (as the settings
 //!     overlay does), else at the next launch.
 use super::RetailPlay;
@@ -353,6 +353,8 @@ impl RetailPlay {
     }
 
     fn browser_request(&mut self, op: i32, arg: &str) {
+        use crate::nucleus::installed;
+        const BUSY: &str = "The mods folder is busy. Try again.";
         let mut st = |rp: &mut RetailPlay, code: u8, t: &str| status(rp.ui.as_mut().unwrap(), code, t);
         match op {
             mui::REQ_LAUNCH => {
@@ -385,11 +387,10 @@ impl RetailPlay {
                     }
                     Launch::Scene(scene) => self.browser_relaunch(&[], Some(scene), &format!("mode {arg}")),
                     Launch::ModMode(id) => {
-                        if let Some(ms) = self.browser.modset.as_mut() {
-                            if let Some(i) = ms.find(id.as_bytes()) {
-                                ms.set_enabled(i, true);
-                                ms.save();
-                            }
+                        match self.browser.modset.as_mut().map(|ms| installed::switch(ms, &id, true)) {
+                            Some(None) => return st(self, 1, BUSY),
+                            Some(Some(Err(e))) => return st(self, 1, &e),
+                            _ => {}
                         }
                         self.browser_relaunch(&[], None, &format!("mod mode {id}"))
                     }
@@ -398,18 +399,17 @@ impl RetailPlay {
             mui::REQ_MOD_SET => {
                 let (id, on) = arg.split_once('\0').unwrap_or((arg, "1"));
                 let on = on == "1";
-                let r = self.browser.modset.as_mut().and_then(|ms| ms.find(id.as_bytes()).map(|i| (ms.set_enabled(i, on), ms.save(), ms.restart_needed())));
-                match r {
-                    Some((_, 0, restart)) => {
-                        for l in self.browser.modset.as_mut().unwrap().log.drain(..) {
-                            log(&l);
-                        }
+                let Some(ms) = self.browser.modset.as_mut() else { return st(self, 1, "No mods folder.") };
+                match installed::switch(ms, id, on) {
+                    Some(Ok(())) => {
+                        let restart = ms.restart_needed();
+                        self.browser.told = None; // the menu page reads the folder again
                         self.browser_fill_mods();
                         self.browser_fill_modes();
                         st(self, 0, &format!("{id} {}: {}", if on { "on" } else { "off" }, if restart { "applies at the next launch" } else { "as at this launch" }));
                     }
-                    Some(_) => st(self, 1, "Could not write enabled.txt."),
-                    None => st(self, 1, &format!("no mod {id} (mods folder: mods_dir= in settings.cfg)")),
+                    Some(Err(e)) => st(self, 1, &e),
+                    None => st(self, 1, BUSY),
                 }
             }
             mui::REQ_REPLAY_PLAY => {

@@ -86,6 +86,59 @@ fn slippi_clean() { run(0, 0, 600); }
 #[test]
 fn slippi_loss_lag() { run(10, 30, 600); }
 
+/// Loses the first datagram that carries the opponent's selections (fighter 20): ENet sends them again after ~0.5 s.
+struct LoseSelections { inner: UdpTransport, lost: bool }
+impl Transport for LoseSelections {
+    fn send(&mut self, to: &Addr, d: &[u8]) -> i32 { self.inner.send(to, d) }
+    fn recv(&mut self, from: &mut Addr, buf: &mut [u8]) -> i32 {
+        let n = self.inner.recv(from, buf);
+        if n <= 0 || self.lost || !buf[..n as usize].windows(2).any(|w| w == [0x82, 20]) { return n; }
+        self.lost = true;
+        self.inner.recv(from, buf)
+    }
+    fn local_port(&self) -> u16 { self.inner.local_port() }
+}
+
+/// The opponent starts its match on our selections, so when its own were lost once its first pads come before them.
+/// The select throws those pads away: they must come again after the selections, or the match never gets input 1.
+#[test]
+fn pads_ahead_of_the_selections_come_again() {
+    let (a, b) = (UdpTransport::open(0x7F000001, 0).unwrap(), UdpTransport::open(0x7F000001, 0).unwrap());
+    let (pa, pb) = (a.local_port(), b.local_port());
+    let mut ca = Client::new(Box::new(a), 0, Addr::new(0x7F000001, pb), 1);
+    let mut cb = Client::new(Box::new(LoseSelections { inner: b, lost: false }), 1, Addr::new(0x7F000001, pa), 0);
+    let (mut locked, mut in_match, mut got) = (false, false, vec![]);
+    let t0 = Instant::now();
+    while got.len() < 3 {
+        assert!(t0.elapsed() < Duration::from_secs(5), "the opponent's first pads never came: {got:?}");
+        ca.poll();
+        cb.poll();
+        if !locked && ca.status == Status::Connected && cb.status == Status::Connected {
+            locked = true;
+            ca.set_match_selections(Selections { character_id: 20, is_character_selected: true, ..Default::default() });
+            cb.set_match_selections(Selections { character_id: 2, is_character_selected: true, ..Default::default() });
+        }
+        while let Some(n) = ca.next_note() {
+            if matches!(n, Note::Selections(_)) {
+                ca.start_game();
+                for f in 1..=3 {
+                    ca.send_pad(f, [f as u8; 9], 0, 0);
+                }
+            }
+        }
+        ca.resend_pads();
+        while let Some(n) = cb.next_note() {
+            match n {
+                Note::Selections(_) => { cb.start_game(); in_match = true; }
+                Note::Pad { frame, .. } if in_match => got.push(frame),
+                _ => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(got, [1, 2, 3]);
+}
+
 /// The live failure against Slippi Dolphin: matchmaking names the opponent's public endpoint, but its NAT maps its
 /// port anew for us, so its CONNECT arrives from another port than the one we dial. Slippi Dolphin and Hero accept
 /// a connecting peer by host; this client used to demand the exact address and dropped it (connect timed out).

@@ -1479,6 +1479,11 @@ impl Client {
     /// first, with its send timing and ack timer (a resend's too, as in Slippi Dolphin). False when nothing is left
     /// unacked.
     fn send_local_queue(&mut self) -> bool {
+        // a match's first pads wait until the opponent has our selections (acked, or its own pads are in): its select
+        // acks and drops a pad that comes ahead of them, and an acked pad never goes out again
+        if self.remote.head_frame == 0 && self.remote.active.is_some_and(|l| self.host.unacked(l, 0)) {
+            return false;
+        }
         let Some(cur) = self.local_queue.front().map(|q| q.0) else { return false };
         let min_ack = self.remote.last_acked.max(cur - 128);
         while self.local_queue.back().map_or(false, |b| b.0 < min_ack) {
@@ -1655,7 +1660,8 @@ impl Client {
             MSG_PAD => {
                 let now = self.now_us();
                 let Some(m) = PadMsg::decode(b) else { return };
-                if m.port != self.remote.port {
+                // (nor any before the opponent's selections: not acked, they come again; see `send_local_queue`)
+                if m.port != self.remote.port || self.remote.selections.is_none() {
                     return;
                 }
                 // duplicate links: the lower port keeps the link the pads arrive on and drops the others

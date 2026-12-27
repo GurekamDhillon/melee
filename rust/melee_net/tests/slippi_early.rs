@@ -1,7 +1,7 @@
 //! Early inputs over the Slippi wire (Melee Unlocked's 0xE1), between two clients on real loopback UDP: who announces
 //! them, that the sampler thread's off-thread datagrams arrive next to the game thread's own unsequenced pads (one
 //! shared group counter: none dropped as a duplicate), and that a peer that did not announce them gets none.
-use melee_net::slippi::{Client, Note, Status, PAD_WIRE};
+use melee_net::slippi::{Client, Note, Selections, Status, PAD_WIRE};
 use melee_net::transport::{Addr, Transport, UdpTransport};
 use std::time::{Duration, Instant};
 
@@ -13,11 +13,17 @@ fn pair(early_a: bool, early_b: bool) -> (Client, Client) {
     let mut cb = Client::new(Box::new(b), 0, Addr::new(0x7F000001, pa), 1);
     ca.early_local = early_a;
     cb.early_local = early_b;
-    let t0 = Instant::now();
-    // connected, and each side's hello in (it goes out reliable right after the link is up)
-    while !(ca.status == Status::Connected && cb.status == Status::Connected && ca.peer_hello().is_some() && cb.peer_hello().is_some()) {
+    let (t0, mut locked) = (Instant::now(), false);
+    // each side's selections in, as before every match's pads, and so its hello (reliable, right after the link is up)
+    while ca.remote_selections().is_none() || cb.remote_selections().is_none() {
         ca.poll();
         cb.poll();
+        if !locked && ca.status == Status::Connected && cb.status == Status::Connected {
+            locked = true;
+            let s = Selections { character_id: 2, is_character_selected: true, ..Default::default() };
+            ca.set_match_selections(s);
+            cb.set_match_selections(s);
+        }
         assert!(t0.elapsed() < Duration::from_secs(10), "connect timed out");
         std::thread::sleep(Duration::from_millis(1));
     }

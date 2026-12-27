@@ -1075,6 +1075,10 @@ impl Host {
     pub fn backlog(&self, peer: usize) -> usize {
         self.peers.get(peer).map_or(0, |p| p.sent.len() + p.out_reliable.len())
     }
+    /// A reliable packet sent on `channel` is not acked yet.
+    pub fn unacked(&self, peer: usize, channel: u8) -> bool {
+        self.peers.get(peer).is_some_and(|p| p.sent.iter().chain(&p.out_reliable).any(|s| s.channel == channel))
+    }
 
     /// The whole host state but its socket, for another process to go on with the same links (`import`): queued
     /// events are carried, host times are carried as they are (the importing host's clock continues from `now`).

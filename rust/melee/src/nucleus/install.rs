@@ -15,7 +15,7 @@
 //!   .exe/.py/.sha256/.zip, never a path outside the folder), a `.nucleus-bundle` marker so only this post's own
 //!   earlier copy is ever replaced (the player's own folder of the same name is kept).
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
-use super::installed::{keep, pending, turned_off};
+use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
 use std::path::Path;
 
@@ -127,7 +127,10 @@ pub fn dat_costume(raw: &[u8]) -> Result<(usize, String, String), String> {
 // ---------------------------------------------------------------- folders, enabled.txt
 
 fn lock_file(mods: &Path) -> Option<std::fs::File> {
-    std::fs::create_dir_all(mods).ok()?;
+    if !mods.is_dir() {
+        std::fs::create_dir_all(mods).ok()?;
+        at_launch(mods); // there was no folder to hold then, and skins are used from it at once
+    }
     std::fs::File::options().create(true).truncate(false).write(true).open(mods.join(".write-lock")).ok()
 }
 

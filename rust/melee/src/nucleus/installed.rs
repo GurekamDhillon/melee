@@ -259,6 +259,14 @@ fn finish_removals(mods: &Path) -> usize {
     n
 }
 
+/// Every start that mounts mods, before anything else reads them: [`at_launch`] for the folder they are in.
+pub fn start(args: &[String]) {
+    let dir = args.iter().position(|a| a == "--mods").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+    if let Some(d) = dir.or_else(crate::skin_store::player_mods_dir) {
+        at_launch(&d);
+    }
+}
+
 /// Before the mods mount: finish the removals and tidy up after a crash. Not while another game has this folder's mods
 /// mounted: every one holds `.in-use`, shared, until it closes. A game that restarts itself is still closing when the
 /// new one is here, so a removal waits for it a moment.
@@ -273,7 +281,8 @@ pub fn at_launch(mods: &Path) {
         f.try_lock().is_ok()
     }) {
         let _lock = lock(mods);
-        let (moved, tidied) = (finish_removals(mods), super::install::clean_staging(mods));
+        // in this order: an old copy whose new one is gone would come back
+        let (tidied, moved) = (super::install::clean_staging(mods), finish_removals(mods));
         if moved + tidied > 0 {
             eprintln!("mods: {moved} removed (in .removed), {tidied} unfinished install folder(s) cleared");
         }
@@ -429,6 +438,24 @@ pub(super) mod tests {
             drop(held);
         }
         assert_eq!(finish_removals(&t.0), 1);
+    }
+
+    /// What was removed goes, and what an install left beside it does not come back as it. The folder is held, also one
+    /// that is made during the run.
+    #[test]
+    fn a_start_tidies_and_holds_the_folder() {
+        let t = Tmp::new("start");
+        let go = |d: &str| start(&ids(&["play", "--mods", t.0.join(d).to_str().unwrap()]));
+        let held = |d: &str| std::fs::File::options().write(true).open(t.0.join(d).join(".in-use")).is_ok_and(|f| f.try_lock().is_err());
+        t.put("one/x/files/a", "new");
+        t.put("one/.staging-old-x/files/a", "old");
+        mark_removed(&t.0.join("one"), &ids(&["x"])).unwrap();
+        go("one");
+        assert!(held("one") && !t.0.join("one/x").exists());
+        go("two");
+        assert!(!t.0.join("two").exists());
+        drop(lock(&t.0.join("two")));
+        assert!(held("two"));
     }
 
     #[test]

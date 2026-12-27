@@ -37,6 +37,8 @@ const Z: f32 = 1.7;
 const PAD_LEFT: f32 = 0.9;
 const PAD_RIGHT: f32 = 1.27;
 const TAG_GAP: f32 = 0.5;
+/// The marks for more have a column of their own in a list that scrolls.
+const MARKS: f32 = 0.95;
 /// The name list's yellow, which its first lines have.
 const YELLOW: GXColor = GXColor { r: 255, g: 255, b: 0, a: 255 };
 const TITLE_FONT: f32 = 0.046;
@@ -51,8 +53,8 @@ const GROW: u32 = 10;
 
 #[derive(Default)]
 struct Shown {
-    /// And whether the row was the one under the cursor.
-    rows: [(Row, bool); LINES],
+    /// With the room its texts had, and whether it was the one under the cursor.
+    rows: [(Row, f32, bool); LINES],
     help: [String; 2],
 }
 
@@ -65,8 +67,9 @@ pub(super) struct List {
     rights: *mut HSD_Text,
     help: *mut HSD_Text,
     shown: Shown,
-    /// Frames since it opened.
-    age: u32,
+    /// How far it is open, up to [`GROW`]; and that it closes.
+    grown: u32,
+    leaving: bool,
 }
 
 /// How far below the plate's top the middle of line `i` is.
@@ -109,7 +112,7 @@ unsafe fn tree(plate: *mut HSD_Joint) -> *mut HSD_Joint {
 
 impl List {
     pub fn new(at: Place) -> List {
-        List { at, gobj: null_mut(), title: null_mut(), names: [null_mut(); LINES], rights: null_mut(), help: null_mut(), shown: Shown::default(), age: 0 }
+        List { at, gobj: null_mut(), title: null_mut(), names: [null_mut(); LINES], rights: null_mut(), help: null_mut(), shown: Shown::default(), grown: 0, leaving: false }
     }
 
     /// The list has its final address: the engine clears `gobj` when it destroys the object. `title` is the game's own
@@ -118,10 +121,10 @@ impl List {
         let g = gobj_new(addr_of_mut!(self.gobj), 4, 5);
         HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, HSD_JObjLoadJoint(tree(self.at.plate)).cast());
         GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), self.at.gx_link, 0x81);
-        let (left, right) = (self.at.left + PAD_LEFT, self.at.left + self.at.width - PAD_RIGHT);
+        let left = self.at.left + PAD_LEFT;
         self.title = self.text(left, 0, TITLE_FONT, YELLOW);
         HSD_SisLib_803A6B98_bytes(self.title, 0.0, 0.0, Some(title.to_bytes()));
-        self.rights = self.text(right, 1, ROW_FONT, YELLOW);
+        self.rights = self.text(left, 1, ROW_FONT, YELLOW);
         (*self.rights).default_alignment = 2;
         for i in 0..LINES {
             HSD_SisLib_803A6B98(self.rights, 0.0, i as f32 * PITCH * HEIGHT / ROW_FONT, Some(""));
@@ -152,15 +155,23 @@ impl List {
 
     /// The list is open far enough to be read, and takes input.
     pub fn ready(&self) -> bool {
-        self.age >= GROW
+        self.grown == GROW && !self.leaving
+    }
+
+    pub fn leave(&mut self) {
+        self.leaving = true;
+    }
+
+    pub fn gone(&self) -> bool {
+        self.leaving && self.grown == 0
     }
 
     /// Once a frame: the plate grows as the name list's does; then the highlight and the marks for more.
     pub unsafe fn draw(&mut self, c: Cursor, rows: usize) {
-        self.age += 1;
+        self.grown = if self.leaving { self.grown.saturating_sub(1) } else { (self.grown + 1).min(GROW) };
         let tree = (*self.gobj).hsd_obj.cast();
         let [x0, y0, x1, y1] = self.at.plate_box;
-        let (sx, sy) = (self.at.width / (x1 - x0), HEIGHT / (y1 - y0) * (self.age.min(GROW) as f32 / GROW as f32)); // semantics: allow(menu drawing)
+        let (sx, sy) = (self.at.width / (x1 - x0), HEIGHT / (y1 - y0) * (self.grown as f32 / GROW as f32)); // semantics: allow(menu drawing)
         let set = |j: *mut HSD_JObj, at: [f32; 3], scale: [f32; 3]| {
             super::hsd::HSD_JObjSetTranslate(j, &Vec3 { x: at[0], y: at[1], z: at[2] });
             super::hsd::HSD_JObjSetScale(j, &Vec3 { x: scale[0], y: scale[1], z: scale[2] });
@@ -171,8 +182,10 @@ impl List {
         for t in self.texts() {
             (*t).hidden = !ready as u8;
         }
-        // the marks for more stay in the plate's corners
-        for (j, on) in [(MORE_ABOVE, c.top > 0), (MORE_BELOW, c.top + LINES < rows)] {
+        // beside the first and the last row; they are the plate's children, whose stretch is undone
+        for (j, on, line) in [(MORE_ABOVE, c.top > 0, 1), (MORE_BELOW, c.top + LINES < rows, LINES)] {
+            let at = [x1 - (PAD_RIGHT + 0.3) / sx, y1 - down(line) / HEIGHT * (y1 - y0), 1.0]; // semantics: allow(menu drawing)
+            set(joint_no(tree, j), at, [0.8 / sx, 0.8 / sy, 1.0]); // semantics: allow(menu drawing)
             show(joint_no(tree, j), ready && on);
         }
         let row = self.at.bottom + HEIGHT - down(1 + c.cur - c.top) - PITCH * HEIGHT / 2.0;
@@ -180,21 +193,23 @@ impl List {
         show(joint_no(tree, HILITE), ready && rows > 0);
     }
 
-    /// The rows on screen, `on` the one under the cursor, and the line under them.
-    pub unsafe fn write(&mut self, rows: &[Row], on: usize, help: &str) {
+    /// The rows on screen, `on` the one under the cursor, and the line under them. `all`: how many the list has.
+    pub unsafe fn write(&mut self, rows: &[Row], on: usize, all: usize, help: &str) {
+        let wide = self.at.width - PAD_LEFT - PAD_RIGHT - if all > LINES { MARKS } else { 0.0 };
+        (*self.rights).pos_x = self.at.left + PAD_LEFT + wide;
         for (i, (&t, was)) in self.names.iter().zip(&mut self.shown.rows).enumerate() {
-            let new = (rows.get(i).cloned().unwrap_or_default(), i == on);
+            let new = (rows.get(i).cloned().unwrap_or_default(), wide, i == on);
             if new == *was {
                 continue;
             }
             let Row { name, right, dim } = &new.0;
             let tag = if right.is_empty() { 0.0 } else { width(right) * ROW_FONT + TAG_GAP };
-            let room = (self.at.width - PAD_LEFT - PAD_RIGHT - tag) / ROW_FONT;
+            let room = (wide - tag) / ROW_FONT;
             (*t).box_size_x = room;
             HSD_SisLib_803A70A0(t, 0, Some(&if name.is_empty() { String::new() } else { cut(name, room / SQUEEZE) }));
             HSD_SisLib_803A74F0(t, 0, if *dim { &DIM } else { &WHITE });
             HSD_SisLib_803A70A0(self.rights, i as i32, Some(right));
-            HSD_SisLib_803A74F0(self.rights, i as i32, if new.1 { &WHITE } else { &YELLOW }); // yellow is lost on the highlight
+            HSD_SisLib_803A74F0(self.rights, i as i32, if new.2 { &WHITE } else { &YELLOW }); // yellow is lost on the highlight
             *was = new;
         }
         let mut lines = help.lines();

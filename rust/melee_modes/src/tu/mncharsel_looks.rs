@@ -27,6 +27,8 @@ struct Open {
     pic: Option<Picture>,
     /// The site's picture still to come.
     want: u32,
+    /// Closed by the player, and still folding up.
+    leaving: bool,
 }
 
 /// An install a door waits for: its fighter, the post, how many costumes there were and what it wore.
@@ -186,6 +188,7 @@ unsafe fn open(port: usize, d: usize) {
         preview: Preview::Door,
         pic: None,
         want: 0,
+        leaving: false,
     });
     let l = LISTS[port].as_mut().unwrap();
     l.list.build(core::ffi::CStr::from_ptr(title));
@@ -349,10 +352,18 @@ impl Open {
         if fighter_on(self.door) != Some(self.ck) || kind_of(self.door) == 3 {
             return Some("no fighter");
         }
+        if self.leaving {
+            self.list.draw(self.cursor, 0);
+            return self.list.gone().then_some("B");
+        }
         if self.list.ready() {
             if trigger & PAD_B != 0 {
                 sfxBack();
-                return Some("B");
+                self.leaving = true;
+                self.list.leave();
+                self.show(Preview::Door);
+                hand(port, true);
+                return None;
             }
             self.input(button, trigger);
         }
@@ -373,7 +384,7 @@ impl Open {
             Some(l) => looks::line(l, &room()),
             None => looks::empty(SHARED.as_ref().map_or(Net::Ready, |s| s.feed.net)).into(),
         };
-        self.list.write(&rows, self.cursor.cur - self.cursor.top, &help);
+        self.list.write(&rows, self.cursor.cur - self.cursor.top, self.looks.len(), &help);
         // the list says it; the select writes it whenever the door changes
         let mark = SKIN_MARK[self.door];
         if !mark.is_null() {

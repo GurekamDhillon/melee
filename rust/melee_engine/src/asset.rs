@@ -275,8 +275,11 @@ pub enum NoPlan {
 pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
     let t0 = std::time::Instant::now();
     let _sys = crate::arena::SysScope::enter();
-    let slot = recheap::take_slot().ok_or(NoPlan::NoSlot)?;
     let len = file.len();
+    // the data block only: the relocation offsets after it spell every fourth integer, and the scan below skips them
+    let data_len = file.get(4..8).map_or(0, |b| u32::from_be_bytes(b.try_into().unwrap()) as usize);
+    let data = file.get(0x20..).unwrap_or(&[]);
+    let slot = recheap::take_slot(&data[..data.len().min(data_len)]).ok_or(NoPlan::NoSlot)?;
     // the image, and every page up to the first block byte, committed (recheap::place_image)
     let Some((raw, data_lo)) = recheap::place_image(slot, len) else {
         recheap::release_slot(slot);
@@ -285,6 +288,7 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
     unsafe { core::ptr::copy_nonoverlapping(file.as_ptr(), raw as *mut u8, len) };
     let mut rec = Box::new(Rec::new(slot, data_lo));
     let outp;
+    let reloc_set;
     let resolved;
     let grkind_used;
     {
@@ -316,6 +320,7 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
         d.effects = eff;
         resolved = r;
         grkind_used = g;
+        reloc_set = d.dat.reloc_set_at();
         outp = Box::into_raw(Box::new(d)) as usize;
     }
     // the fixups of every block (live or freed: a replay writes each one's last contents), then reachability
@@ -327,6 +332,7 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
     }
     let bl = rec.blocks();
     let root = rec.find(outp).filter(|&i| bl[i].at == outp).expect("asset: the result is not a recorded block");
+    let reloc_set = reloc_set.and_then(|p| rec.find(p));
     // pages the decode never wrote are still zero: neither scanned nor copied (the shared tables are mostly untouched)
     let pg0 = rec.data_lo & !0xFFF;
     let wrote: Option<Vec<bool>> = recheap::written_pages(rec.data_lo, rec.bump - rec.data_lo).map(|v| {
@@ -367,14 +373,17 @@ pub fn prepare(file: &[u8], loading: i32, grkind: i32) -> Result<Plan, NoPlan> {
             let r = rel.binary_search_by(|x| (x.0, x.1).cmp(&(i as u32, off as u32)));
             let tgt = if let Ok(r) = r {
                 Some(Tgt::RawRel(rel[r].2))
-            } else if b.align < 8 {
+            } else if b.align < 8 || Some(i) == reloc_set {
                 // a block allocated with an alignment below a pointer's holds no native pointer (every Rust type with
                 // a pointer field is 8-aligned; the decode allocates nothing packed): its words are data, whatever
                 // their value. Scanned by value they were not: a `Vec<u32>` of relocation offsets (DatArchive.relocs)
                 // pairs two offsets per word, and a pair (low32(raw) + d, high32(raw)) reads as a pointer into this
                 // slot's image (the slots sit at 0x5C7A_0000_0000 + k GiB: high32 a small int, low32 0x1000 in every
                 // fourth). The apply then wrote `src + d` over the two offsets, and host_parse's Locate wrote through
-                // it (the Pokemon Stadium transformation crash, grStadium_801D4548 -> HSD_ArchiveParse).
+                // it (the Pokemon Stadium transformation crash, grStadium_801D4548 -> HSD_ArchiveParse). The hash set of the
+                // same offsets is the one table of small integers with a larger alignment (its control bytes' 16).
+                // Records that do hold pointers rely on the slot instead: the file spells none of its addresses
+                // (recheap::take_slot).
                 if (w >= raw && w <= raw + len) || (w >= rec.data_lo && w <= rec.bump) {
                     data_lookalikes += 1;
                 }

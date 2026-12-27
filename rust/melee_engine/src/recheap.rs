@@ -266,12 +266,36 @@ pub fn active() -> bool {
     CUR.with(|c| !c.get().is_null())
 }
 
-/// Claim a free slot; None when all are in use.
-pub fn take_slot() -> Option<usize> {
+/// The slots whose addresses `data` can spell, as a mask. The plan builder (asset.rs `prepare`) knows a pointer only by
+/// its value, and the top half of a slot's addresses is a small integer (0x5C7A..=0x5C89): a file with that integer as
+/// data gives a native record with a word that reads as a pointer (Peach's and Roy's ledge attack clips are 0x5C7A
+/// bytes long: the apply wrote a pointer over their motion row). Read as one 32-bit field, two 16-bit ones, or bytes.
+/// Left open: a number the decode computes, or widens from 16 bits, is not in the file as such. No file of the vanilla
+/// disc has one (every file in every slot equals its in-place decode); a mod's could.
+fn spelled_slots(base: usize, data: &[u8]) -> u64 {
+    let top = |slot: usize| ((base + slot * SLOT) >> 32) as u32;
+    let first = top(0);
+    let mut tops = 0u32;
+    for w in data.chunks_exact(4) {
+        let v = u32::from_be_bytes(w.try_into().unwrap());
+        for t in [v, v.rotate_left(16), v.swap_bytes()] {
+            let k = t.wrapping_sub(first);
+            if k < u32::BITS {
+                tops |= 1 << k;
+            }
+        }
+    }
+    (0..NSLOT).filter(|&i| tops >> (top(i) - first) & 1 != 0).fold(0, |m, i| m | 1 << i)
+}
+
+/// Claim a free slot for a file whose data block is `data`: one whose addresses it does not spell
+/// ([`spelled_slots`]). None when there is none.
+pub fn take_slot(data: &[u8]) -> Option<usize> {
     let s = state()?;
+    let spelled = spelled_slots(s.base, data);
     loop {
         let m = s.used.load(Acquire);
-        let free = if m == u64::MAX { 64 } else { (!m).trailing_zeros() as usize };
+        let free = (!(m | spelled)).trailing_zeros() as usize;
         if free >= NSLOT {
             return None;
         }
@@ -701,7 +725,7 @@ mod tests {
         assert!(init());
         for len in [0x7E001usize, 0x7E800, 0x7F000, 0x3E400, 0x40000, 0x1234] {
             // the old layout on purpose: take_slot must survive the dirty mark it leaves
-            let slot = take_slot().expect("slot");
+            let slot = take_slot(&[]).expect("slot");
             let lo = slot_base(slot);
             let raw = lo + 0x1000;
             assert!(commit(raw, len));
@@ -715,7 +739,7 @@ mod tests {
             let end = rec.committed;
             release_slot(slot);
             // lowest free slot first: the same one, its dirty range zeroed (gap page included)
-            let again = take_slot().expect("slot");
+            let again = take_slot(&[]).expect("slot");
             assert_eq!(again, slot, "len {len:#x}");
             let z = unsafe { core::slice::from_raw_parts(lo as *const u8, end - lo) };
             assert!(z.iter().all(|&b| b == 0), "len {len:#x}: slot not zero after reuse");
@@ -729,7 +753,7 @@ mod tests {
         let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         assert!(init());
         for len in [0x7E001usize, 0x7F000, 0x3EFFF, 0x3F000, 0x40000, 1] {
-            let slot = take_slot().expect("slot");
+            let slot = take_slot(&[]).expect("slot");
             let lo = slot_base(slot);
             let (raw, data_lo) = place_image(slot, len).expect("place");
             assert_eq!(raw, lo + 0x1000);
@@ -741,7 +765,7 @@ mod tests {
             unsafe { begin_recording(&mut *rec) };
             end_recording();
             release_slot(slot);
-            let again = take_slot().expect("slot");
+            let again = take_slot(&[]).expect("slot");
             release_slot(again);
         }
         let b = slot_base(3);

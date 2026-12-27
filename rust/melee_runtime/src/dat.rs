@@ -169,6 +169,11 @@ impl DatArchive {
         self.reloc_set.contains(&at)
     }
 
+    /// An address inside the table of [`DatArchive::is_reloc`]'s set (None: an empty set): which allocation it is.
+    pub fn reloc_set_at(&self) -> Option<usize> {
+        self.reloc_set.iter().next().map(|o| o as *const u32 as usize)
+    }
+
     /// A decoder over this archive, for loading several roots into one shared object graph.
     pub fn decoder(&self) -> GcDecoder<'_> {
         GcDecoder::new(&self.data, &self.reloc_set)

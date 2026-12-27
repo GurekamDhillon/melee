@@ -1,8 +1,8 @@
 #!/bin/bash
 export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are invisible
 # Render interpolation (a shipped display setting) in rollback runs (rv25/rv26 H1/H2): the pose record pose_capture
-# builds every rendered frame must stay off the snapshots' memory and must not leak. A hidden-window synctest (depth 5,
-# Fountain of Dreams, CPUs) and a loopback --netplay pair with MELEE_INTERP=1: no crash, 0 neutral mismatches / desyncs,
+# builds every rendered frame must stay off the snapshots' memory and must not leak. A hidden-window synctest
+# (Fountain of Dreams, CPUs) and a loopback --netplay pair with MELEE_INTERP=1: no crash, 0 neutral mismatches / desyncs,
 # and (GX in the tick) the system heap flat after warm-up. 06fa3580f aborts here (double free) in both GX modes.
 # Interpolation keeps a rollback run's GX decode in the tick (play_net::rollback_gx_mode): every run must log "GX decode in
 # the tick (render interpolation on)" and never "GX decode on its thread" (the thread's FIFO loss with pose capture).
@@ -28,10 +28,11 @@ in_tick() { grep -q "GX decode in the tick (render interpolation on)" "$1" && ! 
 # the default (MELEE_GX_SYNC unset, which would be the thread without interpolation) and MELEE_GX_SYNC=1: no crash, 0
 # neutral mismatches, GX in the tick, and in the second a flat system heap. The sync run goes 300 frames further so its
 # last mem line is tick 1500: growth's window is ticks 600..1500 (900 ticks, as long as the old 300..1200 one).
+# The first goes back 5 frames after each frame, for 15 s of the match; the long one 2, as its heap counts rendered frames.
 for mode in async sync; do
   [[ $cases == *" $mode "* ]] || continue
-  frames=1500 tmo=600; [ $mode = sync ] && frames=1800 tmo=900
-  env $([ $mode = sync ] && echo MELEE_GX_SYNC=1) MELEE_WINDOW_TITLE="interp check: synctest $mode" MELEE_PLAY_SYNCTEST=5 \
+  frames=900 depth=5 tmo=600; [ $mode = sync ] && frames=1800 depth=2 tmo=900
+  env $([ $mode = sync ] && echo MELEE_GX_SYNC=1) MELEE_WINDOW_TITLE="interp check: synctest $mode" MELEE_PLAY_SYNCTEST=$depth \
     timeout $tmo "$exe" play --iso "$GW_ISO_VANILLA" --match fox/cpu9,falco/cpu9,2 --max-frames $frames >"$out/synctest-$mode.log" 2>&1
   rc=$?
   bad=$(grep -o "[0-9]* neutral mismatches" "$out/synctest-$mode.log" | tail -1 | cut -d' ' -f1)

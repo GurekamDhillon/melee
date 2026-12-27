@@ -24,7 +24,8 @@ BUDGET = 180    # seconds
 # a shipped exe knows melee.rs and the owner's sign-in: no ladder, no sign-in page, no account file, and its uploads go to a
 # dead port. For games only: auth.rs builds the client id and the issuer into the exe when they are set for cargo
 OFFLINE = {"MELEE_LADDER_CLIENT_ID": "?", "MELEE_LADDER_ISSUER": "http://127.0.0.1:9", "MELEE_LADDER_NO_BROWSER": "1",
-           "MELEE_LADDER_ACCOUNT": (OUT / "no-account.json").as_posix(), "MELEE_LADDER_API_LOOPBACK": "9"}
+           "MELEE_LADDER_ACCOUNT": (OUT / "no-account.json").as_posix(), "MELEE_LADDER_API_LOOPBACK": "9",
+           "MELEE_SPEED": "4"}  # and their clock runs four times as fast: in real time a match mostly waits (--exe: real time)
 KEEP_MB = int(os.environ.get("GATE_KEEP_MB", 2000))  # left free for the machine's other programs
 # builds through a compiler wrapper (notes/buildspeed.md): it starts more than one compile only into free memory
 WRAPPED = os.environ.get("RUSTC_WORKSPACE_WRAPPER", (REPO / "rust/.cargo/config.toml").is_file())
@@ -94,7 +95,7 @@ class Step:
     def __init__(self, name, mb, cmd, after=(), env=None, cwd=REPO, limit=600, quiet=False):
         self.name, self.mb, self.cmd, self.after, self.env, self.cwd = name, mb, cmd, after, env or {}, cwd
         self.limit, self.quiet, self.ok = limit, quiet, None
-        if WRAPPED and name.startswith("build"):
+        if WRAPPED and name.startswith("build") and not env:
             self.mb = min(mb, 2000)
 
     def start(self, port):
@@ -175,15 +176,16 @@ def main():
         sys.exit(f"gate: CARGO_TARGET_DIR={TARGET} is outside this worktree (notes/buildspeed.md; ALLOW_SHARED_TARGET=1 allows it)")
 
     steps = [Step("build", 5000, f'{CARGO} build -p melee --profile fast && cp "{(TARGET / "fast").as_posix()}"/{"melee.{exe,pdb}" if WIN else "melee"} "$OUT"', limit=3600),
-             # what ships has the real-net feature: its code compiles only here. The same call writes the MIR the
-             # console-arithmetic lint reads
-             Step("build-check", 4000, '"$PY" "$T/semantics_lint.py"', limit=3600),
+             # what ships has the real-net feature: its code compiles only here, and always without the wrapper, which can miss
+             # an import a file lacks. The same call writes the MIR the console-arithmetic lint reads
+             Step("build-check", 4000, '"$PY" "$T/semantics_lint.py"', limit=3600, env={"RUSTC_WORKSPACE_WRAPPER": ""}),
              *(Step(*l) for l in LINTS),
              *(Step(n, mb, f"{CARGO} test --no-run --message-format=json-render-diagnostics --profile fast {c}", after=(a,), limit=3600, quiet=True) for n, mb, a, c in TEST_BUILDS),
              *(Step(*g, after=("build",), env=OFFLINE) for g in GAME)]
     if a.exe:
         global EXE
         EXE = a.exe.resolve(strict=True)
+        OFFLINE["MELEE_SPEED"] = "1"
         steps = [s for s in steps if s.name in {g[0] for g in GAME}]
         steps.append(Step("snapguard", 700, 'bash "$T/perf/snapguard.sh" --exe "$EXE"', after=("*",)))  # timed: runs alone
     pick = lambda n, pats: any(fnmatch.fnmatch(n, p) for p in pats.split(","))
@@ -207,6 +209,13 @@ def main():
     wip = "\n".join(l for l in log.splitlines() if re.search(r"^\w+ (WIP|DO NOT MERGE)( |:|$)|\(NOT merge-ready\)|NOT MERGE-READY", l))
     if wip:
         print("FAIL wip: commits marked not merge-ready are on this branch:\n" + wip)
+    lost = []  # a package's test files are one program (tests/all.rs): one that no `mod` line names would never run
+    for tests_dir in (f.parent for f in REPO.glob("rust/*/tests/all.rs")):
+        files = list(tests_dir.glob("*.rs"))
+        named = "".join(f.read_text("utf-8") for f in [*files, tests_dir.parent / "Cargo.toml"])
+        lost += [f for f in files if not re.search(rf'^(mod {f.stem};|name = "{f.stem}")', named, re.M)]
+    if lost:
+        print("FAIL tests: missing in their tests/all.rs: " + ", ".join(f.relative_to(REPO).as_posix() for f in lost))
     try:
         while todo or live:
             for s in [s for s in live if s.p.poll() is not None or time.monotonic() - s.t0 > s.limit]:
@@ -250,7 +259,7 @@ def main():
         print(f"ok   {'unit':<20} {tests} tests pass")
     took = time.monotonic() - t0
     slow = ", ".join(f"{s.name} {s.s:.0f} s" for s in sorted((s for s in done if hasattr(s, "s")), key=lambda s: -s.s)[:5])
-    ok = not wip and all(s.ok for s in done)
+    ok = not wip and not lost and all(s.ok for s in done)
     print(f"{'GATE OK' if ok else 'GATE FAILED'} in {took:.0f} s" + (f", over its {BUDGET} s (slowest: {slow})" if took > BUDGET else ""))
     return 0 if ok else 1
 

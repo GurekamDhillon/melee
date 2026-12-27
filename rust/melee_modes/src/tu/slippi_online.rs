@@ -266,7 +266,7 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         set_reason("");
         mn_804A04F0.entering_menu = 0;
         eprintln!("online menu: back to the 1P menu");
-        mn_80229894(MENU_KIND_1P as s32, SEL_1P_2 as u16, 0);
+        mn_80229894(MENU_KIND_1P as s32, SEL_1P_2 as u16, 3);
     } else if buttons & (MenuInput_Up as u32 | MenuInput_Down as u32) != 0 {
         sfxMove();
         // the gate's reason goes once the cursor leaves the ladder row
@@ -537,7 +537,9 @@ unsafe fn code_key(glyph: &[u8]) -> Press {
 }
 
 unsafe fn code_leave(confirmed: bool) {
-    super::mnnamenew::mnNameNew_8023B224(0); // back to the Names screen; no name tag is made
+    mn_804A04F0.x10 = 0; // the keyboard starts its exit; no name tag is made, and no list of them opens
+    let keyboard = (*super::mnnamenew::mnNameNew_804D6C08).user_data as *mut NameNewEntry;
+    (*(*keyboard).desc_text).hidden = 1; // the menu's own line is there at once
     if confirmed {
         let code = String::from_utf8_lossy(&CODE[..CODE_LEN]).into_owned();
         eprintln!("online menu: Direct: connect code {code} confirmed");
@@ -546,10 +548,10 @@ unsafe fn code_leave(confirmed: bool) {
         mn_804A04F0.entering_menu = 1;
         super::slippi_css::begin(MODE_DIRECT, &String::from_utf8_lossy(&CODE[..CODE_LEN]));
         super::slippi_css::enter_from_menu();
+        HSD_GObjFree(melee_runtime::tu::gobj_native::HSD_GObj_CurrentInvokedProcGObj);
     } else {
         eprintln!("online menu: Direct: code entry cancelled");
         mn_804A04F0.entering_menu = 0;
-        super::mnname::ext::HSD_SisLib_803A5D30();
         mn_80229894(MENU_KIND_8 as s32, row_of(MODE_DIRECT) as u16, 3);
     }
 }

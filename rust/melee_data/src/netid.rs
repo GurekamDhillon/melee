@@ -338,6 +338,21 @@ mod tests {
     }
 
     #[test]
+    fn every_mounted_file_is_hashed() {
+        use crate::modreg::{ModSet, Overlay};
+        let d = tmp("mounted");
+        for f in ["mod.json", "files/PlFx.dat", "files/.x/PlMs.dat", "files/audio/.y/z.hps", "files/.gitkeep"] {
+            let p = d.join("m").join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "{}").unwrap();
+        }
+        let mounted: Vec<String> = Overlay::mount(&mut ModSet::load_with(&d, false, None)).files.iter().map(|f| format!("files/{}", f.disc).to_lowercase()).collect();
+        let hashed: Vec<String> = id_of(&d.join("m")).files.into_iter().map(|f| f.rel).collect();
+        assert_eq!((mounted, hashed), (vec!["files/plfx.dat".into()], vec!["files/plfx.dat".into(), "mod.json".into()]));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn dotfiles_skipped_subdirs_counted() {
         let d = tmp("dot");
         std::fs::write(d.join("a.bin"), b"1").unwrap();

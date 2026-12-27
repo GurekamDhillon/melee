@@ -1349,6 +1349,10 @@ impl Overlay {
         let Ok(rd) = std::fs::read_dir(host_dir) else { return };
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
+            // the players' identities leave these out (`netid::walk`): they must not change one player's game
+            if name.starts_with('.') {
+                continue;
+            }
             if skip_meta && rel.is_empty() && name.eq_ignore_ascii_case("mod.json") {
                 continue;
             }

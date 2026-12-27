@@ -166,7 +166,7 @@ pub struct Overlay {
     menu: bool,
     /// The row used last on such a page: a notice stands there.
     used: String,
-    /// The device row was built while the device prefetch was running (filled at the first open).
+    /// The device row was built while the device prefetch was running (filled at the first look).
     devices_pending: bool,
     pub pages: Vec<Page>,
     page: usize,
@@ -413,7 +413,8 @@ impl Overlay {
         }
     }
 
-    /// A mute row for each of `want`. The cursor stays on its row; if that went, it goes to "Mute voice chat".
+    /// A mute row for each of `want`. The cursor stays on its row; if that went, it goes to the first one: an A meant for
+    /// that player must not mute everyone.
     fn voice_players(&mut self, want: &[usize]) {
         let Some(pi) = self.pages.iter().position(|p| p.name == "AUDIO") else { return };
         let at = self.rows().get(self.row).map(|r| r.key.clone());
@@ -428,7 +429,7 @@ impl Overlay {
             }
         }
         if self.page == pi && !at.is_some_and(|k| self.select_row(&k)) {
-            self.select_row("voice_muted");
+            self.select_row("volume");
         }
     }
 
@@ -657,7 +658,7 @@ pub fn prefetch_devices() {
 }
 
 /// The device list: the prefetched one, or enumerated here when no prefetch was started (as before); None while the
-/// prefetch is still running (the row is filled when the overlay opens).
+/// prefetch is still running (the row is filled at the first look).
 fn cached_devices() -> Option<Vec<String>> {
     let st = DEVICES.with(|d| match d { DevState::Idle => Some(None), DevState::Pending => None, DevState::Ready(v) => Some(Some(v.clone())) });
     match st {
@@ -2036,7 +2037,7 @@ mod tests {
         o.voice_players(&[1, 3]);
         assert!(listed(&o).ends_with(" voice_muted voice_mute_p1 voice_mute_p3 menu quit"));
         o.select_row("voice_mute_p3");
-        for (left, on) in [(&[3][..], "voice_mute_p3"), (&[][..], "voice_muted")] {
+        for (left, on) in [(&[3][..], "voice_mute_p3"), (&[][..], "volume")] {
             o.voice_players(left);
             assert_eq!(o.rows()[o.row].key, on);
         }

@@ -452,6 +452,15 @@ fn f1_down(pads: &mut PadSystem, open: bool, searching: bool) -> bool {
         || pads.ui_keys.is_some() && (open && pads.ui_key_pressed == Some(F1) || searching && pads.ui_key_pressed.take_if(|k| *k == F1).is_some())
 }
 
+/// The overlay has the keyboard; `opened` now, and a key a mod got before is no press in it.
+fn take_keyboard(pads: &mut PadSystem, opened: bool) {
+    // not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it
+    pads.hold_keyboard(true, Some(winit::keyboard::KeyCode::F1));
+    if opened {
+        pads.ui_key_pressed = None;
+    }
+}
+
 /// What F1 and the combo open in `scene`. `menu`: it is one made of plates; that value outlives the menus, so the scene
 /// comes first.
 fn opens(scene: u32, menu: impl Fn() -> bool) -> Opens {
@@ -1673,11 +1682,6 @@ impl RetailPlay {
             log(&format!("settings overlay: ready (F1, or hold D-pad Down + Start){}", if melee_engine::arena::active() { " [arena!]" } else { "" }));
             let vol = self.audio.as_mut().map_or_else(melee_audio::output::load_volume, |a| a.volume());
             let mut o = crate::settings_overlay::Overlay::new(vol);
-            if let Some(pr) = self.practice.as_ref() {
-                o.set_value("input_display", pr.opts.input_display);
-                o.set_value("lcancel_indicator", pr.opts.lcancel_indicator);
-                o.set_value("no_screen_shake", pr.opts.no_screen_shake);
-            }
             if let Some(sh) = crate::cosmetics::booted() {
                 for (slot, v) in sh.lock().unwrap().verdict.iter() {
                     o.set_note(&format!("skin_{slot}"), match v { Ok(n) => format!("mounted: {n} joints match"), Err(e) => format!("refused: {e}") });
@@ -1702,6 +1706,12 @@ impl RetailPlay {
         if o.active() {
             o.sync_voice_players();
             o.set_note("check_updates_now", crate::updater::status_line());
+            if let Some(pr) = self.practice.as_ref() {
+                // F5, F6 and F7 switch them too
+                o.set_value("input_display", pr.opts.input_display);
+                o.set_value("lcancel_indicator", pr.opts.lcancel_indicator);
+                o.set_value("no_screen_shake", pr.opts.no_screen_shake);
+            }
         }
         o.voice_notice = crate::voice_host::notice();
         // the ladder's own select shows its state in Slippi's panel; elsewhere on a select the ticker sits low (the
@@ -1717,8 +1727,7 @@ impl RetailPlay {
         o.opens = opens(self.cur.1 as u32, melee_modes::tu::mnsettings::takes_f1);
         let held = o.input(live, four, self.feed.is_none(), f1, &keys);
         if held {
-            // not F1 itself: its held state is the overlay's toggle edge, and its auto-repeat would reopen it
-            pads.hold_keyboard(true, Some(winit::keyboard::KeyCode::F1));
+            take_keyboard(pads, !was_open);
         } else if searching {
             if was_open {
                 pads.ui_key_pressed = None; // the key that closed the overlay does not repeat into the search
@@ -2541,8 +2550,12 @@ impl Game for RetailPlay {
         !melee_engine::asset::boot_hints_busy()
     }
 
-    fn take_hud_request(&mut self) -> Option<bool> {
-        self.hud_request.take()
+    fn take_hud_request(&mut self, on: bool) -> Option<bool> {
+        let r = self.hud_request.take();
+        if let Some(o) = self.settings.as_mut().filter(|o| o.active() && r.is_none()) {
+            o.set_value("overlay", on);
+        }
+        r
     }
 
     fn perf_toggle(&mut self) {
@@ -2879,13 +2892,18 @@ mod tests {
         let mut pads = PadSystem::build(melee_platform::pad_read::InputMode::Devices, None, melee_platform::pad_read::GamepadSource::Fixed(Default::default()), None);
         pads.key_event(F1, true);
         assert!(f1_down(&mut pads, false, false));
-        pads.hold_keyboard(true, Some(F1));
+        take_keyboard(&mut pads, true);
         pads.key_event_while_ui_holds(F1, false, false, "");
         assert!(!f1_down(&mut pads, true, false));
         pads.key_event_while_ui_holds(F1, true, false, "");
         assert!(f1_down(&mut pads, true, false));
         pads.hold_keyboard(false, None);
         assert!(!f1_down(&mut pads, false, false) && pads.ui_key_pressed == Some(F1), "main_loop.rs drops its repeats");
+        // F1 while a mod has the keyboard, then a pad opens the list
+        pads.hold_keyboard(true, None);
+        pads.key_event_while_ui_holds(F1, true, false, "");
+        take_keyboard(&mut pads, true);
+        assert!(!f1_down(&mut pads, true, false));
     }
 
     #[test]

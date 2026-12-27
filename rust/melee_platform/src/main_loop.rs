@@ -61,8 +61,8 @@ pub trait Game {
     }
     /// The HUD overlay's lines to draw from now on (None: off); a game with a Presenter puts them in `Presenter::hud`.
     fn set_hud(&mut self, _lines: Option<Vec<crate::overlay::Line>>) {}
-    /// A request to switch the HUD overlay on / off (the game's settings overlay), taken once.
-    fn take_hud_request(&mut self) -> Option<bool> {
+    /// A request to switch the HUD overlay on / off (the game's settings overlay), taken once; it is `_on` now.
+    fn take_hud_request(&mut self, _on: bool) -> Option<bool> {
         None
     }
     /// Ctrl+F: the FPS / ping readout (Dolphin's top-left "FPS" and netplay ping) on or off for the current context;
@@ -815,7 +815,7 @@ impl<G: Game> App<G> {
             let t = Instant::now();
             let cpu0 = self.trace_cpu.as_ref().and_then(|c| c.now_ns());
             self.game.tick(&mut self.pads);
-            if let Some(on) = self.game.take_hud_request() {
+            if let Some(on) = self.game.take_hud_request(self.hud_on) {
                 if on != self.hud_on {
                     self.hud_toggle();
                 }

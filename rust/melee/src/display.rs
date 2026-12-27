@@ -609,6 +609,7 @@ mod tests {
         let typed = |v: &[&str]| resolve(v).typed(&a(v), Some(resolve(&[])));
         assert_eq!(typed(&["--interp", "on", "--vsync", "off", "--fps-cap", "144"]), [("vsync", "off".to_string()), ("interp", "on".to_string())]);
         assert_eq!(typed(&["--no-widescreen"]), [("widescreen", "0".to_string())]);
+        assert_eq!(typed(&["--window", "800x600"]), [("window", "800x600".to_string())]);
     }
 
     #[test]

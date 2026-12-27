@@ -186,7 +186,7 @@ const MAX_DEPTH: usize = 4;
 pub const MAX_REPLAY_BYTES: u64 = 64 << 20;
 
 /// The `.slp` / `.slpz` files under `dirs`, newest first (symlinked folders are not followed).
-fn replay_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
+pub fn replay_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut out: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     let mut stack: Vec<(PathBuf, usize)> = dirs.iter().map(|d| (d.clone(), 0)).collect();
     while let Some((d, depth)) = stack.pop() {

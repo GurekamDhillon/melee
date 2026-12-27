@@ -5,6 +5,7 @@
 use super::menu_parts::{glyphs, i4, joint_no, Picture};
 use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree};
 use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, mn_804A04F0, sfxForward, MainMenuData};
+use super::mnrows::Line;
 use super::nucleus_card::first_tobj;
 use super::slippi_online::{row_of, LADDER_ON, MODE_RANKED};
 use core::sync::atomic::Ordering::Relaxed;
@@ -12,7 +13,7 @@ use melee_runtime::tu::sislib_font::{HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPH
 use melee_types::*;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::vec::Vec;
 
 /// The NUCLEUS row's number, and its light's (`mn_8022BFBC`).
@@ -45,22 +46,31 @@ pub enum Shown {
     On,
 }
 
-static EXTRAS: [Extra; 2] = [
+/// The line of a row that restarts the game, and what it is while nothing can.
+fn line_or_closed(line: &'static str) -> &'static str {
+    host().and_then(|h| (h.closed)()).unwrap_or(line)
+}
+fn restarts() -> Shown {
+    match host() {
+        None => Shown::Hidden,
+        Some(h) => if (h.closed)().is_some() { Shown::Grey } else { Shown::On },
+    }
+}
+
+static EXTRAS: [Extra; 3] = [
     Extra { kind: MENU_KIND_MAIN as i32, sel: NUCLEUS_SEL, label: "Nucleus", line: || "Browse mods from SSBM Nucleus.", shown: || Shown::On, open: super::mnnucleus::open },
     Extra {
         kind: MENU_KIND_1P as i32,
         sel: 5,
         label: "LAB",
-        line: || host().and_then(|h| (h.closed)()).unwrap_or("Practice tools. Restarts the game."),
-        shown: || match host() {
-            Some(h) if (h.lab)() => if (h.closed)().is_some() { Shown::Grey } else { Shown::On },
-            _ => Shown::Hidden,
-        },
+        line: || line_or_closed("Practice tools. Restarts the game."),
+        shown: || if host().is_some_and(|h| (h.lab)()) { restarts() } else { Shown::Hidden },
         open: || {
             let _ = host().map(|h| (h.start)(Start::Lab)); // On: nothing refuses it
             false
         },
     },
+    Extra { kind: MENU_KIND_DATA as i32, sel: 5, label: "Replays", line: || line_or_closed("Watch your saved matches."), shown: restarts, open: super::mnreplays::open },
 ];
 
 /// Our row at this number of this menu. None: it is retail's, or ours is hidden.
@@ -106,6 +116,8 @@ pub struct Host {
     pub closed: fn() -> Option<&'static str>,         // why nothing can restart now
     pub codes: fn() -> bool,                          // a server is set, so a short code is enough
     pub lab: fn() -> bool,                            // the LAB's own mod is loaded
+    pub read_replays: fn(),                           // the Replays page opens: a worker reads the folder
+    pub replays: fn() -> Option<Arc<Vec<Line>>>,      // its rows, as they come; None: still reading the first
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();
@@ -204,7 +216,7 @@ mod tests {
 
     fn switch(on: bool) {
         SWITCH.set(Some(on));
-        set_host(Host { start: |_| Ok(STARTS.set(STARTS.get() + 1)), closed: || CLOSED.get(), codes: || false, lab: || LAB.get() });
+        set_host(Host { start: |_| Ok(STARTS.set(STARTS.get() + 1)), closed: || CLOSED.get(), codes: || false, lab: || LAB.get(), read_replays: || (), replays: || None });
     }
 
     #[test]

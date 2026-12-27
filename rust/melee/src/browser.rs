@@ -188,6 +188,8 @@ impl RetailPlay {
             closed: || MENUS.with(|m| m.closed),
             codes: || MENUS.with(|m| m.server.is_some()),
             lab: || MENUS.with(|m| m.lab),
+            read_replays: crate::replays::read,
+            replays: crate::replays::rows,
         });
         let closed = closed(melee_platform::yougame::sandboxed(), !self.browser_offline());
         // as the LAB's match asks before it takes the engine (`RetailPlay::step`)
@@ -1081,8 +1083,8 @@ impl RetailPlay {
             args.insert(0, "play".into());
         }
         args.extend_from_slice(extra);
-        // the log never shows the disc path (or any path after --iso)
-        let shown: Vec<&str> = args.iter().enumerate().map(|(k, a)| if k > 0 && args[k - 1] == "--iso" { "<iso>" } else if extra.iter().any(|e| e == a) && a.contains(['/', '\\']) { "<file>" } else { a.as_str() }).collect();
+        // the log never shows the disc path (or any path after --iso), and of a replay only the name
+        let shown: Vec<&str> = args.iter().enumerate().map(|(k, a)| if k > 0 && args[k - 1] == "--iso" { "<iso>" } else if extra.iter().any(|e| e == a) && a.contains(['/', '\\']) { a.rsplit(['/', '\\']).next().unwrap() } else { a.as_str() }).collect();
         let env = scene.map(|s| format!(" MELEE_SCENE={s}")).unwrap_or_default();
         if std::env::var("MELEE_BROWSER_DRY_RUN").is_ok_and(|v| v == "1") {
             self.ui_status(0, &format!("relaunch (dry run) for {what}:{env} melee {}", shown.join(" ")));

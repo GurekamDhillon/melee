@@ -1,9 +1,11 @@
 //! port: a menu page of rows, each with a label and a value. It works like the menu's own rules page: up and down pick a
 //! row, left and right change its value, the description bar explains it, B or Start goes back. The rows are the rules
-//! page's own models and animations with our words on them; for the panel behind them see mnnucleus.rs, `ours`.
+//! page's own models and animations with our words on them, or stand in the Nucleus page's table (menu_list.rs), which has
+//! room for nine. For the panel behind them see mnnucleus.rs, `ours`.
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::hsd::{sfxBack, sfxForward, sfxMove, HSD_JObjSetScale, HSD_JObjSetTranslateY};
+use super::menu_list::{arrows, point, List, ListRow};
 use super::menu_parts::{drop_left, gobj_free, gobj_new, joint_no, load, model_new, places, proc_new, put, show, swap_proc, text, texts_free, wrap, Bar, Cursor, Left, BLACK, CREAM, DIM, GOLD, WHITE};
 use super::mn_22EC::mn_8022F298;
 use super::mnevent::ext::{
@@ -13,6 +15,7 @@ use super::mnmain::{mn_803EB6B0, mn_804A04F0, mn_804D6BC8, MenMainConRl_Top, Men
 use super::mnmainrule::{highlight_anim, mn_803EC770, option_anims, submenu_anims, submenu_arrow_anim, value_arrow_anim};
 use super::mnnamenew::ext::{lb_8000B1CC, HSD_JObjAddChild, HSD_JObjAnim, HSD_JObjReqAnim};
 use super::mnnucleus::{COUNT_X, TABS_FONT, TABS_X, TABS_Y};
+use super::nucleus_page::LINES;
 use core::ptr::{addr_of, addr_of_mut, null_mut};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A74F0};
 use melee_runtime::tu::jobj_ptr::HSD_JObjRemoveAnim;
@@ -34,7 +37,7 @@ pub struct Line {
     pub step: bool,
     /// Dim, stepped over, and it refuses a press.
     pub off: bool,
-    /// The description bar.
+    /// The description bar. Of three lines, the first stands in its header, where the label is otherwise.
     pub help: String,
 }
 
@@ -50,7 +53,7 @@ pub enum Then { Stay, Refused, Gone }
 pub struct Screen {
     pub name: &'static str, // for the log
     pub light: i32,   // the main menu row it is behind: its colour, and its title on the tab
-    pub shown: usize, // rows on screen: 4 or 7
+    pub shown: usize, // rows on screen: 4 or 7, or the table's LINES; there a line that is off is no row, only its help
     pub head: fn() -> Head, // its words are read once, when the rows are built
     pub lines: fn() -> Arc<Vec<Line>>,
     pub press: unsafe fn(Key, &Line) -> Then,
@@ -72,9 +75,11 @@ pub fn follow(lines: &[Line], key: &str, at: usize) -> usize {
 // ---- on screen
 
 /// Our GObjs still alive (as mnnucleus.rs has them).
-static mut GOBJS: [*mut HSD_GObj; 2] = [null_mut(); 2];
+static mut GOBJS: [*mut HSD_GObj; 3] = [null_mut(); 3];
 const THINK: usize = 0;
+/// The rows, or the table, and the arrows of either.
 const MODEL: usize = 1;
+const ARROWS: usize = 2;
 
 struct Row {
     holder: *mut HSD_JObj,
@@ -97,6 +102,7 @@ struct View {
     /// Frames until the page in front is gone; the rows are built then.
     delay: u8,
     rows: Vec<Row>,
+    list: Option<List>,
     head: *mut HSD_Text,
     side: *mut HSD_Text,
     bar: Bar,
@@ -126,7 +132,7 @@ pub unsafe fn open(s: &'static Screen, row: usize, delay: u8) {
     mn_804A04F0.cur_menu = MENU_KIND_ROWS as _;
     mn_804A04F0.hovered_selection = 0;
     mn_804A04F0.entering_menu = 1;
-    let mut v = View { s, lines: Arc::default(), at: Cursor { top: 0, cur: row }, delay, rows: Vec::new(), head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
+    let mut v = View { s, lines: Arc::default(), at: Cursor { top: 0, cur: row }, delay, rows: Vec::new(), list: None, head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
     v.pull();
     if delay == 0 {
         v.build();
@@ -138,7 +144,8 @@ pub unsafe fn open(s: &'static Screen, row: usize, delay: u8) {
 
 unsafe fn leave() {
     let Some(v) = VIEW.as_mut().filter(|v| v.left.is_none()) else { return };
-    v.left = Some(Left { texts: texts_free(&v.texts()), frames: 0 });
+    gobj_free(GOBJS[ARROWS]);
+    v.left = Some(Left { texts: v.list.as_mut().map_or(0, |l| l.free()) + texts_free(&v.texts()), frames: 0 });
 }
 
 /// Once a frame from the menu scene, as the Nucleus page's.
@@ -160,7 +167,7 @@ pub unsafe fn finish_now() {
         gobj_free(g);
     }
     drop_view(true);
-    GOBJS = [null_mut(); 2];
+    GOBJS = [null_mut(); 3];
 }
 
 unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
@@ -169,7 +176,8 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     mn_804A04F0.buttons = pad as u64;
     let on = |b: _MenuInput| pad & b as u32 != 0;
     let pick = |a: _MenuInput, b: _MenuInput| on(b) as i32 - on(a) as i32;
-    if on(MenuInput_Back) || on(MenuInput_StartButton) {
+    let table = v.s.shown == LINES;
+    if on(MenuInput_Back) || on(MenuInput_StartButton) && !table {
         sfxBack();
         let back = v.s.back;
         leave();
@@ -181,6 +189,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         mn_80229894(FROM.0, FROM.1, 3); // frees this object
         return;
     }
+    let same = v.pull(); // first: `build` shows what it brings
     if v.delay != 0 {
         v.delay -= 1;
         if v.delay == 0 {
@@ -188,11 +197,16 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         }
         return;
     }
-    let same = v.pull();
     let step = v.lines.get(v.at.cur).is_some_and(|l| l.step);
     let (up, side, page) = (pick(MenuInput_Up, MenuInput_Down), pick(MenuInput_Left, MenuInput_Right), pick(MenuInput_LTrigger, MenuInput_RTrigger));
-    let key = if on(MenuInput_AButton) {
+    let key = if on(MenuInput_Confirm) {
         Some(if step { Key::Side(1) } else { Key::A })
+    } else if table {
+        // as the Nucleus page's, it stops at its ends, and left and right go nine rows
+        if v.at.by((up + side * LINES as i32) as isize, v.lines.len(), LINES) {
+            sfxMove();
+        }
+        None
     } else if up != 0 && !v.lines.is_empty() {
         v.at.go(next(&v.lines, v.at.cur, up), v.lines.len(), v.s.shown);
         sfxMove();
@@ -221,6 +235,10 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
 // layout, in menu units (y up), as mnnucleus.rs has it
 const TOP_Y: f32 = 4.0;
 const STEP_Y: f32 = 2.6;
+
+/// The table, as wide as Event Match's. The arrows have their place there beside seven plates too.
+pub(super) const TABLE: [f32; 4] = [-11.97, -5.89, 11.8, 6.12];
+const ARROWS_X: f32 = 12.35;
 
 /// Seven rows are the rules page's own. Four are larger, in the Nucleus page's frame.
 struct Look {
@@ -296,7 +314,12 @@ impl View {
     }
 
     unsafe fn build(&mut self) {
-        self.rows = build_model(self.s);
+        if self.s.shown == LINES {
+            self.list = Some(List::build(addr_of_mut!(GOBJS[MODEL]), TABLE));
+        } else {
+            self.rows = build_model(self.s);
+            arrows(addr_of_mut!(GOBJS[ARROWS]), ARROWS_X);
+        }
         let y = -look(self.s).head_y - 16.0 * TABS_FONT;
         self.head = text(TABS_X, y, TABS_FONT, GOLD);
         self.side = text(COUNT_X, y, TABS_FONT, CREAM);
@@ -314,7 +337,7 @@ impl View {
             }
         }
         self.bar.build();
-        self.place(false);
+        self.place(self.list.is_some());
         self.draw();
     }
 
@@ -350,10 +373,18 @@ impl View {
             HSD_SisLib_803A74F0(r.value, 0, if line.off { &OFF } else { &WHITE });
         }
         let line = self.lines.get(self.at.cur).unwrap_or(&none);
+        if let Some(list) = &mut self.list {
+            let rows: &[Line] = if line.off { &[] } else { &self.lines };
+            list.draw(&|i| rows.get(self.at.top + i).map(|l| ListRow { title: l.label.clone(), tag: l.value.clone(), dim: false }), &self.at, rows.len());
+        } else {
+            point(GOBJS[ARROWS], &self.at, self.lines.len(), self.s.shown);
+        }
         // the rules page's bar has no place for a name, and one line stands in the middle
         let rules = self.s.shown == 7;
-        if self.bar.set(if rules { "" } else { &line.label }, &line.help) && rules {
-            (*self.bar.status).pos_y = if wrap(&line.help).contains('\n') { 8.0 } else { 8.65 };
+        let three = line.help.split_once('\n').filter(|h| h.1.contains('\n'));
+        let (name, help) = three.unwrap_or((if rules { "" } else { &line.label }, &line.help));
+        if self.bar.set(name, help) && rules {
+            (*self.bar.status).pos_y = if wrap(help).contains('\n') { 8.0 } else { 8.65 };
         }
     }
 }
@@ -502,7 +533,7 @@ mod tests {
             },
             back: None,
         };
-        let mut v = View { s: &S, lines: Arc::default(), at: Cursor::default(), delay: 0, rows: vec![], head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
+        let mut v = View { s: &S, lines: Arc::default(), at: Cursor::default(), delay: 0, rows: vec![], list: None, head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
         // a frame with these rows and a key: what the screen heard, whether the row refused it, and the cursor after it
         let mut frame = |rows, key| {
             ROWS.set(rows);

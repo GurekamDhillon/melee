@@ -27,7 +27,7 @@ Hero's melee-unlocked was read for reference only (unlocked-survey.md section 5)
 
 ## Replay browser and playback
 - `melee replays [DIR] [--json]`: `.slp` and `.mrpl` files, newest first: characters, stage, date (Slippi `startAt`, the
-  `melee-<unix>` name, else mtime, UTC), duration (match frames / 60), version / ticks / netplay role / seekable.
+  `melee-<unix>` name, else mtime, local time), duration (match frames / 60), version / ticks / netplay role / seekable.
   `melee replays DIR --play N [options]`: `.mrpl` -> `melee play --replay`; `.slp` -> `melee golden --slp` (the sim's
   Slippi player: headless, a hash per frame, only what the sim covers, no controls).
 - Controls (`rust/melee/src/replay_ctl.rs`), for `--replay` and `--spectate`: `--replay-paused`, `--replay-speed X`

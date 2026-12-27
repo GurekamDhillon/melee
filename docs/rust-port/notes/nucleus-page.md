@@ -17,10 +17,11 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 
 - `melee_modes/src/tu/mnnucleus.rs`: the list, and the menu's own panel behind every page of ours (`ours`: light, title).
 - `melee_modes/src/tu/menu_list.rs`: the list's table: rows with a title and a tag, the highlight, the scroll arrows.
-- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time. A `Screen` says what
-  its rows read and do; `mnnucleus_options.rs` is the one for Sort and filter (Y).
+- `melee_modes/src/tu/mnrows.rs`: a page of rows on the rules page's plates, four or seven at a time, or nine in that table.
+  A `Screen` says what its rows read and do: `mnnucleus_options.rs` for Sort and filter (Y), `mnreplays.rs` for the saved
+  matches, which a worker in `melee/src/replays.rs` reads.
 - `mnnucleus_search.rs` and `name_keyboard.rs`: Search (Z), the retail name-entry keyboard.
-- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB), and what a row asks the
+- `melee_modes/src/tu/menu_rows.rs`: the table of our rows on the game's own menus (NUCLEUS, LAB, Replays), and what a row asks the
   host to start (`Host`, answered by `browser.rs`). A row that cannot start now is dim and says why. Its words are painted
   into the plate's own label picture, in the letters of the disc's text font (`labels`).
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
@@ -30,7 +31,7 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
   is busy the page keeps what it has and asks again next frame.
 - `melee/src/nucleus/installed.rs`: what is in the mods folder, and each mod's state. `Engine::act` takes the page's A and X.
 - The page never calls `HSD_Rand`, so replays keep their hashes.
-- Every close logs `nucleus <page|options|search>: closed, gobjs 0, texts 0`. Any other number is a leak.
+- Every close logs `<nucleus page|nucleus options|nucleus search|replays>: closed, gobjs 0, texts 0`. Any other number is a leak.
 - Look joints up with `lb_80011E24` directly, not through the slice helper: that one allocates on every call.
 - The main menu's preview hides its own parts from its animation. Hiding it for the NUCLEUS row must remember which
   joints it hid (`preview_hide`, `preview_show`); clearing the flag everywhere draws every picture at once.

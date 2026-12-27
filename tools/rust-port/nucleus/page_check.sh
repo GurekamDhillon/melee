@@ -16,7 +16,8 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #   norand   the page's sources never call the game's random numbers
 #   visit NAME   (not by default) plays NAME_pad.txt on port 1 and NAME_pad2.txt, if there is one, on port 2, with settings
 #            files of its own and no real restart: each "# want: TEXT" line of NAME_pad.txt is in the log, and every page
-#            closes with nothing left. LAB_WASM (default build/mods/lab.wasm) is the LAB's mod, for the LAB row
+#            closes with nothing left. LAB_WASM (default build/mods/lab.wasm) is the LAB's mod, for the LAB row;
+#            for "replays" three short matches are recorded first
 # WINDOWED=1 plays rounds and match in a hidden window that draws, in real time (rounds: 10 minutes).
 # GW_ISO_VANILLA is never printed. Each check empties its own folder in OUT (default build/nucleus-page).
 set -u
@@ -109,7 +110,7 @@ while [ $# -gt 0 ]; do
     [ "$n" -ge 600 ] && ok "the match ran $n frames" || bad "the match ran $n frames, want 600"
     ;;
   norand)
-    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/{nucleus_page,menu_parts,menu_rows,mnrows}.rs)
+    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/{nucleus_page,menu_parts,menu_rows,menu_list,mnrows,mnreplays}.rs)
     grep -n "HSD_Rand" "${files[@]}"
     case $? in
     1) ok "no HSD_Rand in ${#files[@]} files" ;;
@@ -122,9 +123,12 @@ while [ $# -gt 0 ]; do
     v=$1; shift; d="$out/visit-$v"; rm -rf "$d"; mkdir -p "$d/mods"; l="$d/run.log"
     tr -d '\r' <"$here/${v}_pad.txt" >"$d/pad.txt"
     cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/mods/lab.wasm" || echo "visit: without that file the 1-P menu has no LAB row"
+    [ "$v" != replays ] || for n in 1 2 3; do
+      play "visit-$v" 1 0 600 --headless MELEE_SCENE="mode=vs;at=match;p1=fox/cpu9;p2=falco/cpu9;stage=fd" MELEE_SLP_RECORD="$d/replays/Game_2026120${n}T210305.slp"
+    done
     n=$(awk '/^[0-9]/ {n += $1} END {print n + 1200}' "$d/pad.txt")
     play "visit-$v" 120 0 "$n" "$fast" MELEE_TURBO=1 MELEE_PAD_CHANNELS=0 MELEE_PAD_SCRIPT2="$(ls "$here/${v}_pad2.txt" 2>/dev/null)" \
-      MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d/mods" MELEE_SETTINGS_CFG="$d/settings.cfg" MELEE_AUDIO_CFG="$d/audio.cfg"
+      MELEE_BROWSER_DRY_RUN=1 MELEE_WASM_MODS="$d/mods" MELEE_SLP_DIR="$d/replays" MELEE_SETTINGS_CFG="$d/settings.cfg" MELEE_AUDIO_CFG="$d/audio.cfg"
     while read -r want; do grep -aqF -- "$want" "$l" && ok "$v: $want" || bad "$v: not in the log: $want"; done < <(sed -n 's/^# want: //p' "$d/pad.txt")
     n=$(grep -a ": closed, gobjs" "$l" | grep -vc "gobjs 0, texts 0")
     [ "$n" = 0 ] && ok "$v: every page closed with nothing left" || bad "$v: $n pages left something"

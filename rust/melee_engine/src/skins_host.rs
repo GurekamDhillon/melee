@@ -35,8 +35,8 @@ pub struct Costume {
     pub file: String,
     pub joint: String,
     pub matanim: String,
-    pub csp: String,
-    pub stock: String,
+    pub csp: Option<Art>,
+    pub stock: Option<Art>,
     pub team: i32,
     pub like: i32,
     pub kirby_hat: i32,
@@ -47,18 +47,22 @@ pub struct Costume {
     pub id: u64,
     pub index: i32,
     pub partner_row: bool,
-    /// The mod's payload folder (files/), where the art files are read (gw_DVDReadFileAlloc of the mounted path).
+    /// The mod's payload folder (files/).
     pub payload: std::path::PathBuf,
     /// The skin's identity (mod.json costume key `source`): its Nucleus mod and file ids plus the SHA-256 of `file` as
-    /// installed, checked when the row is read. None: a local skin with no identity.
+    /// installed, checked when the row is read. None: a skin whose mod.json names none.
     pub source: Option<SkinSource>,
     /// The skeleton verdict (skin_share.rs, [`set_shareable`]): `file`'s `*_Share_joint` tree equals its `like` colour's
     /// vanilla costume's, so the row may leave this machine (reports, the exchange, overrides). False until set.
     pub shareable: bool,
 }
 
+/// A skin's own portrait or stock icon: its path in the mod's files/ and its .gxtex bytes, read once with the row.
+pub type Art = std::sync::Arc<(String, Vec<u8>)>;
+
 /// A skin's identity: the Nucleus mod and file ids plus the SHA-256 of the costume DAT as installed. Two Nucleus files
-/// with identical bytes stay two identities (the ids differ); the hash alone never names a skin.
+/// with identical bytes stay two identities (the ids differ); the hash alone never names a skin. A skin that did not
+/// come from Nucleus has ids 0 ([`SkinSource::local`]): that identity is for this machine only and is never sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SkinSource {
     pub nucleus_mod: i64,
@@ -77,6 +81,12 @@ pub struct PartnerSource {
 }
 
 impl SkinSource {
+    pub fn local(sha256: [u8; 32], partner: Option<[u8; 32]>) -> Self {
+        SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256, partner: partner.map(|sha256| PartnerSource { nucleus_file: 0, sha256 }) }
+    }
+    pub fn is_local(&self) -> bool {
+        self.nucleus_mod == 0 && self.nucleus_file == 0
+    }
     /// The display form: `sk1-` and the first 16 hex digits of the hash.
     pub fn short(&self) -> String {
         format!("sk1-{}", &self.hex()[..16])
@@ -210,6 +220,21 @@ fn sk_is_partner_kind(fk: i32) -> bool {
     fk == 11 || fk == 7
 }
 
+impl Costume {
+    /// This row for the skeleton judge, on a fighter with `base` colours of its own. None: no `source`.
+    fn share_row(&self, base: i32) -> Option<ShareRow> {
+        Some(ShareRow {
+            source: self.source?,
+            fk: self.fk,
+            index: self.index,
+            like: if (0..base).contains(&self.like) { self.like } else { 0 },
+            file: self.payload.join(&self.file),
+            partner_fk: sk_partner_of(self.fk),
+            pfile: self.partner.then(|| self.payload.join(&self.pfile)),
+        })
+    }
+}
+
 impl Reg {
     fn say(&mut self, m: String) {
         self.log.push(m);
@@ -297,8 +322,8 @@ impl Reg {
                     p.joint.clear();
                     p.matanim.clear();
                 }
-                p.csp.clear();
-                p.stock.clear();
+                p.csp = None;
+                p.stock = None;
                 self.added[partner as usize] += 1;
                 out.push(p);
             } else if partner >= 0 {
@@ -400,18 +425,7 @@ impl Reg {
         self.c
             .iter()
             .filter(|r| !r.partner_row)
-            .filter_map(|r| {
-                let source = r.source?;
-                Some(ShareRow {
-                    fk: r.fk,
-                    index: r.index,
-                    like: self.like(r.fk, r.index),
-                    file: r.payload.join(&r.file),
-                    partner_fk: sk_partner_of(r.fk),
-                    pfile: r.partner.then(|| r.payload.join(&r.pfile)),
-                    source,
-                })
-            })
+            .filter_map(|r| r.share_row(self.base[r.fk as usize]))
             .collect()
     }
     /// Run `judge` over the sourced rows and keep its verdicts.
@@ -593,16 +607,21 @@ impl Rd<'_> {
                 break;
             }
             let v = self.d.get(p, key);
-            // a whole number 1..2^53 (the JSON reader's numbers are doubles)
+            // a whole number 0..2^53 (the JSON reader's numbers are doubles)
             let ok = v >= 0 && {
                 let n = &self.d.n[v as usize];
-                n.ty == Ty::Num && n.num >= 1.0 && n.num <= 9_007_199_254_740_992.0 && n.num.fract() == 0.0
+                n.ty == Ty::Num && n.num >= 0.0 && n.num <= 9_007_199_254_740_992.0 && n.num.fract() == 0.0
             };
             if !ok {
-                self.say(format!("skins: {id}: {what} source.{key} must be a whole number of at least 1"));
+                self.say(format!("skins: {id}: {what} source.{key} must be a whole number"));
                 return None;
             }
             ids[k] = self.d.n[v as usize].num as i64;
+        }
+        let used = &ids[..if has_pf { 3 } else { 2 }];
+        if used.contains(&0) && used.iter().any(|&i| i != 0) {
+            self.say(format!("skins: {id}: {what} source ids must all be at least 1, or all 0 (a local skin)"));
+            return None;
         }
         let mut hash = |key: &str, required: bool| -> Result<Option<[u8; 32]>, ()> {
             let v = self.d.get(p, key);
@@ -873,11 +892,13 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
                     bad = true;
                     break;
                 }
-                if !dst.is_empty() && !file_exists(payload, &dst) {
-                    r.say(format!("skins: {id}: {what} {key} {dst} is not in the mod's files/ - default art"));
-                    dst.clear();
+                if dst.is_empty() {
+                    continue;
                 }
-                if key == "csp" { s.csp = dst } else { s.stock = dst }
+                match melee_core::inlimits::read_capped(&payload.join(&dst), COSTUME_FILE_MAX) {
+                    Ok(b) => *(if key == "csp" { &mut s.csp } else { &mut s.stock }) = Some(Art::new((dst, b))),
+                    Err(e) => r.say(format!("skins: {id}: {what} {key} {dst} cannot be read ({e}) - default art")),
+                }
             }
         }
         if !bad {
@@ -978,16 +999,28 @@ pub struct SkinMod {
     pub payload: std::path::PathBuf,
 }
 
-/// `gw_Skins_Build`'s body: every skin mod's mod.json, then sk_finalize. Returns the registry and the summary line.
+/// `gw_Skins_Build`'s body: every skin mod's mod.json, sk_finalize, then the skeleton judge. Returns the registry with
+/// its summary line.
 pub fn build(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targets) -> Reg {
-    let (checks, guard) = unsafe {
-        let ck = match &*core::ptr::addr_of!(CHECK_CACHE) {
-            Some((p, v)) => crate::skin_checks::CheckStore::load(p, v),
-            None => crate::skin_checks::CheckStore::off(),
-        };
-        (ck, (*core::ptr::addr_of!(GUARD)).as_ref())
-    };
-    build_with(mods, base_fn, tg, checks, guard)
+    CHECKS.with(|k| {
+        let mut r = build_with(mods, base_fn, tg, k.store(), k.guard);
+        if let Some(j) = &k.judge {
+            r.judge_shareable(j);
+        }
+        r
+    })
+}
+
+/// One skin mod's mod.json -> rows added to `reg`. The number of costumes taken.
+fn read_mod(reg: &mut Reg, m: &SkinMod, tg: &dyn Targets) -> i32 {
+    // gn_read_file: at most 1 MiB
+    match melee_core::inlimits::read_capped(&m.dir.join("mod.json"), 1 << 20) {
+        Ok(t) => read_text(reg, &m.id, &m.payload, &t, tg),
+        Err(_) => {
+            reg.log.push(format!("skins: {}: mod.json cannot be read", m.id));
+            0
+        }
+    }
 }
 
 /// [`build`] with the check cache and the render check given (tests: a cache file of their own).
@@ -997,34 +1030,12 @@ pub fn build_with(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targe
     let (mut read, mut bad) = (0, 0);
     for m in mods {
         read += 1;
-        // gn_read_file: at most 1 MiB
-        let text = melee_core::inlimits::read_capped(&m.dir.join("mod.json"), 1 << 20).ok();
-        let n = match text {
-            Some(t) => read_text(&mut reg, &m.id, &m.payload, &t, tg),
-            None => {
-                reg.log.push(format!("skins: {}: mod.json cannot be read", m.id));
-                0
-            }
-        };
+        let n = read_mod(&mut reg, m, tg);
         if n == 0 {
             bad += 1;
         }
     }
-    let mut ck = std::mem::take(&mut reg.checks);
-    reg.guard = None;
-    if ck.enabled() {
-        ck.save();
-    }
-    if ck.hits + ck.runs > 0 {
-        reg.log.push(format!(
-            "skins: file checks: {} cached, {} run{}",
-            ck.hits,
-            ck.runs,
-            ck.discarded.as_ref().map(|d| format!(" (cache file not used: {d})")).unwrap_or_default()
-        ));
-    }
-    reg.check_hits = ck.hits;
-    reg.check_runs = ck.runs;
+    reg.end_checks(true);
     reg.finalize(base_fn, &fighter_label);
     let (mut fighters, mut costumes) = (0, 0);
     for fk in 0..SK_FK_MAX {
@@ -1043,6 +1054,25 @@ pub fn build_with(mods: &[SkinMod], base_fn: &dyn Fn(i32) -> i32, tg: &dyn Targe
     reg
 }
 
+impl Reg {
+    /// Every file is checked: write the cache back (`prune`: this was a whole build) and say what ran.
+    fn end_checks(&mut self, prune: bool) {
+        let mut ck = std::mem::take(&mut self.checks);
+        self.guard = None;
+        ck.save(prune);
+        if ck.hits + ck.runs > 0 {
+            self.log.push(format!(
+                "skins: file checks: {} cached, {} run{}",
+                ck.hits,
+                ck.runs,
+                ck.discarded.as_ref().map(|d| format!(" (cache file not used: {d})")).unwrap_or_default()
+            ));
+        }
+        self.check_hits = ck.hits;
+        self.check_runs = ck.runs;
+    }
+}
+
 /// A sourced skin row as the skeleton judge (skin_share.rs) sees it.
 #[derive(Clone, Debug)]
 pub struct ShareRow {
@@ -1058,38 +1088,47 @@ pub struct ShareRow {
 }
 
 /// The skeleton judge: one verdict (true = shareable) per row, in order.
-pub type ShareJudge = Box<dyn Fn(&[ShareRow]) -> Vec<bool>>;
+pub type ShareJudge = Box<dyn Fn(&[ShareRow]) -> Vec<bool> + Send + Sync>;
 
 // ---- the process registry and the gw_Skins_* queries ----
 
 static mut MODS: Vec<SkinMod> = Vec::new();
 static mut REG: Option<Reg> = None;
 static mut SUSPENDED: bool = false;
-static mut JUDGE: Option<ShareJudge> = None;
-static mut GUARD: Option<RenderGuard> = None;
-static mut CHECK_CACHE: Option<(std::path::PathBuf, String)> = None;
+
+/// What a skin's files are checked with. Its lock is held for the whole of a check: the installer, the seed run and
+/// the game's boot check on their own threads, and the two verdict caches on disk have one writer at a time.
+#[derive(Default)]
+struct Checks {
+    cache: Option<(std::path::PathBuf, String)>,
+    judge: Option<ShareJudge>,
+    guard: Option<&'static RenderGuard>,
+}
+static CHECKS: crate::arena::SysStatic<Checks> = crate::arena::SysStatic::new(Checks::default);
+impl Checks {
+    fn store(&self) -> crate::skin_checks::CheckStore {
+        self.cache.as_ref().map_or_else(crate::skin_checks::CheckStore::off, |(p, v)| crate::skin_checks::CheckStore::load(p, v))
+    }
+}
 
 /// The per-file check cache (skin_checks.rs) at `path`, its version from melee's skeleton rule `share_rule` and
 /// [`crate::skin_checks::CHECK_VERSION`]; None: every check runs every build. Set with the mods, before the first query.
 pub fn set_check_cache(path: Option<std::path::PathBuf>, share_rule: u32) {
-    unsafe {
-        CHECK_CACHE = path.map(|p| (p, crate::skin_checks::version(share_rule)));
-        REG = None;
-    }
+    CHECKS.with(|k| k.cache = path.map(|p| (p, crate::skin_checks::version(share_rule))));
+    unsafe { REG = None };
 }
 
 /// The render check of one costume file (melee skin_guard.rs): (fighter kind, file, its joint symbol) -> Ok(joints
 /// drawn through the rest-pose fallback) or Err(why it is refused), and whether that verdict may be cached by the file's
 /// hash (false when it rests on something else that failed, such as a disc file that could not be read).
-pub type RenderGuard = Box<dyn Fn(i32, &std::path::Path, &str) -> (Result<usize, String>, bool)>;
+pub type RenderGuard = Box<dyn Fn(i32, &std::path::Path, &str) -> (Result<usize, String>, bool) + Send + Sync>;
 
 /// The render check run on every skin costume when the registry is built (main.rs). Set with the mods, before the
 /// first query; None: no check (the draw-time fallback still stands).
 pub fn set_render_guard(g: Option<RenderGuard>) {
-    unsafe {
-        GUARD = g;
-        REG = None;
-    }
+    // leaked: a [`Reg`] borrows it while it is built, and it is set a few times a run at most
+    CHECKS.with(|k| k.guard = g.map(|g| &*Box::leak(Box::new(g))));
+    unsafe { REG = None };
 }
 
 /// The mounted skin mods (main.rs, from the mods folder's active set, mount order). Before the first query.
@@ -1103,10 +1142,8 @@ pub fn set_mods(mods: Vec<SkinMod>) {
 /// The skeleton judge run over the sourced rows when the registry is built (main.rs: skin_share's disc check). Set with
 /// the mods, before the first query; None: every row stays local only.
 pub fn set_share_judge(j: Option<ShareJudge>) {
-    unsafe {
-        JUDGE = j;
-        REG = None;
-    }
+    CHECKS.with(|k| k.judge = j);
+    unsafe { REG = None };
 }
 
 /// The engine's answers for a skin target (the Geno registry, the m-ex slots).
@@ -1167,10 +1204,7 @@ fn reg() -> Option<&'static Reg> {
             }
             // process-lifetime data: on the system heap, never in a match arena a rollback rewinds
             crate::snap_host::host_heap(|| {
-                let mut r = build(&MODS, &costume_native_count, &HostTargets);
-                if let Some(j) = JUDGE.as_ref() {
-                    r.judge_shareable(&**j);
-                }
+                let r = build(&MODS, &costume_native_count, &HostTargets);
                 for l in &r.log {
                     eprintln!("{l}");
                 }
@@ -1345,8 +1379,13 @@ pub fn RetailColorCK(ck: i32, color: i32) -> i32 {
         _ => color,
     }
 }
-/// The identity of the skin costume `color` of `ck` shows, when it may leave this machine (shareable and sourced).
+/// The identity of the skin costume `color` of `ck` shows, when it may leave this machine: never a local skin's.
 pub fn ShownSourceCK(ck: i32, color: i32) -> Option<SkinSource> {
+    OwnSourceCK(ck, color).filter(|s| !s.is_local())
+}
+/// The identity of the skin costume `color` of `ck` shows, when this machine may show it online (sourced, and its
+/// skeleton passed): local skins too.
+pub fn OwnSourceCK(ck: i32, color: i32) -> Option<SkinSource> {
     let fk = sk_fk(ck);
     if fk < 0 {
         return None;
@@ -1507,15 +1546,61 @@ pub fn add_session_skin(m: SkinMod) {
     }
 }
 
+/// A skin mod read and checked, ready to join the registry: rows with their hashes, verdicts and art but no index yet.
+struct Prepared {
+    m: SkinMod,
+    rows: Vec<Costume>,
+    log: Vec<String>,
+}
+
+/// The targets of a skin that joins a running game: retail fighters only. Nucleus and converted skins have no other,
+/// and the Geno and m-ex registries belong to the game thread.
+struct RetailTargets;
+impl Targets for RetailTargets {
+    fn define_resolve(&self, _: &str) -> i32 {
+        -1
+    }
+    fn define_base_kind(&self, _: i32) -> i32 {
+        -1
+    }
+    fn define_costume_count_native(&self, _: i32) -> i32 {
+        0
+    }
+    fn kind_for_file(&self, pl: &str) -> i32 {
+        melee_script::geno::Registry::kind_for_file(pl, &melee_script::geno::NoEnv)
+    }
+}
+
+/// Every read and check of one skin mod, on the calling thread.
+fn prepare(m: SkinMod) -> Prepared {
+    CHECKS.with(|k| {
+        let mut r = Reg { checks: k.store(), guard: k.guard, ..Reg::default() };
+        read_mod(&mut r, &m, &RetailTargets);
+        r.end_checks(false);
+        if let Some(j) = &k.judge {
+            let mut sourced: Vec<&mut Costume> = r.c.iter_mut().filter(|c| c.source.is_some()).collect();
+            let colours = |fk: i32| (0..26).find(|&ck| ck_to_fk(ck) == fk).and_then(melee_modes::tu::skins_view::retail_count).unwrap_or(0);
+            let asked: Vec<ShareRow> = sourced.iter().filter_map(|c| c.share_row(colours(c.fk))).collect();
+            if !asked.is_empty() {
+                for (c, ok) in sourced.iter_mut().zip(j(&asked)) {
+                    c.shareable = ok;
+                }
+            }
+        }
+        Prepared { m, rows: r.c, log: r.log }
+    })
+}
+
 /// Skins staged by any thread (skin_store::Store::install), waiting for the game thread's next between-matches point.
 /// A SysStatic (the block on the system heap, only its pointer in the image): a rollback load must not rewind a
 /// worker-filled Vec into a double free (rbstatics).
-static PENDING: crate::arena::SysStatic<Vec<SkinMod>> = crate::arena::SysStatic::new(Vec::new);
+static PENDING: crate::arena::SysStatic<Vec<Prepared>> = crate::arena::SysStatic::new(Vec::new);
 
-/// Queue a staged skin mod for the registry (any thread). Nothing is rebuilt here: [`drain_pending`] does it on the
-/// game thread between matches.
+/// Read and check a staged skin mod here, on the calling thread (any but the game's), and queue the result for the
+/// registry: [`drain_pending`] joins it on the game thread between matches, with no file work.
 pub fn queue_session_skin(m: SkinMod) {
-    PENDING.with(|q| q.push(m));
+    let p = prepare(m);
+    PENDING.with(|q| q.push(p));
 }
 /// Skins queued and not yet in the registry.
 pub fn pending_skins() -> usize {
@@ -1547,71 +1632,45 @@ pub fn drain_pending() -> Result<usize, &'static str> {
         return Ok(0);
     }
     rebuild_guard(launched_or_loaded(), rollback_live())?;
-    let taken: Vec<SkinMod> = PENDING.with(|q| q.drain(..).collect());
+    let taken = PENDING.with(std::mem::take);
     let n = taken.len();
     if engine_has_costumes() {
-        return Ok(append_pending_live(&taken));
+        return Ok(append_pending_live(taken));
     }
-    for m in taken {
-        add_session_skin(m);
+    for p in taken {
+        add_session_skin(p.m);
     }
     rebuild_between_matches()?;
     Ok(n)
 }
 
-fn append_pending_live(taken: &[SkinMod]) -> usize {
+fn append_pending_live(taken: Vec<Prepared>) -> usize {
     unsafe {
         let mut added_mods = 0usize;
         let mut added_rows = 0usize;
         let mut changed_fks: Vec<(i32, i32, i32)> = Vec::new();
         crate::snap_host::host_heap(|| {
-            let new_mods: Vec<SkinMod> = taken
-                .iter()
-                .filter(|m| !MODS.iter().any(|x| x.id.eq_ignore_ascii_case(&m.id)))
-                .cloned()
-                .collect();
-            if new_mods.is_empty() {
-                return;
-            }
-            let (checks, guard) = {
-                let ck = match &*core::ptr::addr_of!(CHECK_CACHE) {
-                    Some((p, v)) => crate::skin_checks::CheckStore::load(p, v),
-                    None => crate::skin_checks::CheckStore::off(),
-                };
-                (ck, (*core::ptr::addr_of!(GUARD)).as_ref())
-            };
-            let mut tmp = Reg { checks, guard, ..Reg::default() };
-            let mut read_ok_mods: Vec<SkinMod> = Vec::new();
-            for m in &new_mods {
-                let text = melee_core::inlimits::read_capped(&m.dir.join("mod.json"), 1 << 20).ok();
-                let n = match text {
-                    Some(t) => read_text(&mut tmp, &m.id, &m.payload, &t, &HostTargets),
-                    None => {
-                        tmp.log.push(format!("skins: {}: mod.json cannot be read", m.id));
-                        0
-                    }
-                };
-                if n > 0 {
-                    read_ok_mods.push(m.clone());
+            let mut rows: Vec<Costume> = Vec::new();
+            let mut new_mods: Vec<SkinMod> = Vec::new();
+            for p in taken {
+                if MODS.iter().chain(&new_mods).any(|x| x.id.eq_ignore_ascii_case(&p.m.id)) {
+                    continue;
+                }
+                for l in &p.log {
+                    eprintln!("{l}");
+                }
+                if !p.rows.is_empty() {
+                    rows.extend(p.rows);
+                    new_mods.push(p.m);
                 }
             }
-            let mut ck = std::mem::take(&mut tmp.checks);
-            tmp.guard = None;
-            if ck.enabled() {
-                ck.save();
-            }
-            for l in &tmp.log {
-                eprintln!("{l}");
-            }
-            if tmp.c.is_empty() {
+            if rows.is_empty() {
                 return;
             }
             Ensure();
             let Some(reg) = REG.as_mut() else { return };
             let old_totals: [i32; SK_FK_MAX] = core::array::from_fn(|f| reg.total(f as i32));
-            let mut rows = core::mem::take(&mut tmp.c);
             rows.sort_by(sk_cmp);
-            let mut added_share: Vec<ShareRow> = Vec::new();
             let mut live_paths: Vec<(String, std::path::PathBuf)> = Vec::new();
             for s in rows {
                 let fk = s.fk;
@@ -1632,17 +1691,6 @@ fn append_pending_live(taken: &[SkinMod]) -> usize {
                 }
                 let mut r = s;
                 r.index = idx;
-                if let Some(src) = r.source {
-                    added_share.push(ShareRow {
-                        fk: r.fk,
-                        index: r.index,
-                        like: if r.like >= 0 && r.like < reg.base[f] { r.like } else { 0 },
-                        file: r.payload.join(&r.file),
-                        partner_fk: sk_partner_of(r.fk),
-                        pfile: r.partner.then(|| r.payload.join(&r.pfile)),
-                        source: src,
-                    });
-                }
                 if !r.file.is_empty() {
                     live_paths.push((r.file.replace('\\', "/").to_ascii_lowercase(), r.payload.join(&r.file)));
                 }
@@ -1671,8 +1719,8 @@ fn append_pending_live(taken: &[SkinMod]) -> usize {
                             p.joint.clear();
                             p.matanim.clear();
                         }
-                        p.csp.clear();
-                        p.stock.clear();
+                        p.csp = None;
+                        p.stock = None;
                         reg.added[partner as usize] += 1;
                         reg.c.push(p);
                     }
@@ -1689,24 +1737,12 @@ fn append_pending_live(taken: &[SkinMod]) -> usize {
                     reg.first[f] = i as i32;
                 }
             }
-            if let Some(j) = JUDGE.as_ref() {
-                if !added_share.is_empty() {
-                    let verdicts = j(&added_share);
-                    for (sr, ok) in added_share.iter().zip(verdicts) {
-                        reg.set_shareable(sr.fk, sr.index, ok);
-                    }
-                }
-            }
             melee_runtime::tu::mex_data::SKINS = Some(melee_runtime::tu::mex_data::SkinRegistry {
                 base: reg.base.to_vec(),
                 rows: reg.c.iter().map(|c| melee_runtime::tu::mex_data::SkinRow { fk: c.fk, index: c.index, like: c.like, kirby_hat: c.kirby_hat }).collect(),
             });
-            for m in read_ok_mods {
-                if !MODS.iter().any(|x| x.id.eq_ignore_ascii_case(&m.id)) {
-                    MODS.push(m);
-                    added_mods += 1;
-                }
-            }
+            added_mods = new_mods.len();
+            MODS.extend(new_mods);
             if !live_paths.is_empty() {
                 LIVE_FILES.with(|v| v.extend(live_paths));
             }
@@ -1796,32 +1832,26 @@ fn rebuild_guard(fighter_loaded: bool, rollback_live: bool) -> Result<(), &'stat
 
 // ---- art ----
 
-/// `sk_art_file`: a skin costume's own portrait (what 1) or stock icon (what 2), with its payload folder.
-fn art_file(ck: i32, what: i32, costume: i32) -> Option<(&'static std::path::Path, &'static str)> {
+/// `sk_art_file`: a skin costume's own portrait (what 1) or stock icon (what 2).
+fn art(ck: i32, what: i32, costume: i32) -> Option<&'static Art> {
     let fk = sk_fk(ck);
     if fk < 0 {
         return None;
     }
     let r = live()?.row(fk, costume)?;
-    if r.partner_row {
-        return None;
+    match what {
+        1 => r.csp.as_ref(),
+        2 => r.stock.as_ref(),
+        _ => None,
     }
-    let f = match what {
-        1 => &r.csp,
-        2 => &r.stock,
-        _ => return None,
-    };
-    (!f.is_empty()).then(|| (r.payload.as_path(), f.as_str()))
 }
 pub fn HasArtCK(ck: i32, what: i32, costume: i32) -> bool {
-    art_file(ck, what, costume).is_some()
+    art(ck, what, costume).is_some()
 }
-/// gw_Skins_ArtOpenCK: a gxtex handle for a skin costume's art, -1 when none or unreadable. The C reads the mounted
-/// path (gw_DVDReadFileAlloc); the mod's own payload folder is that file unless another mod mounts the same path.
+/// gw_Skins_ArtOpenCK: a gxtex handle for a skin costume's art, from the bytes kept with its row; -1 when it has none.
 pub fn ArtOpenCK(ck: i32, what: i32, costume: i32) -> i32 {
-    let Some((dir, file)) = art_file(ck, what, costume) else { return -1 };
-    let Some(raw) = crate::snap_host::host_heap(|| std::fs::read(dir.join(file)).ok()) else { return -1 };
-    crate::geno_host::GxTex_OpenBlob(raw, file)
+    let Some(a) = art(ck, what, costume) else { return -1 };
+    crate::geno_host::GxTex_OpenBlob(crate::snap_host::host_heap(|| a.1.clone()), &a.0)
 }
 
 // ---- the costume load ----
@@ -2013,7 +2043,7 @@ pub fn install() {
         sv::RETAIL_COLOR = Some(RetailColorCK);
         sv::ART_OPEN = Some(ArtOpenCK);
         sv::NAME = Some(NameCK);
-        sv::ONLINE_SAFE = Some(|ck, c| ShownSourceCK(ck, c).is_some());
+        sv::ONLINE_SAFE = Some(|ck, c| OwnSourceCK(ck, c).is_some());
         sv::GENERATION = Some(generation);
         melee_runtime::tu::mex_data::SKINS_ENSURE = Some(Ensure);
     }
@@ -2246,7 +2276,7 @@ mod tests {
         assert_eq!((r.total(0), r.added_of(0)), (8, 3));
         let (r5, r6, r7) = (r.row(0, 5).unwrap(), r.row(0, 6).unwrap(), r.row(0, 7).unwrap());
         assert_eq!((r5.name.as_str(), r6.name.as_str(), r7.name.as_str()), ("Red One", "Pack 2", "Blue"));
-        assert!(r5.like == 2 && r5.matanim == "M1" && !r5.csp.is_empty() && r5.stock.is_empty() && r5.order == 3);
+        assert!(r5.like == 2 && r5.matanim == "M1" && r5.csp.is_some() && r5.stock.is_none() && r5.order == 3);
         assert_eq!((r.team(0, 0), r.team(0, 1), r.team(0, 2)), (5, 7, -1));
         assert_eq!(r5.id, sk_identity("t-good", 0, "1.2.3"));
         assert!(logged(&r, "gone.gxtex"));
@@ -2321,11 +2351,28 @@ mod tests {
         assert_eq!(read_text(&mut r, "nuc", &root, sourced("s/a.dat", std::str::from_utf8(&bad).unwrap(), 12816, 7271, "").as_bytes(), &T), 0);
         assert_eq!(r.refused, 1);
         assert!(logged(&r, "sha256"), "{:?}", r.log);
-        // malformed: not hex, a zero id
-        for j in [sourced("s/a.dat", "xyz", 1, 2, ""), sourced("s/a.dat", &sha, 0, 2, "")] {
+        // malformed: not hex, a zero or a negative id
+        for j in [sourced("s/a.dat", "xyz", 1, 2, ""), sourced("s/a.dat", &sha, 0, 2, ""), sourced("s/a.dat", &sha, 2, 0, ""), sourced("s/a.dat", &sha, 0, -1, "")] {
             let mut r = Reg::default();
             assert_eq!(read_text(&mut r, "nuc", &root, j.as_bytes(), &T), 0, "{j}");
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_local_source_reads_back() {
+        let root = src_dir("local");
+        let (sha, psha) = (h(&costume_a()), h(&partner_n()));
+        let mut r = Reg::default();
+        assert_eq!(read_text(&mut r, "l", &root, sourced("s/a.dat", &sha, 0, 0, "").as_bytes(), &T), 1, "{:?}", r.log);
+        let with_partner = |file: i64| {
+            sourced("s/a.dat", &sha, 0, 0, r#","partner":{"file":"s/n.dat","joint":"NJ"}"#).replace(r#""sha256":"#, &format!(r#""partner_file":{file},"partner_sha256":"{psha}","sha256":"#))
+        };
+        assert_eq!(read_text(&mut r, "lp", &root, with_partner(0).as_bytes(), &T), 1, "{:?}", r.log);
+        let hash = |s: &str| SkinSource::parse_hex(s).unwrap();
+        assert_eq!([r.c[0].source, r.c[1].source], [Some(SkinSource::local(hash(&sha), None)), Some(SkinSource::local(hash(&sha), Some(hash(&psha))))]);
+        // a local skin with a Nucleus partner is neither
+        assert_eq!(read_text(&mut r, "mixed", &root, with_partner(3).as_bytes(), &T), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2736,70 +2783,136 @@ mod tests {
         install_for_test(None);
     }
 
+    /// The engine once it has its costume table, with `reg` as the registry; everything is put back on drop.
+    struct LiveEngine {
+        root: std::path::PathBuf,
+        mods: usize,
+        num: u8,
+        rows: *mut melee_types::Fighter_CostumeStrings,
+        _g: std::sync::MutexGuard<'static, ()>,
+    }
+    impl LiveEngine {
+        fn start(tag: &str, mut reg: Reg, base: &dyn Fn(i32) -> i32) -> LiveEngine {
+            use melee_fighter::tu::ftdata::{ftData_803C2360, CostumeListsForeachCharacter};
+            let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+            PENDING.with(|q| q.clear());
+            scene_ended();
+            reg.finalize(base, &name_fn);
+            let e = unsafe { LiveEngine { root: src_dir(tag), mods: MODS.len(), num: CostumeListsForeachCharacter[0].numCostumes, rows: ftData_803C2360[0], _g } };
+            unsafe {
+                CostumeListsForeachCharacter[0].numCostumes = 5;
+                // null rows pointer keeps ftData_PcAppendSkins a safe no-op for the unit test without a boot heap
+                ftData_803C2360[0] = core::ptr::null_mut();
+            }
+            install_for_test(Some(reg));
+            e
+        }
+        /// A skin mod of one costume, written to its own folder.
+        fn skin(&self, id: &str, target: &str, dat: &[u8], source: Option<SkinSource>) -> SkinMod {
+            let dir = self.root.join(id);
+            let payload = dir.join("files");
+            std::fs::create_dir_all(&payload).unwrap();
+            std::fs::write(payload.join(format!("{id}.dat")), dat).unwrap();
+            std::fs::write(payload.join("csp.gxtex"), gxtex()).unwrap();
+            let src = source.map_or(String::new(), |s| format!(r#","source":{{"nucleus_mod":{},"nucleus_file":{},"sha256":"{}"}}"#, s.nucleus_mod, s.nucleus_file, s.hex()));
+            let j = format!(r#"{{"skin":{{"format":1,"target":{{"retail":"{target}"}},"costumes":[{{"name":"{id}","file":"{id}.dat","joint":"J","like":1,"csp":"csp.gxtex"{src}}}]}}}}"#);
+            std::fs::write(dir.join("mod.json"), j).unwrap();
+            SkinMod { id: id.into(), dir, payload }
+        }
+    }
+    impl Drop for LiveEngine {
+        fn drop(&mut self) {
+            PENDING.with(|q| q.clear());
+            CHECKS.with(|k| *k = Checks::default());
+            LIVE_FILES.with(|v| v.clear());
+            unsafe {
+                melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes = self.num;
+                melee_fighter::tu::ftdata::ftData_803C2360[0] = self.rows;
+                MODS.truncate(self.mods);
+            }
+            scene_ended();
+            install_for_test(None);
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+    /// A 4x4 RGB5A3 .gxtex.
+    fn gxtex() -> Vec<u8> {
+        let mut b: Vec<u8> = [0x4758_5458u32, 1, 5, 4, 4, u32::MAX, 0, 32, 0, 64, 0].iter().flat_map(|w| w.to_be_bytes()).collect();
+        b.resize(64 + 32, 0);
+        b
+    }
+
     #[test]
     fn live_append_mounts_valid_skin_after_boot() {
-        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!("skins_live_append_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let mod_dir = root.join("skins-nucleus-live1");
-        let payload = mod_dir.join("files");
-        std::fs::create_dir_all(payload.join("s")).unwrap();
-        let dbytes = dat(&["J"], b"live_skin_payload");
-        std::fs::write(payload.join("s/live.dat"), &dbytes).unwrap();
-        std::fs::write(
-            mod_dir.join("mod.json"),
-            r#"{"skin":{"format":1,"target":{"retail":"mario"},"costumes":[{"name":"Live Skin","file":"s/live.dat","joint":"J","like":1}]}}"#,
-        )
-        .unwrap();
-
-        struct Restore {
-            prev_n: usize,
-            num: u8,
-            rows: *mut melee_types::Fighter_CostumeStrings,
-            list: *mut melee_types::UnkCostumeStruct,
-            root: std::path::PathBuf,
-        }
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                PENDING.with(|q| q.clear());
-                unsafe {
-                    melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes = self.num;
-                    melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].costume_list = self.list;
-                    melee_fighter::tu::ftdata::ftData_803C2360[0] = self.rows;
-                    MODS.truncate(self.prev_n);
-                }
-                LIVE_FILES.with(|v| v.clear());
-                scene_ended();
-                install_for_test(None);
-                let _ = std::fs::remove_dir_all(&self.root);
-            }
-        }
-        let _restore = unsafe {
-            Restore {
-                prev_n: MODS.len(),
-                num: melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes,
-                rows: melee_fighter::tu::ftdata::ftData_803C2360[0],
-                list: melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].costume_list,
-                root: root.clone(),
-            }
-        };
-        PENDING.with(|q| q.clear());
-        scene_ended();
-        unsafe {
-            melee_fighter::tu::ftdata::CostumeListsForeachCharacter[0].numCostumes = 5;
-            // null rows pointer keeps ftData_PcAppendSkins a safe no-op for the unit test without a boot heap
-            melee_fighter::tu::ftdata::ftData_803C2360[0] = core::ptr::null_mut();
-        }
-        let mut empty_reg = Reg::default();
-        empty_reg.finalize(&base_fn, &name_fn);
-        install_for_test(Some(empty_reg));
+        let e = LiveEngine::start("live", Reg::default(), &base_fn);
         let gen0 = generation();
-        queue_session_skin(SkinMod { id: "skins-nucleus-live1".into(), dir: mod_dir.clone(), payload: payload.clone() });
+        let m = e.skin("live1", "mario", &costume_a(), None);
+        // queued twice: one mod
+        queue_session_skin(m.clone());
+        queue_session_skin(m);
         assert_eq!(drain_pending(), Ok(1));
         assert!(generation() > gen0);
         assert_eq!(Total(0), 6);
-        assert_eq!(NameCK(8, 5), Some("Live Skin"));
-        assert_eq!(lookup_live_file("s/live.dat"), Some(dbytes));
+        assert_eq!(NameCK(8, 5), Some("live1"));
+        assert_eq!(lookup_live_file("live1.dat"), Some(costume_a()));
+    }
+
+    #[test]
+    fn a_prepared_skin_needs_no_file() {
+        let e = LiveEngine::start("nofile", Reg::default(), &base_fn);
+        CHECKS.with(|k| k.judge = Some(Box::new(|rows| rows.iter().map(|r| r.like == 1).collect())));
+        let sha = melee_data::sysfiles::sha256(&costume_a());
+        let m = e.skin("gone", "mario", &costume_a(), Some(SkinSource { nucleus_mod: 1, nucleus_file: 2, sha256: sha, partner: None }));
+        let dir = m.dir.clone();
+        std::thread::spawn(move || queue_session_skin(m)).join().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(drain_pending(), Ok(1));
+        assert_eq!((NameCK(8, 5), RetailColorCK(8, 5), Shareable(0, 5), FindBySha(0, &sha)), (Some("gone"), 1, true, Some(5)));
+        // its portrait too
+        let t = ArtOpenCK(8, 1, 5);
+        assert!(t >= 0 && !HasArtCK(8, 2, 5));
+        assert_eq!((crate::geno_host::GxTex_Width(t), crate::geno_host::GxTex_ImageSize(t)), (4, 32));
+        crate::geno_host::GxTex_Close(t);
+    }
+
+    #[test]
+    fn joining_moves_no_index() {
+        let mut two = Reg::default();
+        for n in [1, 2] {
+            // ordered after the one that joins, so a rebuild would move them
+            two.add(&Costume { source: Some(src(n)), ..mk(1, &format!("z{n}"), 0, 9) });
+        }
+        let e = LiveEngine::start("index", two, &|fk| if fk == 1 { 4 } else { 0 });
+        let new = SkinSource::local(melee_data::sysfiles::sha256(&costume_a()), None);
+        queue_session_skin(e.skin("a", "fox", &costume_a(), Some(new)));
+        assert_eq!(drain_pending(), Ok(1));
+        assert_eq!([4, 5, 6, 7].map(|i| Source(1, i)), [Some(src(1)), Some(src(2)), Some(new), None]);
+    }
+
+    #[test]
+    fn a_live_join_keeps_the_check_cache() {
+        let e = LiveEngine::start("cache", Reg::default(), &base_fn);
+        let cache = e.root.join("checks.txt");
+        CHECKS.with(|k| k.cache = Some((cache.clone(), "v".into())));
+        let three = ["1", "2", "3"].map(|n| e.skin(n, "mario", &dat(&["J"], n.as_bytes()), None));
+        build(&three, &base_fn, &T);
+        let fourth = e.skin("4", "mario", &dat(&["J"], b"4"), None);
+        prepare(fourth.clone());
+        assert!(std::fs::read_to_string(&cache).unwrap().ends_with("end 4\n"));
+        let again = prepare(fourth);
+        assert!(again.log.iter().any(|l| l.contains("1 cached, 0 run")), "{:?}", again.log);
+    }
+
+    #[test]
+    fn a_local_skin_never_leaves() {
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
+        let mine = SkinSource::local([7; 32], None);
+        let mut r = Reg::default();
+        r.add(&Costume { source: Some(mine), shareable: true, ..mk(1, "l", 0, 0) });
+        fin(&mut r);
+        install_for_test(Some(r));
+        assert_eq!((ShownSourceCK(CK_FOX, 5), OwnSourceCK(CK_FOX, 5)), (None, Some(mine)));
+        install_for_test(None);
     }
 
     #[test]

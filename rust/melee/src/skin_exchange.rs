@@ -49,9 +49,9 @@ pub const BLOCKED: &[(&str, &str)] = &[
 ];
 
 /// The mod folders (skin_store::mod_id) the blocked skins install as: main.rs leaves them out of the skin registry, so
-/// one installed before it was blocked cannot be worn (X / Y on the door) either.
+/// one installed before it was blocked cannot be worn (X / Y on the door) either, whether Nucleus or this machine made it.
 pub fn blocked_mod_ids() -> Vec<String> {
-    BLOCKED.iter().filter_map(|b| SkinSource::parse_hex(b.0)).map(|sha256| crate::skin_store::mod_id(&SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256, partner: None })).collect()
+    BLOCKED.iter().flat_map(|b| ["nucleus", "local"].map(|from| format!("skins-{from}-{}", &b.0[..16]))).collect()
 }
 
 /// Why `src` is blocked, if it is (its main file's hash is in [`BLOCKED`]).
@@ -164,7 +164,7 @@ pub enum Decision {
 /// The decision for a peer's skin message.
 pub fn decide(msg: &SkinsMsg, installed: &dyn Fn(&SkinSource) -> bool, approved: &dyn Approved) -> Decision {
     let Some(src) = msg.skin.map(source_of) else { return Decision::Standard };
-    if blocked(&src).is_some() {
+    if src.is_local() || blocked(&src).is_some() {
         return Decision::Standard;
     }
     if installed(&src) {
@@ -226,17 +226,23 @@ pub fn own_from_env() -> Option<SkinSource> {
 }
 
 /// At the lock-in: what the Slippi wire carries for costume `color` of external character `ck` (the skin's retail
-/// `like` colour) and the local skin to announce (a shareable sourced skin only).
+/// `like` colour) and the skin this side shows in the match (sourced, its skeleton passed; [`announced`] says what the
+/// peer hears of it).
 pub fn at_lock(ck: u8, color: u8) -> (u8, Option<SkinSource>) {
     let wire = skins_host::RetailColorCK(ck as i32, color as i32).clamp(0, 255) as u8;
-    (wire, skins_host::ShownSourceCK(ck as i32, color as i32))
+    (wire, skins_host::OwnSourceCK(ck as i32, color as i32))
+}
+
+/// What a peer is told of our own skin: never a local one.
+fn announced(own: Option<&SkinSource>) -> Option<SkinWireId> {
+    own.filter(|s| !s.is_local()).map(wire_of)
 }
 
 /// This side's 0xDF for port `local_port` (0-based): sent only to a peer whose hello set the skins bit. True if sent.
 pub fn send_ours(cl: &mut melee_net::slippi::Client, local_port: u8, ck: u8, wire_colour: u8, own: Option<&SkinSource>) -> bool {
-    let m = SkinsMsg { version: melee_net::slippi::OUR_SKINS_VERSION, port: local_port, character: ck, colour: wire_colour, skin: own.map(wire_of) };
+    let m = SkinsMsg { version: melee_net::slippi::OUR_SKINS_VERSION, port: local_port, character: ck, colour: wire_colour, skin: announced(own) };
     let sent = cl.send_our_skins(&m);
-    eprintln!("skins: our skin message {} ({})", if sent { "sent" } else { "not sent: the peer does not announce skins" }, own.map_or("retail".to_string(), |s| s.short()));
+    eprintln!("skins: our skin message {} ({})", if sent { "sent" } else { "not sent: the peer does not announce skins" }, m.skin.map_or("retail".to_string(), |w| source_of(w).short()));
     sent
 }
 
@@ -335,7 +341,7 @@ mod tests {
         // the table is data: any hash in it, either case
         let up: &'static str = Box::leak(src(3, false).hex().to_uppercase().into_boxed_str());
         assert_eq!(blocked_in(&[(up, "why")], &src(3, false)), Some("why"));
-        assert_eq!(blocked_mod_ids(), ["skins-nucleus-37f5d409832a5578"]);
+        assert_eq!(blocked_mod_ids(), ["skins-nucleus-37f5d409832a5578", "skins-local-37f5d409832a5578"]);
         // every row is a full SHA-256
         for b in BLOCKED {
             assert!(SkinSource::parse_hex(b.0).is_some(), "{}", b.0);
@@ -362,6 +368,15 @@ mod tests {
     fn decide_unapproved_not_installed_standard() {
         assert_eq!(decide(&msg(Some(src(3, false))), &|_| false, &list(&[src(4, false)])), Decision::Standard);
         assert_eq!(decide(&msg(None), &|_| true, &list(&[])), Decision::Standard);
+    }
+
+    #[test]
+    fn a_local_skin_is_mine_alone() {
+        let mine = SkinSource::local([7; 32], None);
+        assert_eq!(announced(Some(&mine)), None);
+        assert_eq!(announced(Some(&src(1, false))), Some(wire_of(&src(1, false))));
+        // a peer that sends one anyway, even one installed here
+        assert_eq!(decide(&msg(Some(mine)), &|_| true, &list(&[])), Decision::Standard);
     }
 
     #[test]

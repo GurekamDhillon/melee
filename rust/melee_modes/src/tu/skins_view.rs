@@ -14,7 +14,8 @@ pub static mut RETAIL_COLOR: Option<fn(i32, i32) -> i32> = None;
 pub static mut ART_OPEN: Option<fn(i32, i32, i32) -> i32> = None;
 /// skins_host `NameCK`: a skin costume's own name (None: a retail colour).
 pub static mut NAME: Option<fn(i32, i32) -> Option<&'static str>> = None;
-/// skins_host `ShownSourceCK(..).is_some()`: the skin may leave this machine (sourced, skeleton verdict shareable).
+/// skins_host `OwnSourceCK(..).is_some()`: the skin's skeleton passed, so its wearer may show it online (sent to the
+/// other player only when it came from Nucleus).
 pub static mut ONLINE_SAFE: Option<fn(i32, i32) -> bool> = None;
 /// skins_host `generation()`: monotonically incremented whenever skin rows change.
 pub static mut GENERATION: Option<fn() -> u64> = None;

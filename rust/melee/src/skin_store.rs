@@ -417,36 +417,36 @@ fn installed_hashes(mods: &Path) -> std::collections::HashSet<String> {
 /// disk before the registry is built (the online match's setup, skin_exchange.rs). The registry still checks each one's
 /// bytes when it is built; a row that fails is not shown.
 pub fn installed_sources(mods: &Path) -> Vec<SkinSource> {
+    let dirs = std::fs::read_dir(mods).into_iter().flatten().flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.'));
+    dirs.flat_map(|e| costume_sources(&e.path())).flatten().collect()
+}
+
+/// The `source` of each costume in the skin mod at `dir` (None: a costume without a well-formed one).
+pub(crate) fn costume_sources(dir: &Path) -> Vec<Option<SkinSource>> {
     use melee_engine::skins_host::PartnerSource;
-    let mut v = Vec::new();
-    for e in std::fs::read_dir(mods).into_iter().flatten().flatten() {
-        if e.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let Ok(b) = melee_core::inlimits::read_capped(&e.path().join("mod.json"), 1 << 20) else { continue };
-        let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { continue };
-        let Some(Json::Arr(c)) = j.get("skin").and_then(|k| k.get("costumes")) else { continue };
-        for c in c {
-            let Some(src) = c.get("source") else { continue };
+    let Ok(b) = melee_core::inlimits::read_capped(&dir.join("mod.json"), 1 << 20) else { return Vec::new() };
+    let Ok(j) = Json::parse(&String::from_utf8_lossy(&b)) else { return Vec::new() };
+    let Some(Json::Arr(c)) = j.get("skin").and_then(|k| k.get("costumes")) else { return Vec::new() };
+    c.iter()
+        .map(|c| {
+            let src = c.get("source")?;
             let n = |k: &str| match src.get(k) {
-                Some(Json::Num(x)) if *x >= 1.0 && x.fract() == 0.0 => Some(*x as i64),
+                Some(Json::Num(x)) if *x >= 0.0 && x.fract() == 0.0 => Some(*x as i64),
                 _ => None,
             };
             let h = |k: &str| src.get(k).and_then(Json::str).and_then(SkinSource::parse_hex);
-            let (Some(m), Some(f), Some(sha)) = (n("nucleus_mod"), n("nucleus_file"), h("sha256")) else { continue };
             let partner = match (n("partner_file"), h("partner_sha256")) {
                 (Some(pf), Some(ps)) => Some(PartnerSource { nucleus_file: pf, sha256: ps }),
                 _ => None,
             };
-            v.push(SkinSource { nucleus_mod: m, nucleus_file: f, sha256: sha, partner });
-        }
-    }
-    v
+            Some(SkinSource { nucleus_mod: n("nucleus_mod")?, nucleus_file: n("nucleus_file")?, sha256: h("sha256")?, partner })
+        })
+        .collect()
 }
 
 /// The mod id a skin installs as.
 pub fn mod_id(src: &SkinSource) -> String {
-    format!("skins-nucleus-{}", install_key(src))
+    format!("skins-{}-{}", if src.is_local() { "local" } else { "nucleus" }, install_key(src))
 }
 
 /// The 16 hex digits an install is keyed on (its mod folder and its payload folder): the main file's SHA-256 alone,
@@ -1043,7 +1043,7 @@ mod tests {
         let mut reg = melee_engine::skins_host::Reg::default();
         let took = melee_engine::skins_host::read_text(&mut reg, &mod_id(&s), &mods.join(mod_id(&s)).join("files"), j.as_bytes(), &RegT);
         assert_eq!(took, 1, "{:?}", reg.log);
-        assert_eq!((reg.c[0].csp.as_str(), reg.c[0].stock.as_str()), (format!("skins/{key}/csp.gxtex").as_str(), format!("skins/{key}/stock.gxtex").as_str()));
+        assert_eq!((&reg.c[0].csp.as_ref().unwrap().1, &reg.c[0].stock.as_ref().unwrap().1), (&c, &k));
         // the cached provenance keeps the addresses: a second install asks the API nothing more
         let api = mock.count("/api/public/v1/mods/5040");
         st.install(&s).unwrap();
@@ -1228,6 +1228,7 @@ mod tests {
 
     #[test]
     fn install_key_covers_both_halves() {
+        assert_eq!(mod_id(&SkinSource::local([0xAB; 32], None)), "skins-local-abababababababab");
         let mock = Mock::start();
         let st = store("ic_key", &mock);
         let mods = st.mods.clone().unwrap();

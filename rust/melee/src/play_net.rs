@@ -1392,7 +1392,8 @@ fn mods_content_for(m: &crate::mods::Mods, order: &[usize], mode: melee_data::ne
 }
 
 /// Rule-4-shareable pure skin mods (no gameplay overrides, no geno.json, no non-`skins/` disc files) are cosmetic
-/// only and excluded from GD-netplay and spectate identity matching.
+/// only and excluded from GD-netplay and spectate identity matching. So is a pure mod of local skins, whatever its
+/// skeleton: two players with different old skins must still match, and neither may learn of the other's.
 fn is_excluded_skin_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool {
     let md = &m.set.mods[idx];
     if md.kind_str() != "skin" || !md.anim_overrides.is_empty() || !md.script_overrides.is_empty() {
@@ -1406,7 +1407,9 @@ fn is_excluded_skin_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) ->
     if root.join("geno.json").exists() || !m.files_in_skins_only(idx) {
         return false;
     }
-    crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
+    let own = crate::skin_store::costume_sources(&root);
+    let local = !own.is_empty() && own.iter().all(|s| s.is_some_and(|s| s.is_local()));
+    local || crate::skin_share::mod_is_shareable(&m.dir, &md.id_str(), iso)
 }
 
 /// Thaws the netplay content lock when the session's scope ends (normal end, error or unwind).
@@ -3648,19 +3651,22 @@ mod skin_identity_tests {
     fn shareable_pure_skins_are_excluded_from_mods_identity() {
         let d = std::env::temp_dir().join(format!("melee_skin_netid_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
-        let mk = |id: &str, rel_file: &str, bytes: &[u8]| {
+        let mk = |id: &str, rel_file: &str, bytes: &[u8], (nm, nf): (i64, i64)| {
             let md = d.join(id);
             let full = md.join("files").join(rel_file);
             std::fs::create_dir_all(full.parent().unwrap()).unwrap();
             std::fs::write(&full, bytes).unwrap();
             let sha = melee_engine::skins_host::hex32(&melee_data::sysfiles::sha256(bytes));
-            let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"{rel_file}\", \"like\": 0, \"source\": {{\"nucleus_mod\": 1, \"nucleus_file\": 2, \"sha256\": \"{sha}\"}}}}]}}}}");
+            let mj = format!("{{\"kind\": \"skin\", \"skin\": {{\"format\": 1, \"target\": {{\"retail\": \"fox\"}}, \"costumes\": [{{\"file\": \"{rel_file}\", \"like\": 0, \"source\": {{\"nucleus_mod\": {nm}, \"nucleus_file\": {nf}, \"sha256\": \"{sha}\"}}}}]}}}}");
             std::fs::write(md.join("mod.json"), mj).unwrap();
             sha
         };
-        let sha_ok = mk("skins-ok", "skins/ok/skin.dat", b"shareable-dat");
-        let sha_bad = mk("skins-bad", "skins/bad/skin.dat", b"local-dat");
-        let sha_disc = mk("skins-disc", "PlFxNr.dat", b"disc-dat");
+        let sha_ok = mk("skins-ok", "skins/ok/skin.dat", b"shareable-dat", (1, 2));
+        let sha_bad = mk("skins-bad", "skins/bad/skin.dat", b"local-dat", (1, 2));
+        let sha_disc = mk("skins-disc", "PlFxNr.dat", b"disc-dat", (1, 2));
+        // the same failing bytes as a local skin; and one that claims to be local but replaces a disc file
+        mk("skins-local-bad", "skins/bad/skin.dat", b"local-dat", (0, 0));
+        mk("skins-local-disc", "PlFxNr.dat", b"disc-dat", (0, 0));
         let mut cache = crate::skin_share::Cache::default();
         for sha in [&sha_ok, &sha_disc] {
             cache.entries.insert(sha.clone(), crate::skin_share::Entry { ok: true, note: "ok".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
@@ -3668,14 +3674,13 @@ mod skin_identity_tests {
         cache.entries.insert(sha_bad, crate::skin_share::Entry { ok: false, note: "fail".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
         cache.save(&d.join(".skins/verdicts.json"));
 
-        let args_ok = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-ok".into()];
-        assert_eq!(mods_identity_mode(&args_ok, melee_data::netid::Mode::Force).unwrap(), (0, "no mods".into()));
-
-        let args_bad = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-bad".into()];
-        assert_ne!(mods_identity_mode(&args_bad, melee_data::netid::Mode::Force).unwrap().0, 0);
-
-        let args_disc = vec!["--mods".into(), d.display().to_string(), "--enable".into(), "skins-disc".into()];
-        assert_ne!(mods_identity_mode(&args_disc, melee_data::netid::Mode::Force).unwrap().0, 0);
+        let hash = |id: &str| mods_identity_mode(&["--mods".into(), d.display().to_string(), "--enable".into(), id.into()], melee_data::netid::Mode::Force).unwrap();
+        for id in ["skins-ok", "skins-local-bad"] {
+            assert_eq!(hash(id), (0, "no mods".into()), "{id}");
+        }
+        for id in ["skins-bad", "skins-disc", "skins-local-disc"] {
+            assert_ne!(hash(id).0, 0, "{id}");
+        }
 
         let _ = std::fs::remove_dir_all(&d);
     }

@@ -20,6 +20,8 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 # PlCaBu.dat and PlMrNr.dat from your own disc>:
 #   looks    50 rounds of looks_rounds_pad.txt: both players' lists opened, skins installed and put on, a match and back;
 #            every list closes with nothing left, and the live game arena grows as it does without the list (64 KB)
+#   looks-frames  as frames, for the lists: the plain select, then both lists open under the first sync of 3000 mods, down and
+#            down, and five skins installed and put on; the pump, in which they join, stays under 1 ms every time
 #   start    Start is refused while a list is open, and starts a match once it is closed
 #   convert  three old skins become three slots, once; their folder stays as it is; `cosmetics unconvert` takes them out
 #   pair     two linked games (../netplay/play_pair.sh, css_pair.sh) whose skins differ: no refusal, no desync, and on the
@@ -40,7 +42,7 @@ card=${CARD:-$(dirname "$exe")/card}
 [ -d "$card/USA" ] || { echo "page_check: no memory card at CARD (a folder with USA/Card A)"; exit 2; }
 out=${OUT:-$repo/build/nucleus-page}
 mkdir -p "$out"; out=$(cd "$out" && pwd)
-checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand hidden looks start convert pair stages rotation effects live looks-online)
+checks=("$@"); [ ${#checks[@]} -gt 0 ] || checks=(rounds frames match norand hidden looks looks-frames start convert pair stages rotation effects live looks-online)
 rounds=${ROUNDS:-50}
 fast=--headless; [ "${WINDOWED:-0}" = 1 ] && fast=
 exe_banner page_check
@@ -83,13 +85,13 @@ closed_clean() { # LOG WHAT WANT, WHAT as in "WHAT: closed"
 to_portrait() { printf '90 0000 0 0\n18 0000 0 100\n20 0000 0 0\n3 0100 0 0\n30 0000 0 0\n6 0000 100 0\n10 0000 0 100\n20 0000 0 0\n3 0100 0 0\n60 0000 0 0\n19 0000 0 -100\n20 0000 0 0\n'; }
 play_looks() { # NAME FRAMES --headless|"" ENV...
   local n=$1 frames=$2 head=$3; shift 3
-  play "$n" 40 0 "$frames" "$head" MELEE_NUCLEUS_PAGE=0 MELEE_RETAIL_FIRST=2 "$@"
+  play "$n" "${SITE_MODS:-40}" "${SITE_SLOW:-0}" "$frames" "$head" MELEE_NUCLEUS_PAGE=0 MELEE_RETAIL_FIRST=2 "$@"
 }
 costumes() { local f; for f in PlFxNr PlMsBk PlCaBu PlMrNr; do [ -f "${COSTUMES:-}/$f.dat" ] || { bad "$1: no $f.dat in COSTUMES"; return 1; }; done; }
 stamp() { python -I -c "import sys; d = bytearray(open(sys.argv[1], 'rb').read()); d[0x14:0x18] = int(sys.argv[2]).to_bytes(4, 'big'); open(sys.argv[3], 'wb').write(d)" "$@"; } # a copy of its own
 
 for c in "${checks[@]}"; do
-  case "$c" in rounds|frames|match|hidden|looks|start|convert|pair) rm -rf "${out:?}/$c" ;; esac
+  case "$c" in rounds|frames|match|hidden|looks|looks-frames|start|convert|pair) rm -rf "${out:?}/$c" ;; esac
   case "$c" in
   rounds)
     d="$out/rounds"; mkdir -p "$d"; l="$d/run.log"
@@ -165,6 +167,17 @@ for c in "${checks[@]}"; do
     grown() { awk -v from=12 -v to=$((rounds - 1)) '/mem after/ {match($0, /after [0-9]+/); n = substr($0, RSTART + 6, RLENGTH - 6); match($0, /live [0-9]+/); v[n] = substr($0, RSTART + 5, RLENGTH - 5)} END {print v[to] - v[from]}' "$1"; }
     a=$(grown "$d/without.log"); b=$(grown "$l"); g=$((b - a))
     [ "$rounds" -gt 20 ] && [ "$b" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $b KB more after round $((rounds - 1)) than after round 12, $a KB without the list" || bad "live arena: $b KB more after round $((rounds - 1)) than after round 12, $a KB without the list (want 64 KB apart at most, and ROUNDS over 20)"
+    ;;
+  looks-frames)
+    costumes looks-frames || continue
+    d="$out/looks-frames"; mkdir -p "$d/mods"; l="$d/run.log"
+    # five times: down to one of the site's Fox skins, A, and on while it installs
+    { to_portrait; printf '1020 0000 0 0\n3 0100 0 0\n200 0000 0 0\n'
+      for _ in $(seq 5); do for n in $(seq 40); do printf '3 0004 0 0\n9 0000 0 0\n'; [ "$n" = 10 ] && printf '3 0100 0 0\n150 0000 0 0\n'; done; done; } >"$d/pad.txt"
+    SITE_MODS=3000 SITE_SLOW=300 play_looks looks-frames 5600 "" MELEE_PROFILE=1 MELEE_PROFILE_DIR="$d/prof" MELEE_WINDOW_OFFSCREEN=0 ${GPUCACHE:+MELEE_GPUCACHE="$GPUCACHE"}
+    n=$(ls "$d/mods" | grep -c "^skins-nucleus-"); [ "$n" -ge 5 ] && ok "$n skins joined" || bad "$n skins joined, want 5"
+    grep -aq "nucleus: sync done: 3000 mods" "$l" && ok "the first sync (3000 mods) ran under the lists" || bad "the first sync did not finish"
+    python "$here/page_frames.py" "$l" "$d/prof" "${SLACK_MS:-0.5}" css || fail=1
     ;;
   start)
     costumes start || continue

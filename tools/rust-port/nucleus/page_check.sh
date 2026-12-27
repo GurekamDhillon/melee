@@ -16,8 +16,8 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #   norand   the sources of the page and the list never call the game's random numbers
 # The looks list of the character select (MELEE_LOOKS=1). These need COSTUMES=<folder with PlFxNr.dat, PlMsBk.dat,
 # PlCaBu.dat and PlMrNr.dat from your own disc>:
-#   looks    50 rounds of looks_rounds_pad.txt: both players' lists opened, skins installed, put on and taken off, a match and
-#            back; every list closes with nothing left, and the live game arena grows as it does without the list (64 KB)
+#   looks    50 rounds of looks_rounds_pad.txt: both players' lists opened, skins installed and put on, a match and back;
+#            every list closes with nothing left, and the live game arena grows as it does without the list (64 KB)
 #   start    Start is refused while a list is open, and starts a match once it is closed
 #   convert  three old skins become three slots, once; their folder stays as it is; `cosmetics unconvert` takes them out
 #   pair     two linked games (../netplay/play_pair.sh, css_pair.sh) whose skins differ: no refusal, no desync, and on the
@@ -74,13 +74,6 @@ closed_clean() { # LOG WHAT WANT, WHAT as in "WHAT: closed"
   all=$(grep -ac "^$2: closed" "$1"); left=$(grep -a "^$2: closed" "$1" | grep -vc ", gobjs 0, texts 0")
   if [ "$all" = "$3" ] && [ "$left" = 0 ]; then ok "$2: closed $all times, nothing left"; else bad "$2: closed $all times (want $3), $left with something left"; fi
 }
-
-arena() { # LOG OPEN: the last memory sample before OPEN comes for round N + 1
-  live() { awk -v r="$2" -v o="$3" '$0 ~ o {n++; if (n == r + 1) exit} /mem after/ {match($0, /live [0-9]+ KB/); v = substr($0, RSTART + 5, RLENGTH - 8)} END {print v + 0}' "$1"; }
-  local a b g
-  a=$(live "$1" 10 "$2"); b=$(live "$1" "$rounds" "$2"); g=$((b - a))
-  [ "$rounds" -gt 10 ] && [ "$a" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $a KB after round 10, $b KB after round $rounds" || bad "live arena: $a KB after round 10, $b KB after round $rounds (want 64 KB apart at most, and ROUNDS over 10)"
-}
 # the VS select: both players take HMN and pick (Fox, Ice Climbers), and their hands go down to their portraits
 to_portrait() { printf '90 0000 0 0\n18 0000 0 100\n20 0000 0 0\n3 0100 0 0\n30 0000 0 0\n6 0000 100 0\n10 0000 0 100\n20 0000 0 0\n3 0100 0 0\n60 0000 0 0\n19 0000 0 -100\n20 0000 0 0\n'; }
 play_looks() { # NAME FRAMES --headless|"" ENV...
@@ -103,7 +96,10 @@ for c in "${checks[@]}"; do
     closed_clean "$l" "nucleus page" $((rounds * 3)); closed_clean "$l" "nucleus options" "$rounds"; closed_clean "$l" "nucleus search" "$rounds"
     n=$(grep -ac "the page had its answer" "$l")
     [ "$n" -ge "$rounds" ] && ok "the page had $n answers" || bad "the page had only $n answers: the rounds did not see the mods"
-    arena "$l" "^nucleus page: open"
+    # the last sample on the main menu after a round: the one before the next visit
+    live() { awk -v r="$1" '/^nucleus page: open/ {n++; if (n == r + 1) exit} /mem after/ {match($0, /live [0-9]+ KB/); v = substr($0, RSTART + 5, RLENGTH - 8)} END {print v + 0}' "$l"; }
+    a=$(live 10); b=$(live "$rounds"); g=$((b - a))
+    [ "$rounds" -gt 10 ] && [ "$a" -gt 0 ] && [ "${g#-}" -le 64 ] && ok "live arena: $a KB after round 10, $b KB after round $rounds" || bad "live arena: $a KB after round 10, $b KB after round $rounds (want 64 KB apart at most, and ROUNDS over 10)"
     ;;
   frames)
     d="$out/frames"; mkdir -p "$d"; l="$d/run.log"
@@ -145,6 +141,7 @@ for c in "${checks[@]}"; do
     closed_clean "$l" "looks" $((rounds * 2 + 2))
     n=$(grep -ac ": scene vs " "$l"); [ "$n" = "$rounds" ] && ok "$n matches" || bad "$n matches, want $rounds"
     n=$(ls "$d/mods" | grep -c "^skins-nucleus-"); [ "$n" -ge 2 ] && ok "$n skins installed from the list" || bad "$n skins installed from the list, want 2 or more"
+    n=$(grep -ac "loads skin costume" "$l"); [ "$n" -ge $((rounds * 9 / 10)) ] && ok "$n matches with a skin worn" || bad "$n matches with a skin worn, want $((rounds * 9 / 10))"
     ! grep -aq "Memory Empty" "$l" && ok "the select's text memory held" || bad "Memory Empty"
     grown() { awk -v from=12 -v to=$((rounds - 1)) '/mem after/ {match($0, /after [0-9]+/); n = substr($0, RSTART + 6, RLENGTH - 6); match($0, /live [0-9]+/); v[n] = substr($0, RSTART + 5, RLENGTH - 5)} END {print v[to] - v[from]}' "$1"; }
     a=$(grown "$d/without.log"); b=$(grown "$l"); g=$((b - a))
@@ -157,7 +154,7 @@ for c in "${checks[@]}"; do
     { to_portrait; printf '60 0000 -100 0\n8 0000 100 0\n10 0000 0 0\n3 0100 0 0\n60 0000 0 0\n3 1000 0 0\n120 0000 0 0\n3 0200 0 0\n60 0000 0 0\nuntil 2 1000 3 60\n700 0000 0 0\n'; } >"$d/pad.txt"
     play_looks start 2600 "$fast" MELEE_TURBO=1
     closed_clean "$l" "looks" 1
-    awk '/^looks: closed/ {c = 1} /: scene sss / {exit c ? 0 : 1}' "$l" && ok "Start waited for the list" || bad "the stage select came with a list open"
+    awk '/^looks: closed \(B\)/ {c = 1} /: scene sss / {exit c ? 0 : 1}' "$l" && ok "Start waited for the list" || bad "the stage select came with a list open"
     n=$(grep -aoE "scene vs age [0-9]+" "$l" | awk '{if ($4 > m) m = $4} END {print m + 0}')
     [ "$n" -ge 600 ] && ok "the match ran $n frames" || bad "the match ran $n frames, want 600"
     ;;
@@ -182,9 +179,9 @@ for c in "${checks[@]}"; do
     for w in host guest; do stamp "$COSTUMES/PlMrNr.dat" $((${#w} + 10)) "$d/$w/Cosmetics/skins/plmrnr/$w.dat"; done
     for n in 1 2; do stamp "$COSTUMES/PlMrNr.dat" $((n + 20)) "$d/host/Cosmetics/skins/plmrnr/more$n.dat"; done
     side() { echo "MELEE_LOOKS=1 MELEE_MODS_DIR=$d/$1/mods MELEE_COSMETICS_DIR=$d/$1/Cosmetics MELEE_SKIN_PLMRNR=$1"; }
-    export MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_NO_BROWSER=1 MELEE_LADDER_ISSUER=http://127.0.0.1:9 MELEE_SKIN_SEEDS=0
+    export MELEE_LADDER_API_LOOPBACK=9 MELEE_LADDER_NO_BROWSER=1 MELEE_LADDER_ISSUER=http://127.0.0.1:9 MELEE_LADDER_ACCOUNT="$d/none.json" MELEE_SKIN_SEEDS=0
     # the first launch converts; the pairs are played with both sides' skins there
-    for w in host guest; do printf '600 0000 0 0\n' >"$d/$w/pad.txt"; mkdir -p "$out/pair/$w"; (cd "$d/$w" && env $(side "$w") MELEE_CARD=0 MELEE_RETAIL_FIRST=2 MELEE_PAD_SCRIPT="$d/$w/pad.txt" MELEE_LADDER_ACCOUNT="$d/none.json" MELEE_VOLUME=0 "$exe" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio --headless --max-frames 600 >"$d/$w/first.log" 2>&1)
+    for w in host guest; do printf '600 0000 0 0\n' >"$d/$w/pad.txt"; mkdir -p "$out/pair/$w"; (cd "$d/$w" && env $(side "$w") MELEE_CARD=0 MELEE_RETAIL_FIRST=2 MELEE_PAD_SCRIPT="$d/$w/pad.txt" MELEE_VOLUME=0 "$exe" play --iso "$GW_ISO_VANILLA" --skip-intro --no-audio --headless --max-frames 600 >"$d/$w/first.log" 2>&1)
       n=$(ls "$d/$w/mods" | grep -c "^skins-local-"); [ "$n" -ge 1 ] && ok "$w: $n skins of its own" || bad "$w: no skin of its own"; done
     EXE="$exe" NP_SCRATCH="$d" NP_TIME_SECS=30 NP_MATCH_HOST=mario,31 NP_MATCH_GUEST=mario NP_HOST_ENV="$(side host)" NP_GUEST_ENV="$(side guest)" bash "$here/../netplay/play_pair.sh" room 20 0 --headless --no-audio >"$d/room.log" 2>&1 && ok "a room: $(grep "with different hashes" "$d/room.log")" || bad "a room (see $d/room.log)"
     EXE="$exe" NP_SCRATCH="$d" NP_CSS_STAGES=bf,fd NP_CSS_X=21 NP_HOST_ENV="$(side host)" NP_GUEST_ENV="$(side guest)" bash "$here/../netplay/css_pair.sh" select 20 0 --headless --no-audio >"$d/select.log" 2>&1 && ok "the shared select: $(grep "with different hashes" "$d/select.log")" || bad "the shared select (see $d/select.log)"

@@ -610,6 +610,16 @@ impl<'a> Pair<'a> {
     }
 }
 
+/// How many points, models, splines, lights, shadows and materials a stage has (`map_head`). It tells the stages apart, but
+/// for Stadium's shapes and a few that no match is played on. None: the game cannot load the file as a stage.
+pub(crate) fn counts(file: &[u8]) -> Option<[u32; 6]> {
+    let arc = Archive::parse(file).ok()?;
+    let root = |name: &str| arc.roots.iter().find(|r| r.0 == name).map(|r| r.1);
+    let head = root("coll_data").and(root("grGroundParam")).and(root("map_head"))?;
+    let counts: Vec<u32> = (0..6).filter_map(|k| arc.word(head + 8 * k + 4).ok()).collect();
+    counts.try_into().ok()
+}
+
 /// The same bytes, and every pointer leads to a block that is the same, wherever the blocks sit in their files.
 pub(crate) fn same_graph(a: &Archive, at_a: u32, b: &Archive, at_b: u32) -> bool {
     let (Ok(a), Ok(b)) = (File::new(a), File::new(b)) else { return false };
@@ -732,7 +742,7 @@ pub(crate) mod tests {
         blocks: Vec<(&'static str, Vec<u8>)>,
         /// (block, place in it, block it leads to)
         ptrs: Vec<(&'static str, usize, &'static str)>,
-        names: Vec<(&'static str, &'static str)>,
+        pub(crate) names: Vec<(&'static str, &'static str)>,
         /// A word of the picture leads into this block. For the engine a table ends there.
         inner: Option<(&'static str, u32)>,
     }

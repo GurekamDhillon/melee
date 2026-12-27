@@ -4,6 +4,7 @@
 
 use super::mnevent::ext::{GObj_Create, GObj_InitUserData, HSD_GObjFree, HSD_GObjProc_RemoveProc, HSD_GObj_SetupProc, HSD_JObjClearFlagsAll, HSD_JObjSetFlagsAll};
 use super::mnmain::{line_sis, mn_804D6BB4};
+use super::nucleus_page::fit;
 use core::ptr::null_mut;
 use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_CurrentInvokedProc};
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6754, HSD_SisLib_803A67EC, HSD_SisLib_803A6B98, HSD_SisLib_803A70A0};
@@ -260,6 +261,19 @@ pub(super) fn width(s: &str) -> f32 {
     w as f32
 }
 
+/// A text whose box is too narrow is squeezed to this much of its width at most.
+const SQUEEZE: f32 = 0.62;
+
+/// `s` as a text of `font` shows it in `room` menu units, and the font for it: the letters get smaller, down to `least`;
+/// then the text's box (`room / font` wide, `default_fitting`) squeezes them; then it is cut.
+pub(super) fn fit_text(s: &str, room: f32, font: f32, least: f32) -> (String, f32) {
+    let whole = fit(s, 80);
+    let font = font.min(room / width(&whole).max(1.0)).max(least); // semantics: allow(menu drawing)
+    let fits = |t: &String| width(t) * font * SQUEEZE <= room;
+    let n = whole.len();
+    (std::iter::once(whole).chain((1..n).rev().map(|n| fit(s, n))).find(fits).unwrap_or_default(), font)
+}
+
 /// The description bar's line, in the scale of its text.
 pub(super) const LINE_W: f32 = 364.68332 * 256.0 / 179.0;
 
@@ -335,6 +349,19 @@ mod tests {
         assert_eq!(width("AA"), 2.0 * width("A"));
         assert!(width("i") < width("W"));
         assert!(width("Fighters") < 8.0 * 32.0);
+    }
+
+    #[test]
+    fn smaller_then_squeezed_then_cut() {
+        let s = "Monochrome Animelee";
+        let w = width(s) * 0.04;
+        assert_eq!(fit_text(s, w, 0.04, 0.03), (s.into(), 0.04));
+        let (t, font) = fit_text(s, w * 0.8, 0.04, 0.03);
+        assert!(t == s && font > 0.03 && font < 0.04);
+        assert_eq!(fit_text(s, w * 0.75 * 0.63, 0.04, 0.03), (s.into(), 0.03));
+        let (t, font) = fit_text(s, w * 0.75 * 0.6, 0.04, 0.03);
+        assert!(t.starts_with("Monochrome") && t.ends_with("...") && font == 0.03);
+        assert_eq!(fit_text(s, w * 0.63, 0.04, 0.04), (s.into(), 0.04)); // letters of one size
     }
 
     #[test]

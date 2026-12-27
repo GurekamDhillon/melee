@@ -261,6 +261,8 @@ pub fn line(l: &Look, room: &Room) -> String {
     let mark = if l.safe { "ONLINE SAFE" } else { "OFFLINE ONLY" };
     let by = if l.by.is_empty() { String::new() } else { format!("by {}", nucleus_page::fit(&l.by, 20)) };
     match &l.state {
+        // its row says "On" where the others have their colour
+        State::Worn(_) if !l.colour.is_empty() => format!("{}, {mark}\nA: take off", l.colour),
         State::Worn(_) => format!("{mark}\nA: take off"),
         State::Have(_) => format!("{mark}\nA: wear"),
         State::Broken(why) => nucleus_page::fit(why, 60),
@@ -506,7 +508,7 @@ mod tests {
     fn what_a_does() {
         for (s, act, says) in [
             (State::Have(5), Act::Wear(5), "ONLINE SAFE\nA: wear"),
-            (State::Worn(5), Act::TakeOff, "ONLINE SAFE\nA: take off"),
+            (State::Worn(5), Act::TakeOff, "Red, ONLINE SAFE\nA: take off"),
             (State::Get, Act::Install(1), "by Ann\nA: install"),
             (State::Part(2, 5), Act::Install(1), "2 of 5 are here\nA: install"),
             (busy(S::Failed), Act::Install(1), "It could not be installed. Press A to try again."),
@@ -516,7 +518,7 @@ mod tests {
             let l = look(s);
             assert_eq!((on_a(&l, &ROOM, &|_| true), line(&l, &ROOM)), (act, says.to_string()));
         }
-        assert!(line(&Look { safe: false, ..look(State::Worn(5)) }, &ROOM).starts_with("OFFLINE ONLY"));
+        assert!(line(&Look { safe: false, colour: "", ..look(State::Worn(5)) }, &ROOM).starts_with("OFFLINE ONLY"));
     }
 
     #[test]

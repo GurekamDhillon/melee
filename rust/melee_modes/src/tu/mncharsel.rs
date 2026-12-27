@@ -1812,7 +1812,7 @@ static mut SKIN_SHOWN: [(i32, i32); 4] = [(-1, -1); 4];
 static mut PLATE_AT: [(f32, f32, f32, f32); 4] = [(0.0, 0.0, 0.0, 0.0); 4];
 /// The door name text's font (mnCharSel's tag setup), the skin name's and the mark's.
 const PLATE_FONT: (f32, f32) = (0.058, 0.055);
-const SKIN_NAME_FONT: (f32, f32) = (0.042, 0.042);
+const SKIN_NAME_FONT: f32 = 0.042;
 const SKIN_MARK_FONT: (f32, f32) = (0.030, 0.030);
 /// The skin name sits this much lower than the fighter name's origin (world units, +y down), the mark this much above.
 const SKIN_NAME_DY: f32 = 0.35;
@@ -1940,11 +1940,14 @@ unsafe fn mnCharSel_SkinPlate(door_idx: i32, ck: i32, costume: i32) {
     let name = if ck >= 0 && !td.is_null() && (*td).use_tag == 0 && (*door(d)).p_kind != 3 { super::skins_view::name(ck, costume) } else { None };
     match name {
         Some(n) if !text.is_null() => {
+            let (x, y, z, cx) = PLATE_AT[d];
+            let room = 2.0 * cx * PLATE_FONT.0;
+            let (n, font) = super::menu_parts::fit_text(&n, room, SKIN_NAME_FONT, SKIN_NAME_FONT * 0.75);
             let n = std::ffi::CString::new(n).unwrap_or_default();
             // same centre, smaller: the origin moves by the centre's offset at the two fonts
-            let (x, y, z, cx) = PLATE_AT[d];
-            text_font(text, SKIN_NAME_FONT.0, SKIN_NAME_FONT.1);
-            text_pos(text, x + cx * (PLATE_FONT.0 - SKIN_NAME_FONT.0), y + SKIN_NAME_DY, z);
+            text_font(text, font, font);
+            (*text).box_size_x = room / font; // semantics: allow(menu drawing)
+            text_pos(text, x + cx * (PLATE_FONT.0 - font), y + SKIN_NAME_DY + 16.0 * (SKIN_NAME_FONT - font), z);
             ext::HSD_SisLib_803A70A0(text, 0, c"%s".as_ptr(), &[Va::P(n.as_ptr().cast())]);
             SKIN_NAMED[d] = true;
             if !mark.is_null() {
@@ -1957,8 +1960,9 @@ unsafe fn mnCharSel_SkinPlate(door_idx: i32, ck: i32, costume: i32) {
         }
         _ => {
             if SKIN_NAMED[d] && !text.is_null() {
-                let (x, y, z, _) = PLATE_AT[d];
+                let (x, y, z, cx) = PLATE_AT[d];
                 text_font(text, PLATE_FONT.0, PLATE_FONT.1);
+                (*text).box_size_x = 2.0 * cx;
                 text_pos(text, x, y, z);
             }
             SKIN_NAMED[d] = false;

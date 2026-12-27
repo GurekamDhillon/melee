@@ -4,10 +4,9 @@
 #![allow(non_snake_case, static_mut_refs)]
 
 use super::looks::{Row, LINES};
-use super::menu_parts::{gobj_free, gobj_new, joint_no, show, text_on, texts_free, width, wrap_to, Cursor, DIM, WHITE};
+use super::menu_parts::{fit_text, gobj_free, gobj_new, joint_no, show, text_on, texts_free, width, wrap_to, Cursor, DIM, WHITE};
 use super::mnevent::ext::{GObj_SetupGXLink, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint};
 use super::mnnucleus::{joint, keep, quads, tint_list, HILITE_COLOR};
-use super::nucleus_page::fit;
 use core::ptr::{addr_of_mut, null_mut};
 use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
 use melee_runtime::tu::hsd_3A64::{HSD_SisLib_803A6B98, HSD_SisLib_803A6B98_bytes, HSD_SisLib_803A70A0, HSD_SisLib_803A74F0};
@@ -45,8 +44,6 @@ const TITLE_FONT: f32 = 0.046;
 const ROW_FONT: f32 = 0.040;
 const TAG_FONT: f32 = 0.028;
 const HELP_FONT: f32 = 0.034;
-/// A name is squeezed to this much of its width at most, then cut.
-const SQUEEZE: f32 = 0.7;
 /// Behind the plate, which lets half of what it covers through.
 const BACKING: [u8; 4] = [0, 0, 0, 225];
 /// The name list opens and closes over ten frames.
@@ -203,21 +200,18 @@ impl List {
             }
             let Row { name, right, dim } = &new.0;
             let tag = if right.is_empty() { 0.0 } else { width(right) * TAG_FONT + TAG_GAP };
-            let room = (wide - tag) / ROW_FONT;
-            (*t).box_size_x = room;
-            HSD_SisLib_803A70A0(t, 0, Some(&cut(name, room / SQUEEZE)));
+            line(t, name, wide - tag, ROW_FONT);
             HSD_SisLib_803A74F0(t, 0, if *dim { &DIM } else { &WHITE });
             HSD_SisLib_803A70A0(self.rights, i as i32, Some(right));
             HSD_SisLib_803A74F0(self.rights, i as i32, if new.2 { &WHITE } else { &YELLOW }); // yellow is lost on the highlight
             *was = new;
         }
         if self.shown.help != help {
-            let room = (self.at.width - PAD_LEFT - PAD_RIGHT) / HELP_FONT;
-            let two = wrap_to(help, room);
+            let room = self.at.width - PAD_LEFT - PAD_RIGHT;
+            let two = wrap_to(help, room / HELP_FONT);
             let mut lines = two.lines();
             for t in self.help {
-                (*t).box_size_x = room;
-                HSD_SisLib_803A70A0(t, 0, Some(&lines.next().map_or(String::new(), |l| cut(l, room / SQUEEZE))));
+                line(t, lines.next().unwrap_or_default(), room, HELP_FONT);
             }
             self.shown.help = help.into();
         }
@@ -232,10 +226,8 @@ impl List {
     }
 }
 
-/// `s` as the font draws it, cut to `room` of the font's units.
-fn cut(s: &str, room: f32) -> String {
-    if s.is_empty() {
-        return String::new();
-    }
-    (1..=s.len().min(40)).rev().map(|n| fit(s, n)).find(|t| width(t) <= room).unwrap_or_default()
+/// Write `s` into a text of one line, `room` wide.
+unsafe fn line(t: *mut HSD_Text, s: &str, room: f32, font: f32) {
+    (*t).box_size_x = room / font; // semantics: allow(menu drawing)
+    HSD_SisLib_803A70A0(t, 0, Some(&if s.is_empty() { String::new() } else { fit_text(s, room, font, font).0 }));
 }

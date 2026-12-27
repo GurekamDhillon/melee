@@ -151,6 +151,8 @@ impl Status {
     pub fn tag(&self) -> String {
         match self.state {
             State::Waiting => "Waiting",
+            // not every download says how long it is
+            State::Running(0) => "Loading",
             State::Running(p) => return p.to_string(),
             State::Failed => "Failed",
             State::On | State::Offline => "Installed",
@@ -167,6 +169,7 @@ impl Status {
     pub fn sentence(&self) -> String {
         let (is, keys) = match self.state {
             State::Waiting => ("Waiting to install.", "A: cancel."),
+            State::Running(0) => return format!("{}. A: stop.", self.tag()),
             State::Running(p) => return format!("Installing, {p} percent. A: stop."),
             State::Failed => ("It could not be installed.", "Press A to try again."),
             State::On => ("Installed.", "A: turn off. X: remove."),
@@ -532,6 +535,8 @@ mod tests {
             ("Not loaded", "Not usable. A: turn off. X: remove."),
         ];
         assert_eq!(seen, want.map(|(a, b)| (a.to_string(), b.to_string())));
+        p.take(with(&p, State::Running(0), ""));
+        assert_eq!((p.status_of(p.selected().unwrap()).unwrap().tag(), p.status()), ("Loading".into(), "Fox, by Someone. 1234 downloads.\nLoading. A: stop.".into()));
         p.take(with(&p, State::Failed, "The disk is full."));
         assert_eq!(p.status(), "The disk is full. Press A to try again.");
         p.take(with(&p, State::OnNext, "2 of 3 (100%) installed."));

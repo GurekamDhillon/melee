@@ -3,9 +3,10 @@
 #![allow(static_mut_refs, clippy::missing_safety_doc)]
 
 use super::menu_rows::{host, Start};
-use super::mnnucleus_search::{type_for, Typing, CONFIRM_KEYS};
+use super::mnnucleus_search::{type_for, Typing, CONFIRM_KEYS, TYPIST};
+use super::name_keyboard::Typist;
 use super::mnrows::{self, Head, Line, Screen, Then};
-use melee_types::SEL_MAIN_1P;
+use melee_types::{Vec2, SEL_MAIN_1P};
 use std::sync::Arc;
 
 static DIRECT: Screen = Screen {
@@ -15,8 +16,7 @@ static DIRECT: Screen = Screen {
     head: || Head::Words("Direct Connection".into(), String::new()),
     lines,
     press: |_, line| unsafe {
-        ROW = line.key.parse().unwrap_or(0);
-        if ROW == 0 {
+        if pick(line) == 0 {
             return if start(Start::Host) { Then::Stay } else { Then::Refused };
         }
         type_for(&KEYS, &ADDRESS);
@@ -25,10 +25,16 @@ static DIRECT: Screen = Screen {
     back: None,
 };
 
-/// The row picked last, what was typed for it, kept for the next try, and why the host refused that: the row's line until then.
+/// The row picked last, and why the host refused it: the row's line until the next pick.
 static mut ROW: usize = 0;
-static mut ADDRESS: String = String::new();
 static mut REFUSED: Option<&str> = None;
+/// What was typed for Join or Spectate, kept for the next try of either.
+static mut ADDRESS: String = String::new();
+
+unsafe fn pick(line: &Line) -> usize {
+    (ROW, REFUSED) = (line.key.parse().unwrap_or(0), None);
+    ROW
+}
 
 pub(super) static KEYS: Typing = Typing {
     blank: ':',
@@ -45,6 +51,7 @@ pub(super) static KEYS: Typing = Typing {
         }
         mnrows::open(&DIRECT, ROW, 0x18); // the keyboard takes a little longer to go than a menu
     },
+    who: Typist { field: 21, pitch: 0.19, font: Vec2 { x: 0.015, y: 0.038 }, ..TYPIST },
 };
 
 /// The menu's row was picked.
@@ -74,8 +81,30 @@ fn lines() -> Arc<Vec<Line>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::menu_rows::tests::{switch, CLOSED};
     use super::super::mnnucleus_search::tests::{chars, real_keys_for};
     use super::*;
+
+    /// Why the host refused stands in the row that was picked, until the next pick.
+    #[test]
+    fn a_refusal_stays_in_its_row() {
+        switch(true);
+        CLOSED.set(Some("No."));
+        let told = || lines().iter().map(|l| l.help == "No.").collect::<Vec<_>>();
+        unsafe {
+            pick(&lines()[2]);
+            assert!(!start(Start::Spectate("AB23".into())));
+            assert_eq!(told(), [false, false, true]);
+            pick(&lines()[1]);
+            assert_eq!(told(), [false; 3]);
+        }
+    }
+
+    /// The longest address with a port is read whole before it is confirmed.
+    #[test]
+    fn the_whole_address_shows() {
+        assert!("255.255.255.255:65535".len() <= KEYS.who.field);
+    }
 
     /// Letters, digits and `.-:`, which `code_ok` takes (browser.rs in `melee`). The rest is refused aloud.
     #[test]

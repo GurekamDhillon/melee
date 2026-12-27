@@ -220,7 +220,7 @@ pub(super) mod tests {
     thread_local! {
         pub static SWITCH: Cell<Option<bool>> = const { Cell::new(None) };
         static LAB: Cell<bool> = const { Cell::new(true) };
-        static CLOSED: Cell<Option<&'static str>> = const { Cell::new(None) };
+        pub static CLOSED: Cell<Option<&'static str>> = const { Cell::new(None) };
         static STARTS: Cell<u32> = const { Cell::new(0) };
         pub static HEARD: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
     }
@@ -229,9 +229,9 @@ pub(super) mod tests {
         HEARD.with_borrow_mut(|h| h.push(id));
     }
 
-    fn switch(on: bool) {
+    pub fn switch(on: bool) {
         SWITCH.set(Some(on));
-        set_host(Host { start: |_| Ok(STARTS.set(STARTS.get() + 1)), closed: || CLOSED.get(), codes: || false, lab: || LAB.get(), read_replays: |_| (), replays: || None });
+        set_host(Host { start: |_| CLOSED.get().map_or_else(|| Ok(STARTS.set(STARTS.get() + 1)), Err), closed: || CLOSED.get(), codes: || false, lab: || LAB.get(), read_replays: |_| (), replays: || None });
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub struct Typing {
     pub light: i32,                             // the main menu row the page is behind
     pub line: fn(i32) -> Option<&'static [u8]>, // our words in the bar for a key; None: the disc's
     pub done: unsafe fn(Option<String>),        // the text; None: the keyboard was left
+    pub who: Typist,                            // TYPIST, with the size of the page's text
 }
 
 pub const SEARCH_MAX: usize = 24;
@@ -34,6 +35,7 @@ static SEARCH: Typing = Typing {
     light: NUCLEUS_SEL,
     line: |key| CONFIRM_KEYS.contains(&key).then_some(b"Search for this."),
     done: |text| unsafe { reopen(answer(LAST.clone().unwrap_or_default(), text), 0x14) },
+    who: TYPIST,
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -66,7 +68,7 @@ fn glyph_key(glyph: &[u8]) -> Option<Key> {
         '\u{3000}' => Some(Key::Space),
         '\u{ff0d}' => Some(Key::Char('-')),
         '\u{ff0e}' => Some(Key::Char('.')),
-        ' ' | '-' | '.' | ':' => Some(Key::Char(c)),
+        _ if c.is_ascii_alphanumeric() || " -.:".contains(c) => Some(Key::Char(c.to_ascii_uppercase())),
         _ => super::slippi_online::glyph_to_code_char(glyph).map(|c| Key::Char(c as char)),
     }
 }
@@ -80,10 +82,6 @@ fn searched(text: &str) -> String {
 fn typed(text: &str) -> String {
     text.chars().filter(char::is_ascii).take(SEARCH_MAX).collect::<String>().to_ascii_uppercase()
 }
-
-/// The name field shows this many characters, this many name slots apart.
-const FIELD: usize = 12;
-const PITCH: f32 = 0.3;
 
 /// What is being typed.
 struct Entry {
@@ -103,7 +101,7 @@ static mut ENTRY: Option<Entry> = None;
 /// The keyboard's object, until the engine destroys it.
 static mut KEYBOARD: *mut HSD_GObj = null_mut();
 
-static TYPIST: Typist = Typist {
+pub const TYPIST: Typist = Typist {
     key: |glyph| {
         let (Some(e), Some(k)) = (unsafe { ENTRY.as_mut() }, glyph_key(glyph)) else { return Press::Refused };
         match type_key(e.t, &mut e.text, k) {
@@ -119,8 +117,8 @@ static TYPIST: Typist = Typist {
     text: || unsafe { ENTRY.as_ref() }.map_or(&[], |e| e.text.as_bytes()),
     ready: || true,
     leave: left,
-    field: FIELD,
-    pitch: PITCH,
+    field: 12,
+    pitch: 0.3,
     font: Vec2 { x: 0.022, y: 0.044 },
 };
 
@@ -156,7 +154,7 @@ pub unsafe fn type_for(t: &'static Typing, text: &str) {
     mn_804D6BC8.cooldown = 5;
     mn_804A04F0.entering_menu = 1;
     ENTRY = Some(Entry { t, text: text.into(), left: None });
-    name_keyboard::begin(&TYPIST);
+    name_keyboard::begin(&t.who);
     name_keyboard::from_names();
     HSD_GObjFree(super::mnname::mnName_804D6BF8);
     KEYBOARD = super::mnnamenew::mnNameNew_804D6C08;
@@ -213,12 +211,11 @@ pub unsafe fn caret(keyboard: *mut HSD_GObj) {
     let Some(e) = ENTRY.as_ref().filter(|_| active()) else { return };
     let data = (*keyboard).user_data as *mut NameNewEntry;
     let slot = |i: usize| (*((*data).jobjs[14 + i] as *mut HSD_JObj)).translate.x;
-    let j = (*data).jobjs[13] as *mut HSD_JObj;
-    let at = e.text.len().min(FIELD) as f32 + 0.3;
-    super::hsd::HSD_JObjSetTranslateX(j, slot(0) + (slot(1) - slot(0)) * PITCH * at);
-    super::hsd::HSD_JObjSetScaleX(j, CARET_W);
+    let (j, who) = ((*data).jobjs[13] as *mut HSD_JObj, &e.t.who);
+    let at = e.text.len().min(who.field) as f32 + 0.3;
+    super::hsd::HSD_JObjSetTranslateX(j, slot(0) + (slot(1) - slot(0)) * who.pitch * at);
+    super::hsd::HSD_JObjSetScaleX(j, who.pitch * 4.0 / 3.0);
 }
-const CARET_W: f32 = 0.4;
 
 /// Once a frame from the menu scene: report when the keyboard is gone.
 pub unsafe fn tick() {
@@ -338,7 +335,7 @@ pub(super) mod tests {
             super::super::mnmain::ext::H_lbAudioAx_80024030 = Some(heard);
             LEFT = None;
             ENTRY = Some(Entry { t, text: text.into(), left: None });
-            let who = Typist { leave: |confirmed| LEFT = Some(confirmed), ..TYPIST };
+            let who = Typist { leave: |confirmed| LEFT = Some(confirmed), ..t.who };
             let mut cursor = 0;
             name_keyboard::keys(keys);
             assert_eq!(name_keyboard::typed(&who, &mut cursor), LEFT.is_none());

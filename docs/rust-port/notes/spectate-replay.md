@@ -4,7 +4,8 @@ Written from scratch on top of `play_net.rs` (the `.mrpl` replay, `NetDriver`) a
 Hero's melee-unlocked was read for reference only (unlocked-survey.md section 5); nothing from it is used.
 
 ## Spectating (`rust/melee/src/spectate.rs`)
-- Host: `melee play --netplay host ... --np-spectate PORT [--np-spectate-bind ADDR]` (default bind 127.0.0.1) and/or
+- Host: `melee play --netplay host ... --np-spectate PORT [--np-spectate-bind ADDR]` (default bind 127.0.0.1; the
+  menus' Host a match: port 51501, all interfaces) and/or
   `--np-spectate-relay HOST:PORT [--np-spectate-code CODE]` (through `melee_relay`; the host logs `SPECTATE CODE X`).
 - Spectator: `melee spectate HOST:PORT` or `melee spectate relay:HOST:PORT/CODE` (= `melee play --spectate ...`), plus
   `--spec-delay N` (ticks held back, default 6), `--spec-catch-up N` (ticks per render tick while behind, default 16),

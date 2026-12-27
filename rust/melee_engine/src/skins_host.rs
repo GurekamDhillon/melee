@@ -1789,9 +1789,14 @@ fn rollback_live() -> bool {
     melee_hoststate::ROLLBACK_LIVE.load(core::sync::atomic::Ordering::SeqCst) > 0
 }
 
-/// Err: in a match or an online session.
+/// No match is on and no rollback game is alive.
 pub fn between_matches() -> Result<(), &'static str> {
     rebuild_guard(launched_or_loaded(), rollback_live())
+}
+
+/// No rollback game is alive.
+pub fn no_session() -> Result<(), &'static str> {
+    rebuild_guard(false, rollback_live())
 }
 
 fn rebuild_allowed() -> Result<(), &'static str> {

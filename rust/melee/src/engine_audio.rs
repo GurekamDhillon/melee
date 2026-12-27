@@ -262,6 +262,12 @@ pub fn host_heap_switch() {
     let _ = melee_audio::output::HOST_HEAP.set(|on| !melee_engine::arena::set_foreign(!on));
 }
 
+fn disc_fs(iso: &str) -> Result<Box<melee_audio::sound::DiscFs>, String> {
+    let mut fs = melee_audio::sound::DiscFs::open(iso)?;
+    fs.over = Some(crate::stage_looks::sound);
+    Ok(Box::new(fs))
+}
+
 /// Boot the sound stack from the disc and what the positional objects read from the game (no engine hooks yet: the menus use this alone).
 pub fn boot_sound(iso: &str, trace: bool) -> Result<(), String> {
     host_heap_switch();
@@ -271,10 +277,10 @@ pub fn boot_sound(iso: &str, trace: bool) -> Result<(), String> {
     let fs: Box<dyn melee_audio::sound::AudioFs> = if melee_engine::gcm::HOST_READ.get().is_some() {
         Box::new(HostFs(melee_engine::gcm::Gcm::open(iso)?))
     } else {
-        Box::new(melee_audio::sound::DiscFs::open(iso)?)
+        disc_fs(iso)?
     };
     #[cfg(not(feature = "corev1"))]
-    let fs = Box::new(melee_audio::sound::DiscFs::open(iso)?);
+    let fs = disc_fs(iso)?;
     snd.boot(fs, lb::boot_bank_sizes())?;
     if trace {
         snd.trace = Some(Vec::new());

@@ -278,6 +278,7 @@ extern "C" fn run() -> i32 {
     }
     args.extend(extra.split_whitespace().map(str::to_string));
     hlog(&format!("melee play {}", args[2..].join(" ")));
+    crate::nucleus::installed::start(&args);
     let code = crate::play::play(&args);
     if let Some(s) = melee_gx::corev1::stats_line() {
         hlog(&s);

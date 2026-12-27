@@ -104,6 +104,7 @@ fn run(link: Link, play_opts: Vec<String>) -> ExitCode {
         Ok(a) => a,
         Err(c) => return c,
     };
+    crate::nucleus::installed::start(&base);
     match &link {
         // View: at once, no game menus first
         Link::Replay { sel, range } => match find_replay(sel, &replay_dirs()) {

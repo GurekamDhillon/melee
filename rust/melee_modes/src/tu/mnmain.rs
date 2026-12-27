@@ -2691,6 +2691,10 @@ pub unsafe extern "C" fn mn_8022ADD8(
                     anim_loop = anim_loop2.offset(nucleus_anim_sel((*data).menu_kind as ::core::ffi::c_int, (*data).hovered_selection as ::core::ffi::c_int) as isize)
                         as *mut AnimLoopSettings;
                 }
+                let on_nucleus = on_nucleus((*data).menu_kind as ::core::ffi::c_int, (*data).hovered_selection as ::core::ffi::c_int);
+                if !on_nucleus {
+                    preview_show(jobj as *mut HSD_JObj); // port: before the animation sets its own flags
+                }
                 cur_frame = mn_8022F298(jobj as *mut HSD_JObj);
                 if selection_changed as u8_0 as ::core::ffi::c_int != false_0
                     || !(GetAnimStartFrame(anim_loop) <= cur_frame)
@@ -2699,13 +2703,8 @@ pub unsafe extern "C" fn mn_8022ADD8(
                     HSD_JObjReqAnimAll(jobj, GetAnimStartFrame(anim_loop));
                 }
                 mn_8022ED6C(jobj as *mut HSD_JObj, anim_loop);
-                if nucleus_row((*data).menu_kind as ::core::ffi::c_int) {
-                    // port: NUCLEUS hovered: the retail right-hand panel is hidden
-                    if (*data).hovered_selection as ::core::ffi::c_int == NUCLEUS_SEL {
-                        HSD_JObjSetFlagsAll(jobj, JOBJ_HIDDEN as u32_0);
-                    } else {
-                        HSD_JObjClearFlagsAll(jobj, JOBJ_HIDDEN as u32_0);
-                    }
+                if on_nucleus {
+                    preview_hide(jobj as *mut HSD_JObj); // port: NUCLEUS hovered: the retail right-hand panel is hidden
                 }
             }
         }
@@ -2961,7 +2960,47 @@ const NUCLEUS_FONT: f32 = 0.056;
 /// Offsets from the plate face's point on the z 17 plane to the text box (menu world units), tuned on screenshots.
 const NUCLEUS_DX: f32 = 10.65;
 const NUCLEUS_DY: f32 = -0.8;
+/// The preview joints `preview_hide` hid (the preview's root first). The preview's own animation hides joints too, so
+/// showing it again must clear only these: clearing all of them draws every row's picture at once.
+static mut HIDDEN_BY_US: [*mut HSD_JObj; 256] = [::core::ptr::null_mut(); 256];
+static mut HIDDEN_N: usize = 0;
+static mut HIDDEN_ROOT: *mut HSD_JObj = ::core::ptr::null_mut();
+unsafe fn preview_hide(root: *mut HSD_JObj) {
+    unsafe fn walk(j: *mut HSD_JObj) {
+        if (*j).flags as u32 & JOBJ_HIDDEN as u32 == 0 && HIDDEN_N < 256 {
+            (*j).flags |= JOBJ_HIDDEN as u32_0;
+            HIDDEN_BY_US[HIDDEN_N] = j;
+            HIDDEN_N += 1;
+        }
+        if (*j).flags as u32 & (1 << 12) != 0 {
+            return; // an instance's child is another tree
+        }
+        let mut c = (*j).child;
+        while !c.is_null() {
+            walk(c);
+            c = (*c).next;
+        }
+    }
+    if HIDDEN_ROOT != root {
+        HIDDEN_ROOT = root;
+        HIDDEN_N = 0;
+    }
+    if !root.is_null() {
+        walk(root);
+    }
+}
+unsafe fn preview_show(root: *mut HSD_JObj) {
+    if HIDDEN_ROOT == root {
+        for i in 0..HIDDEN_N {
+            (*HIDDEN_BY_US[i]).flags &= !(JOBJ_HIDDEN as u32_0);
+        }
+    }
+    HIDDEN_ROOT = ::core::ptr::null_mut();
+    HIDDEN_N = 0;
+}
 unsafe fn nucleus_text_forget() {
+    HIDDEN_ROOT = ::core::ptr::null_mut(); // the joints go with the menu
+    HIDDEN_N = 0;
     NUCLEUS_TEXT = ::core::ptr::null_mut();
     NUCLEUS_LABEL_J = ::core::ptr::null_mut();
     NUCLEUS_OWNER = ::core::ptr::null_mut();

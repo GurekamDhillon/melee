@@ -12,11 +12,15 @@ Off by default. `MELEE_NUCLEUS_PAGE=1` turns it on. Off, the main menu is the re
 | `MELEE_NUCLEUS_PAGE=1` | the row and the page |
 | `MELEE_NUCLEUS_API`, `MELEE_NUCLEUS_DIR` | the site and the catalogue folder. Tests use a 127.0.0.1 address (`tools/rust-port/nucleus/fixture.py` is a made-up site) and a fresh folder, never the real site |
 | `MELEE_NUCLEUS_PERF=1` | pump and frame times in the log, every 600 frames |
+| `MELEE_TEST_TYPE=<tick>:<text>` | types into the open search on that tick, a line end is Enter; not in real-net builds |
 
 ## How it fits together
 
 - `melee_modes/src/tu/mnnucleus.rs`: the list. `mnnucleus_options.rs`: Sort and filter (Y). `mnnucleus_search.rs` and
   `name_keyboard.rs`: Search (Z), the retail name-entry keyboard. `menu_rows.rs`: the main menu's row.
+- A real keyboard types into the search: `retail_flow.rs` hands it `PadSystem::ui_keys` while neither the settings overlay
+  nor a mod's capture has the keyboard. Keys bound to a pad move nothing meanwhile (`PadSystem::hold_keyboard`). The
+  Slippi connect code is entered with the pad only: a player whose keyboard is their pad would lose A there.
 - `melee_modes/src/tu/nucleus_page.rs`: what the page asks for and what it is given. Plain data, no game or host types.
 - `melee/src/nucleus_page_host.rs`: answers the page from the engine (`melee/src/nucleus/`).
 - Network, disk and picture decoding run on the engine's threads. The game thread only uses `try_lock`; if the engine
@@ -73,7 +77,6 @@ does it too. A fix belongs in the arena: do not take the lock when there is noth
 
 ## What step 2 still owes
 
-- typing a search on a real keyboard;
 - shader pipelines: the first visit on a new PC builds 4, which can leave the table and card out for a moment. Releases
   warm up by a first-run pass (`warm_pass.rs`) that visits no menus, so it needs a visit to this page.
   `tools/rust-port/perf/pipe_seed.sh` visits it, but what it makes is a local, untracked cache.

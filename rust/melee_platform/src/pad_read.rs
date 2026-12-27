@@ -498,10 +498,52 @@ impl PadSystem {
             || self.keyboard_extra.as_ref().is_some_and(|e| e.keys.iter().any(|x| *x == Some(key)))
     }
 
-    /// A key event while a UI holds the keyboard ([`PadSystem::ui_keys`]): presses never reach the pads, releases do
-    /// (a key held when the UI opened would otherwise stay down after it closes).
-    pub fn key_event_while_ui_holds(&mut self, key: KeyCode, down: bool) {
-        if !down && self.keys_down.contains(&key) {
+    /// A UI takes the keyboard ([`PadSystem::ui_keys`]) or gives it back. Taking it lets go of every key the pads hold but
+    /// `keep`: a key held before never keeps driving the keyboard's port (nor the sampler's copy) meanwhile.
+    pub fn hold_keyboard(&mut self, on: bool, keep: Option<KeyCode>) {
+        if on == self.ui_keys.is_some() {
+            return;
+        }
+        self.ui_keys = on.then(|| Vec::with_capacity(64));
+        if on {
+            self.ui_key_pressed = None;
+            for k in self.keys_down.clone().into_iter().filter(|&k| Some(k) != keep) {
+                self.key_event(k, false);
+            }
+        }
+    }
+
+    /// A key event while a UI holds the keyboard ([`PadSystem::ui_keys`]): queued for it (melee_modhost::ui KEY_*).
+    /// Presses never reach the pads, releases do (a key held when the UI opened would otherwise stay down after it closes).
+    pub fn key_event_while_ui_holds(&mut self, key: KeyCode, down: bool, repeat: bool, text: &str) {
+        let Some(q) = self.ui_keys.as_mut() else { return };
+        if down && !repeat {
+            // the settings overlay's press-to-bind reads the key itself
+            self.ui_key_pressed = Some(key);
+        } else if down && self.ui_key_pressed != Some(key) {
+            return; // held since before the UI had the keyboard
+        }
+        let code = match key {
+            KeyCode::Enter | KeyCode::NumpadEnter => 1,
+            KeyCode::Escape => 2,
+            KeyCode::Backspace => 3,
+            KeyCode::ArrowUp => 4,
+            KeyCode::ArrowDown => 5,
+            KeyCode::ArrowLeft => 6,
+            KeyCode::ArrowRight => 7,
+            KeyCode::Tab => 8,
+            _ => 0,
+        };
+        if code != 0 && q.len() < 256 {
+            q.push((if down { 1 } else { 2 }) << 24 | code);
+        }
+        if down {
+            for ch in text.chars().filter(|c| !c.is_control()) {
+                if q.len() < 256 {
+                    q.push(3 << 24 | (ch as u32 & 0xFF_FFFF));
+                }
+            }
+        } else if self.keys_down.contains(&key) {
             self.key_event(key, false);
         }
     }
@@ -815,9 +857,42 @@ mod ui_mask_tests {
     fn a_release_while_a_ui_holds_the_keyboard_reaches_the_pads() {
         let mut p = PadSystem::build(InputMode::Devices, None, GamepadSource::Fixed(Default::default()), None);
         p.key_event(KeyCode::Space, true);
-        p.key_event_while_ui_holds(KeyCode::Space, false);
+        p.ui_keys = Some(Vec::new());
+        p.key_event_while_ui_holds(KeyCode::Space, false, false, "");
         assert!(!p.keys_down.contains(&KeyCode::Space));
-        p.key_event_while_ui_holds(KeyCode::KeyX, true);
+        p.key_event_while_ui_holds(KeyCode::KeyX, true, false, "x");
         assert!(!p.keys_down.contains(&KeyCode::KeyX));
+    }
+
+    #[test]
+    fn taking_the_keyboard_lets_go_of_the_pads() {
+        let mut p = PadSystem::headless();
+        for k in [KeyCode::KeyZ, KeyCode::ArrowDown] {
+            p.key_event(k, true);
+        }
+        p.hold_keyboard(true, None);
+        assert!(p.keys_down.is_empty() && p.ui_keys.is_some());
+        p.hold_keyboard(false, None);
+        assert!(p.ui_keys.is_none());
+        for k in [KeyCode::F1, KeyCode::ArrowDown] {
+            p.key_event(k, true);
+        }
+        p.hold_keyboard(true, Some(KeyCode::F1));
+        assert_eq!(p.keys_down, HashSet::from([KeyCode::F1]));
+    }
+
+    #[test]
+    fn the_opening_key_is_not_typed() {
+        let mut p = PadSystem::headless();
+        p.ui_key_pressed = Some(KeyCode::KeyZ); // typed on an earlier visit
+        p.key_event(KeyCode::KeyZ, true);
+        p.hold_keyboard(true, None);
+        p.key_event_while_ui_holds(KeyCode::KeyZ, true, true, "z");
+        assert_eq!(p.ui_keys, Some(vec![]));
+        p.key_event_while_ui_holds(KeyCode::KeyZ, false, false, "");
+        for repeat in [false, true] {
+            p.key_event_while_ui_holds(KeyCode::KeyZ, true, repeat, "z");
+        }
+        assert_eq!(p.ui_keys, Some(vec![3 << 24 | 'z' as u32; 2]));
     }
 }

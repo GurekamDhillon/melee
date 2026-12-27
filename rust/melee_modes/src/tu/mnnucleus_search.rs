@@ -219,6 +219,7 @@ pub unsafe fn finish_now() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::vec::Vec;
 
     #[test]
     fn typing() {
@@ -259,5 +260,63 @@ mod tests {
         assert_eq!(searched(""), "");
         assert_eq!(typed("neon fox"), "NEON FOX");
         assert_eq!(typed(&"x".repeat(40)).len(), SEARCH_MAX);
+    }
+
+    /// What the real keyboard types in a search that holds `text`: the text after, the sounds, whether it was left and how,
+    /// and where the cursor is.
+    fn real_keys(text: &str, keys: &[u32]) -> (String, Vec<i32>, Option<bool>, u16) {
+        use super::super::mnmain::ext::H_lbAudioAx_80024030;
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        static mut SOUNDS: Vec<i32> = Vec::new();
+        static mut LEFT: Option<bool> = None;
+        unsafe extern "C" fn sound(n: i32) {
+            SOUNDS.push(n);
+        }
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            H_lbAudioAx_80024030 = Some(sound);
+            LEFT = None;
+            SEARCH = Some(Search { q: PageQuery::default(), text: text.into(), left: None });
+            let who = Typist { leave: |confirmed| LEFT = Some(confirmed), ..TYPIST };
+            let mut cursor = 0;
+            name_keyboard::keys(keys);
+            assert_eq!(name_keyboard::typed(&who, &mut cursor), LEFT.is_none());
+            let now = SEARCH.as_ref().unwrap().text.clone();
+            // what came after leaving is not kept
+            assert!(name_keyboard::typed(&who, &mut cursor));
+            assert_eq!(SEARCH.take().unwrap().text, now);
+            (now, core::mem::take(&mut SOUNDS), LEFT, cursor)
+        }
+    }
+    const ENTER: u32 = 1 << 24 | 1;
+    const ESCAPE: u32 = 1 << 24 | 2;
+    const BACKSPACE: u32 = 1 << 24 | 3;
+    fn chars(s: &str) -> Vec<u32> {
+        s.chars().map(|c| 3 << 24 | c as u32).collect()
+    }
+
+    #[test]
+    fn typed_keys_type() {
+        assert_eq!(real_keys("", &chars("fOx 2-")), ("FOX 2-".into(), vec![1; 6], None, 0));
+        assert_eq!(real_keys("FOX", &[BACKSPACE, 2 << 24 | 3]), ("FO".into(), vec![0], None, 0));
+        assert_eq!(real_keys("", &[BACKSPACE]), ("".into(), vec![3], None, 0));
+    }
+
+    #[test]
+    fn other_letters_are_ignored() {
+        assert_eq!(real_keys("FOX", &chars("\u{e9}\u{416}/#\u{7}")), ("FOX".into(), vec![], None, 0));
+    }
+
+    #[test]
+    fn the_25th_letter_is_refused() {
+        let full = "A".repeat(SEARCH_MAX);
+        assert_eq!(real_keys(&full[1..], &chars("ab")), (full, vec![1, 3], None, 0x39));
+    }
+
+    #[test]
+    fn enter_and_escape() {
+        let then_more = |k: u32| [chars("x"), vec![k], chars("yz")].concat();
+        assert_eq!(real_keys("FO", &then_more(ENTER)), ("FOX".into(), vec![1, 1], Some(true), 0));
+        assert_eq!(real_keys("FO", &then_more(ESCAPE)), ("FOX".into(), vec![1, 0], Some(false), 0));
     }
 }

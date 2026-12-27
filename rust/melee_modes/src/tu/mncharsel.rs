@@ -1364,15 +1364,31 @@ pub unsafe fn mnCharSel_8025DAA0(door_idx: i32) -> bool {
 pub unsafe fn pickUniqueCostume(door_idx: i32) {
     melee_core::ct!("pickUniqueCostume");
     if mnCharSel_8025DAA0(door_idx) {
-        let mut v: i32 = 0;
-        loop {
-            (*door(door_idx as usize)).costume = v as u8;
-            if !mnCharSel_8025DAA0(door_idx) {
-                break;
-            }
-            v += 1;
-        }
+        first_costume(door_idx);
     }
+}
+
+/// port: the colours of door `door_idx`'s fighter: how many, and the skins that take a colour's place.
+unsafe fn costumes(door_idx: i32) -> (u8, Vec<(u8, u8)>) {
+    let sel = (*door(door_idx as usize)).sel_icon as i32;
+    if sel >= MNCS_NUM() {
+        return (1, Vec::new());
+    }
+    let ck = (*icon_at(sel as usize)).char_kind;
+    match super::skins_view::retail_count(ck as i32) {
+        Some(n) if super::looks::shared() => (n as u8, Vec::new()),
+        _ => (ext::gm_GetNumCostumesForCKind(ck), super::skins_view::picks(ck as i32)),
+    }
+}
+
+/// port: costume 0, then up while another door wears it (retail's loop), with skins in their colours' places.
+unsafe fn first_costume(door_idx: i32) {
+    let d = door(door_idx as usize);
+    let (n, picks) = costumes(door_idx);
+    (*d).costume = super::looks::first(n, &picks, &mut |c| {
+        (*d).costume = c;
+        !isDuplicateCostumeExact(door_idx)
+    });
 }
 
 /// `getHandicapValue`.
@@ -1506,16 +1522,7 @@ pub unsafe fn mnCharSel_8025DB34(arg0: u8) {
         let new_icon = (*door(a)).sel_icon;
         if new_icon != (*door(a)).sel_icon_prev {
             (*door(a)).sel_icon_prev = new_icon;
-            {
-                let mut costume_var: u8 = 0;
-                loop {
-                    (*door(a)).costume = costume_var;
-                    if !isDuplicateCostumeExact(arg0 as i32) {
-                        break;
-                    }
-                    costume_var = costume_var.wrapping_add(1);
-                }
-            }
+            first_costume(arg0 as i32);
             if mnCharSel_804D6CF6 != 3 && mnCharSel_804D6CF6 != 4 {
                 sfxMove();
             }
@@ -2343,14 +2350,7 @@ pub unsafe fn mnCharSel_8025FB50(door_idx: u8, arg1: i32) {
 
     (*door(door_idx as usize)).sel_icon = icon_idx as u8;
     if (*door(door_idx as usize)).sel_icon != (*door(door_idx as usize)).sel_icon_prev {
-        let mut costume: u8 = 0;
-        loop {
-            (*door(door_idx as usize)).costume = costume;
-            if !isDuplicateCostumeExact(door_idx as i32) {
-                break;
-            }
-            costume = costume.wrapping_add(1);
-        }
+        first_costume(door_idx as i32);
     }
 
     let model = mnCharSel_804A0BD0[door_idx as usize];
@@ -2408,9 +2408,7 @@ pub unsafe fn mnCharSel_8025FDEC(door_idx: u8) -> i32 {
     let c_kind: i8 = (*player_at(css, player as usize)).ckind;
 
     if (c_kind as i32) < CKind_Playable_Count as i32 {
-        if c_kind as i32 != (*icon_at((*door(door_idx as usize)).sel_icon as usize)).char_kind as i32 {
-            (*door(door_idx as usize)).costume = 0;
-        }
+        let changed = c_kind as i32 != (*icon_at((*door(door_idx as usize)).sel_icon as usize)).char_kind as i32;
 
         {
             let icon = icon_at(0);
@@ -2445,16 +2443,8 @@ pub unsafe fn mnCharSel_8025FDEC(door_idx: u8) -> i32 {
 
         {
             let door_i = door_idx as i32;
-            if mnCharSel_8025DAA0(door_i) {
-                let selected_door = door(door_i as usize);
-                let mut costume: i32 = 0;
-                loop {
-                    (*selected_door).costume = costume as u8;
-                    if !mnCharSel_8025DAA0(door_i) {
-                        break;
-                    }
-                    costume += 1;
-                }
+            if changed || mnCharSel_8025DAA0(door_i) {
+                first_costume(door_i);
             }
         }
 
@@ -2485,24 +2475,12 @@ pub unsafe fn mnCharSel_CostumeChange(door_idx: i32, input: u32) {
         return;
     }
 
-    if input & PAD_X != 0 {
-        loop {
-            (*d).costume = srem((*d).costume as i32 + 1, ext::gm_GetNumCostumesForCKind((*icon_at((*d).sel_icon as usize)).char_kind) as i32) as u8;
-            if !isDuplicateCostume(door_idx) {
-                break;
-            }
-        }
-    } else if input & PAD_Y != 0 {
-        loop {
-            if (*d).costume != 0 {
-                (*d).costume = (*d).costume.wrapping_sub(1);
-            } else {
-                (*d).costume = (ext::gm_GetNumCostumesForCKind((*icon_at((*d).sel_icon as usize)).char_kind) as i32 - 1) as u8;
-            }
-            if !isDuplicateCostume(door_idx) {
-                break;
-            }
-        }
+    if input & (PAD_X | PAD_Y) != 0 {
+        let (n, picks) = costumes(door_idx);
+        (*d).costume = super::looks::step(prev_costume, if input & PAD_X != 0 { 1 } else { -1 }, n, &picks, &mut |c| {
+            (*d).costume = c;
+            !isDuplicateCostume(door_idx)
+        });
     }
     if prev_costume != (*d).costume {
         mnCharSel_8025DB34(door_idx as u8);
@@ -2904,9 +2882,7 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                                             if icon_count == MNCS_NUM() {
                                                 mnCharSel_8025FB50(door_i as u8, 0);
                                                 loop {
-                                                    (*door(door_i as usize)).costume = ext::HSD_Randi(
-                                                        ext::gm_GetNumCostumesForCKind((*icon_at((*door(door_i as usize)).sel_icon as usize)).char_kind) as i32,
-                                                    ) as u8;
+                                                    (*door(door_i as usize)).costume = ext::HSD_Randi(costumes(door_i).0 as i32) as u8;
                                                     if !isDuplicateCostume(door_i) {
                                                         break;
                                                     }
@@ -6693,7 +6669,7 @@ unsafe fn nd_swallow(port: usize) {
 
 unsafe fn nd_frame() {
     nd_frame_inner();
-    // the ports the drawer owns, for chat's guard (nucleus_drawer::port_busy)
+    // the ports the drawer owns, for chat's guard (looks::port_busy)
     let mut mask = 0u8;
     if let Some(nd) = (*addr_of_mut!(ND)).as_ref() {
         if let Some(d) = nd.open {
@@ -6705,7 +6681,7 @@ unsafe fn nd_frame() {
             }
         }
     }
-    super::nucleus_drawer::set_busy_ports(mask);
+    super::looks::set_busy_ports(mask);
 }
 
 unsafe fn nd_frame_inner() {

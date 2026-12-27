@@ -17,11 +17,24 @@ pub static mut NAME: Option<fn(i32, i32) -> Option<&'static str>> = None;
 /// skins_host `OwnSourceCK(..).is_some()`: the skin's skeleton passed, so its wearer may show it online (sent to the
 /// other player only when it came from Nucleus).
 pub static mut ONLINE_SAFE: Option<fn(i32, i32) -> bool> = None;
+/// melee cosmetics_convert.rs, by external character: (retail colour, the costume that takes its place).
+pub static mut PICKS: Option<fn(i32) -> Vec<(u8, u8)>> = None;
+/// The player took a picked costume off.
+pub static mut DROP_PICK: Option<fn(i32, u8)> = None;
+/// The old skins that could not become slots: (name, reason).
+pub static mut BROKEN: Option<fn(i32) -> Vec<(String, String)>> = None;
+/// skins_host: every installed skin, and the fighter (`nucleus_page::FIGHTERS`) of an external character.
+pub static mut ROWS: Option<fn() -> Vec<super::looks::Have>> = None;
+pub static mut FIGHTER: Option<fn(i32) -> i32> = None;
 /// skins_host `generation()`: monotonically incremented whenever skin rows change.
 pub static mut GENERATION: Option<fn() -> u64> = None;
 
 pub fn generation() -> u64 {
     unsafe { GENERATION }.map_or(0, |f| f())
+}
+
+pub fn picks(ck: i32) -> Vec<(u8, u8)> {
+    unsafe { PICKS }.map_or(Vec::new(), |f| f(ck))
 }
 
 /// The fighter's own (retail) costume count, from the game's table (`lbl_803D51A0[ckind][0]`); None past the cast.

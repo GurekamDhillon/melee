@@ -1925,6 +1925,8 @@ pub fn play(args: &[String]) -> ExitCode {
             std::env::set_var("MELEE_RETAIL_FIRST", (melee_types::GM_VS as u8).to_string());
             std::env::set_var("MELEE_CARD", "0");
             np_scene = None;
+            // the two machines have different skins, and both run both players' presses
+            melee_modes::tu::looks::SHARED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         if let Some(sc) = &np_scene {
             // a netplay replay may name a Geno define (ck >= 34): its mods resolve the scene's fighters

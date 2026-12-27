@@ -1346,6 +1346,20 @@ pub fn DrawerRowsCK(ck: i32) -> Vec<DrawerRow> {
         .filter_map(|i| r.row(fk, i).map(|c| DrawerRow { costume: i.clamp(0, 255) as u8, name: c.name.clone(), shareable: c.shareable && c.source.is_some(), like: c.like, source: c.source }))
         .collect()
 }
+/// Every skin row there is, in cycle order (the select's looks list).
+pub fn Installed() -> Vec<melee_modes::tu::looks::Have> {
+    let Some(r) = live() else { return Vec::new() };
+    let row = |fk: i32, i: i32, c: &Costume| melee_modes::tu::looks::Have {
+        fighter: fk as u8,
+        costume: i.clamp(0, 255) as u8,
+        name: c.name.clone(),
+        like: c.like.clamp(0, 255) as u8,
+        safe: c.shareable && c.source.is_some(),
+        post: c.source.map_or(0, |s| s.nucleus_mod),
+        files: c.source.map_or([0, 0], |s| [s.nucleus_file, s.partner.map_or(0, |p| p.nucleus_file)]),
+    };
+    (0..melee_modes::tu::nucleus_page::FIGHTERS.len() as i32).flat_map(|fk| (0..r.total(fk)).filter_map(move |i| r.row(fk, i).map(|c| row(fk, i, c)))).collect()
+}
 pub fn ToWireCK(ck: i32, color: i32) -> i32 {
     let fk = sk_fk(ck);
     let Some(r) = reg() else { return color };
@@ -2078,6 +2092,8 @@ pub fn install() {
         sv::NAME = Some(NameCK);
         sv::ONLINE_SAFE = Some(|ck, c| OwnSourceCK(ck, c).is_some());
         sv::GENERATION = Some(generation);
+        sv::ROWS = Some(Installed);
+        sv::FIGHTER = Some(ck_to_fk);
         melee_runtime::tu::mex_data::SKINS_ENSURE = Some(Ensure);
     }
 }

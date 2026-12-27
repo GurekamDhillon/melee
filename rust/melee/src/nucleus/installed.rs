@@ -5,7 +5,7 @@ use super::install::{list_files, conflicts, enabled_edit, enabled_query, has, io
 use super::queue::{self, St};
 use crate::cosmetics_import::Json;
 use crate::cosmetics::Archive;
-use crate::stage_check::same_graph;
+use crate::stage_check::{mod_is_looks_only, same_graph};
 use crate::live_mods::{self, Kind};
 use crate::stage_looks;
 use melee_data::modreg::{Mod, ModSet};
@@ -199,16 +199,15 @@ fn same_countdown(disc: &[u8], file: &[u8]) -> bool {
 /// Why this run cannot play on Slippi, for the select's panel. Both games have to run on the same data, and only what was
 /// mounted at boot can change it. None: every mounted mod only shows or sounds. Reads and hashes files: never on the
 /// game thread.
-pub fn slippi_block(mods: &Path, boot: &[String], iso: Option<&str>) -> Option<String> {
+pub fn slippi_block(mods: &Path, boot: &[String], disc: live_mods::Disc) -> Option<String> {
     let set = ModSet::load(mods, false);
-    let mut disc = stage_looks::disc_of(iso);
     let mut harmless = |m: &Mod| {
         let mut files = Vec::new();
         list_files(&m.payload, "", 0, &mut files);
         let scripted = !m.anim_overrides.is_empty() || !m.script_overrides.is_empty() || mods.join(m.id_str()).join("geno.json").exists();
         !scripted
             && match m.kind_str().as_str() {
-                "stage" => stage_looks::mod_is_looks_only(mods, &m.id_str(), iso),
+                "stage" => mod_is_looks_only(mods, &m.id_str(), disc),
                 "skin" => files.iter().all(|f| f == "mod.json" || f.starts_with("skins/")),
                 _ => files.iter().all(|f| match f.strip_prefix("IfAll.") {
                     Some(_) => std::fs::read(m.payload.join(f)).is_ok_and(|b| disc(f).is_some_and(|d| same_countdown(&d, &b))),
@@ -446,7 +445,7 @@ pub(crate) mod tests {
     fn only_looks_go_on_slippi() {
         use crate::stage_check::tests::Stage;
         let t = Tmp::new("slippi");
-        let block = |id: &str| slippi_block(&t.0, &ids(&[id]), None);
+        let block = |id: &str| slippi_block(&t.0, &ids(&[id]), &mut |_| None);
         let name = |id: &str| Some(format!("Turn off {id} to play on Slippi."));
         t.put("skin/mod.json", r#"{"kind":"skin"}"#);
         t.put("skin/files/skins/a/skin.dat", "x");
@@ -455,13 +454,12 @@ pub(crate) mod tests {
         t.put("menu/files/readme.txt", "x");
         t.put("menu/files/GmPause.usd", "x");
         assert_eq!([block("skin"), block("song"), block("menu")], [None, None, None]);
-        // a stage that passes, by what the check remembers; one it never saw
+        // a stage that passes, if there is a disc to compare it with
         t.put("stage/mod.json", r#"{"kind":"stage"}"#);
         std::fs::create_dir_all(t.0.join("stage/files")).unwrap();
         std::fs::write(t.0.join("stage/files/GrZe.dat"), Stage::new().dat()).unwrap();
         assert_eq!(block("stage"), name("stage"));
-        crate::stage_check::verdict(&t.0, "GrZe.dat", &t.0.join("stage/files/GrZe.dat"), &mut |_| Some(Stage::new().dat()));
-        assert_eq!(block("stage"), None);
+        assert_eq!(slippi_block(&t.0, &ids(&["stage"]), &mut |_| Some(Stage::new().dat())), None);
         // game data, whoever put it there
         t.put("nucleus-3-fx/files/EfFxData.dat", "x");
         t.put("nucleus-3-fx/mod.json", r#"{"name":"Blue Lasers"}"#);
@@ -476,9 +474,9 @@ pub(crate) mod tests {
         // off, or its folder gone, but still in use; and one that is on is named first
         t.put("enabled.txt", "skin\nzip\n");
         assert_eq!([block("nucleus-3-fx"), block("gone")], [(); 2].map(|_| Some("Restart the game to play on Slippi.".into())));
-        assert_eq!(slippi_block(&t.0, &ids(&["nucleus-3-fx", "skin", "zip"]), None), name("zip"));
+        assert_eq!(slippi_block(&t.0, &ids(&["nucleus-3-fx", "skin", "zip"]), &mut |_| None), name("zip"));
         // on, but not mounted: this run does not use it
-        assert_eq!(slippi_block(&t.0, &[], None), None);
+        assert_eq!(slippi_block(&t.0, &[], &mut |_| None), None);
     }
 
     #[test]

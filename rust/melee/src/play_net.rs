@@ -1407,7 +1407,7 @@ fn is_cosmetic_mod(m: &crate::mods::Mods, idx: usize, iso: Option<&str>) -> bool
         return false;
     }
     if md.kind_str() == "stage" {
-        return crate::stage_looks::mod_is_looks_only(&m.dir, &md.id_str(), iso);
+        return crate::stage_check::mod_is_looks_only(&m.dir, &md.id_str(), &mut crate::stage_looks::disc_of(iso));
     }
     if !m.files_in_skins_only(idx) {
         return false;

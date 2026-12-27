@@ -17,7 +17,7 @@
 //! * Custom stages and MexManager fighter zips need the m-ex runtime (parity.md: not ported): refused with a reason.
 use super::installed::{at_launch, keep, pending, turned_off};
 use super::catalog::{self, has_ext, basename, stage_name, q, FIGHTERS, FC_AUDIO, FC_EFFECT, FC_MENU, FC_STAGE};
-use crate::live_mods::{self, is_look, Kind};
+use crate::live_mods::{self, is_look};
 use std::path::Path;
 
 /// The game's own files, read off the game thread (the worker's own disc handle).
@@ -304,10 +304,11 @@ pub fn conflicts(mods: &Path, id: &str) -> Vec<String> {
 pub(crate) fn list_files(dir: &Path, pre: &str, depth: usize, out: &mut Vec<String>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = format!("{pre}{}", e.file_name().to_string_lossy());
-        if !e.path().is_dir() {
-            out.push(name);
-        } else if depth < 8 {
+        if depth < 8 && e.path().is_dir() {
             list_files(&e.path(), &format!("{name}/"), depth + 1, out);
+        } else {
+            // a folder further down stands for its files: the game mounts them
+            out.push(name);
         }
     }
 }

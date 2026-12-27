@@ -1840,7 +1840,7 @@ pub fn play(args: &[String]) -> ExitCode {
             let block = crate::mods::Mods::from_args(args).map(|m| {
                 let m = m?;
                 let ids: Vec<String> = m.active.iter().map(|m| m.id.clone()).collect();
-                crate::nucleus::installed::slippi_block(&m.dir, &ids, crate::iso_path(args).ok().as_deref())
+                crate::nucleus::installed::slippi_block(&m.dir, &ids, &mut crate::stage_looks::disc_of(crate::iso_path(args).ok().as_deref()))
             });
             match block.and_then(|why| why.map_or(Ok(()), Err)).and_then(|()| crate::play_net::NetDriver::connect_slippi(args)) {
                 Ok((n, scn)) => {

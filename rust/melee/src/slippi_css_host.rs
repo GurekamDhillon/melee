@@ -424,7 +424,8 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
         return Ok(());
     }
     if let Some((mods, iso)) = crate::stage_looks::run_mods() {
-        if let Some(why) = crate::nucleus::installed::slippi_block(&mods, melee_engine::geno_host::boot_mods(), iso.as_deref()) {
+        let mut disc = crate::stage_looks::disc_of(iso.as_deref());
+        if let Some(why) = crate::nucleus::installed::slippi_block(&mods, melee_engine::geno_host::boot_mods(), &mut disc) {
             return Err(why);
         }
     }

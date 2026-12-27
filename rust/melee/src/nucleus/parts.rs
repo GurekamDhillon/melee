@@ -74,6 +74,15 @@ pub fn part_name(fighter: usize, part: Part) -> String {
     name.map_or_else(|| format!("Part {slot}"), |n| n.to_string())
 }
 
+/// Its look's file in the mod's folder.
+pub fn file_name(fighter: usize, part: Part) -> String {
+    let pl = FIGHTERS[fighter].pl;
+    match part {
+        Part::Item(slot) => format!("looks/{pl}-{slot}.dat"),
+        Part::Trail => format!("looks/{pl}-trail.dat"),
+    }
+}
+
 /// What a pointer leads to. The copy follows only what is listed here, so nothing else of the file can come along.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Kind {
@@ -509,8 +518,8 @@ fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Res
         return Err("too large".into());
     }
     let d = parse(disc)?;
-    let root = |a: &Archive| a.roots.iter().find(|r| r.0.starts_with("ftData")).map(|r| r.1).ok_or("no fighter data");
-    let (rd, rf) = (root(&d)?, root(&parse(file)?)?);
+    let (name, rd) = d.roots.iter().find(|r| r.0.starts_with("ftData")).ok_or("no fighter data")?;
+    let (rd, rf) = (*rd, parse(file)?.roots.iter().find(|r| r.0 == *name).ok_or("not this fighter's data")?.1);
     let mut file = file.to_vec();
     if let Some(offset) = trail_offset(fighter) {
         let at = |a: &Archive, root: u32| Ok::<_, String>(a.ptr(root + 4)?.ok_or("no attributes")? + offset);
@@ -637,19 +646,19 @@ fn one_block(name: &str, bytes: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Offsets in [`fighter`]'s file, for two articles.
     #[derive(Default, Clone)]
-    struct At {
+    pub struct At {
         sword: u32,
-        attack: u32,
-        common: [u32; 2],
-        child: [u32; 2],
+        pub attack: u32,
+        pub common: [u32; 2],
+        pub child: [u32; 2],
         mesh: [u32; 2],
-        picture: [u32; 2],
-        script: [u32; 2],
+        pub picture: [u32; 2],
+        pub script: [u32; 2],
         joint_anim: [u32; 2],
         end_frame: [u32; 2],
         material: [u32; 2],
@@ -662,7 +671,7 @@ mod tests {
     }
 
     /// A Marth with two articles of two joints, one mesh, two states and a material animation each, after `edit`.
-    fn fighter(edit: impl Fn(&mut DatBuilder, &At)) -> Vec<u8> {
+    pub fn fighter(edit: impl Fn(&mut DatBuilder, &At)) -> Vec<u8> {
         let mut b = DatBuilder::new();
         let mut at = At::default();
         let data = b.alloc(ftData::GC_SIZE as usize, 4);

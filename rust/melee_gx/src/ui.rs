@@ -9,8 +9,8 @@
 //! follows the EFB blit rect, letterboxing included) and `WINDOW` (window pixels, so panels can sit in the 16:9 side
 //! bars). The band rect is passed to the shader per present.
 //!
-//! Nothing here exists until a UI mod is loaded: the renderer's `ui` field stays `None`, so the blit pass is unchanged
-//! with mods off. The CPU side allocates only at a new high-water mark (the instance vector, the GPU buffer).
+//! The GPU half is there from the boot on ([`Renderer::prepare_ui`]), so that no frame waits for it. A present without
+//! quads draws nothing of it. The CPU side allocates only at a new high-water mark (instance vector, GPU buffer).
 
 use crate::render::Renderer;
 

@@ -525,7 +525,8 @@ at 16.8-17.5 ms from timer granularity: "pacing sleep" frames, ~5400 per run, no
 - Our own UI (2026-12-27): its shader and pipelines are made on a worker as soon as there is a window
   (`Renderer::prepare_ui`; 10 ms, or about 100 ms if the driver does not have them in its cache), its glyphs (40 MB) go
   to the GPU at the end of the boot (`upload_ui`). The first frame that drew any of it did both, which took 12-127 ms of
-  work in the middle of a match. Now that frame takes 3-6 ms, as the frames around it.
+  work in the middle of a match. Now that frame takes 3-6 ms, as the frames around it. The price: the glyph page (85 MB
+  with its mips) is in GPU memory from the start of every run with a window.
 
 ### First-run warm pass (2026-11-16, port/vanilla-zerolag)
 A fresh install's warm list is empty, so its first matches compile pipelines on the frame path. `melee/src/warm_pass.rs`:

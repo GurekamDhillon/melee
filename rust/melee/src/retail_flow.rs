@@ -238,6 +238,7 @@ impl WaitScreen {
             }
             return;
         };
+        let _h = SysHeap::enter();
         let b = self.batch.get_or_insert_with(|| Batch::with_capacity(256));
         b.begin();
         let mut p = Pen::new(0xFFFF);

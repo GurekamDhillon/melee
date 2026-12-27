@@ -173,17 +173,18 @@ impl Mods {
     }
 
     /// The file that an entry of `list` names in mod `id`. The players' identities leave out names that start with a dot
-    /// and folders that are links (`netid::walk`): the other player's game would not notice such a file.
+    /// and folders that are links (`netid::walk`): the other player's game would not notice such a file. A name with a
+    /// `~` can be Windows' short one for it (`HIDDEN~1` for `.hidden`).
     fn own_file(&self, id: &str, list: &str, file: &str) -> Result<PathBuf, String> {
         let dir = self.dir.join(id);
         let path = dir.join(file);
         if file.starts_with(['/', '\\'])
-            || file.contains(':')
+            || file.contains([':', '~'])
             || file.split(['/', '\\']).any(|c| c.starts_with('.'))
             || path.ancestors().skip(1).take_while(|p| *p != dir).any(Path::is_symlink)
         {
             return Err(format!(
-                "mod {id}: {list}: \"{file}\" must be a path inside the mod folder, without a linked folder or a name that starts with a dot"
+                "mod {id}: {list}: \"{file}\" must be a path inside the mod folder, without a linked folder, a `~` or a name that starts with a dot"
             ));
         }
         Ok(path)
@@ -269,7 +270,7 @@ mod tests {
         std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).args([&link, &to]).output().unwrap();
         #[cfg(unix)]
         std::os::unix::fs::symlink(&to, &link).unwrap();
-        for file in ["a/.x/b.dat", "../b.dat", "/b.dat", "C:b.dat", "link/in/b.dat"] {
+        for file in ["a/.x/b.dat", "../b.dat", "/b.dat", "C:b.dat", "HIDDEN~1/b.dat", "link/in/b.dat"] {
             let list = format!(r#"[{{"fighter":"marth","clip":{{"row":1}},"file":"{file}"}}]"#);
             t.put("m/mod.json", &format!(r#"{{"anim_overrides":{list},"script_overrides":{list}}}"#));
             let m = Mods::open(&t.0, None).unwrap();

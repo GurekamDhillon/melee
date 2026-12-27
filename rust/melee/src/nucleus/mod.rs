@@ -1026,6 +1026,18 @@ fn in_zip(entries: &[&str], before: &[&str], name: &str) -> Option<usize> {
     by_path.or(all.get(nth).copied()).or(all.first().copied())
 }
 
+/// The file `name` out of a post's zip. A pack can hold a zip for each costume, and the site then lists `<that zip's name>/<its
+/// file>`: such a file comes from its own costume's zip or not at all.
+fn zip_file(z: &crate::cosmetics_import::Zip, before: &[&str], name: &str) -> Result<Vec<u8>, String> {
+    let names: Vec<&str> = z.entries.iter().map(|e| e.name.as_str()).collect();
+    if let Some((e, file)) = name.split_once('/').and_then(|(d, file)| Some((z.entries.iter().find(|e| e.name == format!("{d}.zip"))?, file))).filter(|_| !names.contains(&name)) {
+        let inner = crate::cosmetics_import::Zip::parse(z.read(e)?)?;
+        return inner.read(inner.entries.iter().find(|e| e.name == file).ok_or(format!("{name} is not in it"))?);
+    }
+    let at = in_zip(&names, before, name).ok_or(format!("{name} is not in it"))?;
+    z.read(&z.entries[at])
+}
+
 fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>) -> Result<install::Done, String> {
     let why = catalog::why_not(m);
     if !why.is_empty() {
@@ -1106,16 +1118,11 @@ fn install_mod(sh: &Shared, m: &NcMod, disc: &mut Option<melee_engine::gcm::Gcm>
                 continue;
             }
             let z = zip.as_ref().unwrap();
-            let names: Vec<&str> = z.entries.iter().map(|e| e.name.as_str()).collect();
             let before: Vec<&str> = usable[..k].iter().map(|o| o.filename.as_str()).collect();
-            match in_zip(&names, &before, &f.filename).map(|at| &z.entries[at]) {
-                Some(e) => match z.read(e) {
-                    Ok(b) => data = Some(b),
-                    Err(e) if first_err.is_empty() => first_err = format!("Could not unpack the post's zip: {e}."),
-                    Err(_) => {}
-                },
-                None if first_err.is_empty() => first_err = format!("Could not unpack the post's zip: {} is not in it.", f.filename),
-                None => {}
+            match zip_file(z, &before, &f.filename) {
+                Ok(b) => data = Some(b),
+                Err(e) if first_err.is_empty() => first_err = format!("Could not unpack the post's zip: {e}."),
+                Err(_) => {}
             }
         }
         if let Some(d) = data {
@@ -1252,6 +1259,21 @@ mod tests {
         assert_eq!(in_zip(&zip, &["a/GrNBa.dat", "b/GrNBa.dat"], "c/GrNBa.dat"), Some(0));
         assert_eq!(in_zip(&zip, &[], "GrOp.dat"), None);
     }
+    /// A pack with one zip per costume: the site lists `<that zip's name>/<its file>`.
+    #[test]
+    fn a_zip_for_each_costume() {
+        use crate::cosmetics_import::{tests::zip, Zip};
+        let red = zip(&[("PlFxNr.dat", b"red"), ("csp.png", b"r")]);
+        let blue = zip(&[("csp.png", b"b"), ("v2/PlFxNr.dat", b"blue"), ("deep.zip", &red)]);
+        let z = Zip::parse(zip(&[("media/a.jpg", b"a"), ("Red.zip", &red), ("Blue.zip", &blue), ("plain/PlFxNr.dat", b"plain")])).unwrap();
+        let get = |before: &[&str], name: &str| zip_file(&z, before, name);
+        assert_eq!(get(&["Blue/v2/PlFxNr.dat"], "Red/PlFxNr.dat").unwrap(), b"red");
+        assert_eq!(get(&["Red/PlFxNr.dat"], "Blue/v2/PlFxNr.dat").unwrap(), b"blue");
+        assert_eq!(get(&[], "plain/PlFxNr.dat").unwrap(), b"plain");
+        assert!(get(&[], "Blue/PlFxNr.dat").is_err(), "never another costume's file");
+        assert!(get(&[], "Blue/deep/PlFxNr.dat").is_err(), "one level deep");
+    }
+
     #[test]
     fn rows_carry_every_match() {
         let mut e = Engine::for_test(&(1..=200).map(|i| test_mod(i, "costume", "Red Fox", FOX)).collect::<Vec<_>>());

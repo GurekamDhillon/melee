@@ -5,7 +5,7 @@
 //! pages with no game byte are skipped, mixed pages are copied span by span), and MELEE_SNAP_CHECK compares only game
 //! bytes. The spans come from `<exe>.snapmask` when present (written from the PDB at package time by
 //! `melee --write-snapmask`, so a packaged exe needs no PDB), else from `<exe>.pdb`; with neither there is no mask and
-//! loads restore every statics byte. The sidecar carries the exe's size and is ignored when it does not match.
+//! loads restore every statics byte. The sidecar carries the exe's build id and is ignored by any other build.
 //! MELEE_SNAP_CHECK_NOMASK turns the mask off.
 //!
 //! Linux has no PDB: the spans come from the executable's own symbol table (`.symtab`; release builds keep it), each
@@ -176,14 +176,15 @@ pub fn host_only(ranges: &[(usize, usize)], first: usize) -> Option<HostMask> {
 const SIDECAR_MAGIC: &[u8; 8] = b"MSNPMSK1";
 const SIDECAR_MAGIC2: &[u8; 8] = b"MSNPMSK2";
 
-/// `<exe>.snapmask`, v1 (Windows, or an ELF without a build-id): magic, the exe's byte length (u64 LE), then (start,
-/// end) RVA pairs (u32 LE) of game spans. v2 (Linux): magic, the build-id's length (u32 LE), the exe's GNU build-id,
-/// then the same pairs. `strip` keeps the build-id (an allocated note) and every address, so a v2 sidecar written from
-/// the unstripped exe matches its stripped copy; the length key of v1 does not survive a strip.
+/// `<exe>.snapmask`, v1 (an exe without a build id): magic, the exe's byte length (u64 LE), then (start, end) RVA pairs
+/// (u32 LE) of game spans. v2: magic, the build id's length (u32 LE), the build id ([`running_build_id`]), then the same
+/// pairs. Two releases can have the same length (0.1.4 and 0.1.5), and an update undone at start leaves the new exe
+/// running beside the old one's files: the id is the running image's, never the file's. `strip` keeps an ELF's build id (an
+/// allocated note) and every address, so a v2 sidecar written from the unstripped exe matches its stripped copy.
 fn read_sidecar(exe: &std::path::Path) -> Option<Vec<(usize, usize)>> {
     let b = std::fs::read(exe.with_extension("snapmask")).ok()?;
     let at = match b.get(..8)? {
-        m if m == SIDECAR_MAGIC => {
+        m if m == SIDECAR_MAGIC && running_build_id().is_none() => {
             let len = std::fs::metadata(exe).ok()?.len();
             (u64::from_le_bytes(b.get(8..16)?.try_into().ok()?) == len).then_some(16)?
         }
@@ -210,7 +211,7 @@ pub fn write_sidecar(src: &std::path::Path, target: &std::path::Path) -> Result<
     let (game, key) = {
         let pdb = std::fs::read(src.with_extension("pdb")).map_err(|e| format!("no pdb beside {}: {e}", src.display()))?;
         let game = game_spans(&pdb).ok_or("pdb has no readable section contributions")?;
-        (game, None::<Vec<u8>>)
+        (game, running_build_id())
     };
     #[cfg(target_os = "linux")]
     let (game, key) = {
@@ -309,7 +310,19 @@ fn running_build_id() -> Option<Vec<u8>> {
     unsafe { libc::dl_iterate_phdr(Some(cb), &mut id as *mut Option<Vec<u8>> as *mut core::ffi::c_void) };
     id
 }
-#[cfg(not(target_os = "linux"))]
+/// The running exe's build id on Windows: its PDB's GUID and age (the CodeView record of the mapped image's debug
+/// directory), new with every link.
+#[cfg(windows)]
+fn running_build_id() -> Option<Vec<u8>> {
+    let b = image_base(&[], 0)?;
+    let u = |rva: usize| unsafe { ((b + rva) as *const u32).read_unaligned() } as usize;
+    let dir = u(0x3C) + 24 + 112 + 6 * 8; // PE32+: signature and file header, the optional header's fields, entry 6
+    (0..u(dir + 4) / 28).map(|i| u(dir) + i * 28).find(|&e| u(e + 12) == 2 && u(e + 16) >= 24).and_then(|e| {
+        let r = unsafe { core::slice::from_raw_parts((b + u(e + 20)) as *const u8, 24) };
+        r.strip_prefix(b"RSDS").map(<[u8]>::to_vec)
+    })
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 fn running_build_id() -> Option<Vec<u8>> {
     None
 }
@@ -534,6 +547,25 @@ mod tests {
         }
         assert_eq!(build_id_in_notes(&n, 4), Some(&[0xABu8; 20][..]));
         assert_eq!(build_id_in_notes(&n[..32], 4), None);
+    }
+
+    /// The mask of another build of the same length was taken.
+    #[test]
+    #[cfg(windows)]
+    fn only_this_builds_mask_is_read() {
+        let exe = std::env::temp_dir().join(format!("snapmask_{}.exe", std::process::id()));
+        let id = running_build_id().unwrap();
+        let read = |head: &[&[u8]]| {
+            std::fs::write(exe.with_extension("snapmask"), [&head.concat()[..], &[1, 0, 0, 0, 9, 0, 0, 0]].concat()).unwrap();
+            read_sidecar(&exe)
+        };
+        std::fs::write(&exe, b"exe").unwrap();
+        let mut other = id.clone();
+        other[0] ^= 1;
+        assert_eq!(read(&[SIDECAR_MAGIC2, &20u32.to_le_bytes(), &id]), Some(vec![(1, 9)]));
+        assert_eq!(read(&[SIDECAR_MAGIC2, &20u32.to_le_bytes(), &other]), None);
+        assert_eq!(read(&[SIDECAR_MAGIC, &3u64.to_le_bytes()]), None, "the length alone");
+        let _ = (std::fs::remove_file(&exe), std::fs::remove_file(exe.with_extension("snapmask")));
     }
 }
 

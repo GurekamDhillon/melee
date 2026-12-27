@@ -312,14 +312,8 @@ pub fn download_over_caps(mut s: impl std::io::Read + std::io::Write, url: &Http
             return Err(format!("hash mismatch: expected {}, got {}; nothing saved", &want.hex()[..12], &got.hex()[..12]));
         }
     }
-    let out_dir = dir.join("links");
-    std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
-    let dest = out_dir.join(format!("{}.slp", got.hex()));
-    let tmp = out_dir.join(format!(".{}.part", got.hex()));
-    std::fs::write(&tmp, &slp).and_then(|_| std::fs::rename(&tmp, &dest)).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        format!("{}: {e}", dest.display())
-    })?;
+    let dest = dir.join("links").join(format!("{}.slp", got.hex()));
+    melee_core::files::replace(&dest, &slp, false).map_err(|e| format!("{}: {e}", dest.display()))?;
     Ok(dest)
 }
 

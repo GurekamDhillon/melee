@@ -300,14 +300,7 @@ pub fn import(o: &Options) -> Result<Outcome, ImportError> {
         }
         backup = Some(dir);
     }
-    let mut tmp = target.as_os_str().to_owned();
-    tmp.push(".tmp-import");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, &bytes).map_err(|e| io("cannot write", &tmp, e))?;
-    if let Err(e) = std::fs::rename(&tmp, &target) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(io("cannot write", &target, e));
-    }
+    melee_core::files::replace(&target, &bytes, false).map_err(|e| io("cannot write", &target, e))?;
     // an old save under another disk name would now be a second copy, which the card refuses (BROKEN)
     for e in existing.iter().filter(|e| **e != target) {
         std::fs::remove_file(e).map_err(|err| io("cannot remove the replaced", e, err))?;

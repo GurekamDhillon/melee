@@ -52,9 +52,7 @@ impl PortIni {
 
     /// Write through a temporary file beside it, so a crash mid-write never leaves half a file.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let tmp = path.with_extension("ini.tmp");
-        std::fs::write(&tmp, self.render())?;
-        std::fs::rename(&tmp, path)
+        melee_core::files::replace(path, self.render().as_bytes(), false)
     }
 
     /// The last value of `key` (the reader takes the last one too).

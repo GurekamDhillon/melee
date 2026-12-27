@@ -16,8 +16,6 @@ use melee_types::*;
 use std::sync::Arc;
 use std::vec::Vec;
 
-pub mod made;
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Part {
     /// The slot in the fighter's `x48_items`.
@@ -210,7 +208,7 @@ unsafe fn item_article(parent: *mut HSD_GObj, disc: *mut Article) -> *mut Articl
 /// Point the item and trail code at the choices.
 pub fn install() {
     unsafe {
-        (*&raw mut melee_items::tu::item::PART_ARTICLE).get_or_insert(item_article); // `made`'s stays
+        melee_items::tu::item::PART_ARTICLE = Some(item_article);
         melee_fighter::tu::ftafterimage::PART_TRAIL = Some(trail);
     }
 }

@@ -1561,6 +1561,12 @@ impl RoomEnv for PlayEnv {
         if !melee_net::validate::STOCKS.contains(&p.stocks) || !(0..=99).contains(&p.minutes) || !(0..=0x3F).contains(&p.host_color) || !(0..=0x3F).contains(&p.guest_color) {
             return Err(format!("rules: {} stocks, {} minutes, colours {} {}", p.stocks, p.minutes, p.host_color, p.guest_color));
         }
+        // past a retail fighter's own colours are this machine's skins, which the other player may not have
+        for (t, colour) in [(&p.host_tok, p.host_color), (&p.guest_tok, p.guest_color)] {
+            if melee_net::validate::costume_count(self.ck_for_token(t)).is_some_and(|n| colour >= n as i32) {
+                return Err(format!("fighter {t} has no colour {colour}"));
+            }
+        }
         if p.extras.iter().any(|e| e.starts_with("np_rules=")) {
             let r = HostRules::from_scene(p).ok_or("the host's rules do not parse")?;
             melee_net::validate::check_rules(r.stocks, r.time_secs, r.items.as_deref(), &r.cpus, &np_fighter_ok).map_err(|e| format!("the host's rules: {e}"))?;
@@ -3646,6 +3652,14 @@ mod recorder_tests {
 #[cfg(test)]
 mod skin_identity_tests {
     use super::*;
+
+    /// A skin only one player has is past the fighter's own colours, and nothing in the handshake names it.
+    #[test]
+    fn a_scene_takes_retail_colours_only() {
+        let ok = |fox: i32, falcon: i32| scenario_of_scene(&melee_net::app::scene::build_scene("ck:2", fox, "ck:0", falcon, "ext:32", 4, 8, 0)).is_ok();
+        assert!(ok(3, 5));
+        assert!(!ok(4, 0) && !ok(0, 6));
+    }
 
     #[test]
     fn shareable_pure_skins_are_excluded_from_mods_identity() {

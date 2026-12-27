@@ -688,7 +688,7 @@ pub unsafe fn select_frame(port: usize, request: u8) {
 }
 
 unsafe fn pad_trigger() -> u32 {
-    // the CSS quick-vault drawer owns this port while open: no quick chat from it
+    // a list of the select owns this port while open: no quick chat from it
     if super::looks::port_busy(PORT) {
         return 0;
     }

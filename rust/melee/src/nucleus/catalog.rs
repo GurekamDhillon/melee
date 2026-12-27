@@ -123,6 +123,24 @@ pub fn colour_index(fighter: usize, code: &str) -> Option<usize> {
     }
     FIGHTERS[fighter].colours.split(',').position(|c| c == code)
 }
+/// What the menus call a fighter's colour.
+pub fn colour_word(fighter: usize, colour: usize) -> &'static str {
+    match FIGHTERS.get(fighter).and_then(|f| f.colours.split(',').nth(colour)).unwrap_or("") {
+        "Nr" => "Default",
+        "Re" => "Red",
+        "Bu" => "Blue",
+        "Gr" => "Green",
+        "Ye" => "Yellow",
+        "Wh" => "White",
+        "Bk" => "Black",
+        "Pi" => "Pink",
+        "Aq" => "Aqua",
+        "La" => "Lavender",
+        "Or" => "Orange",
+        "Gy" => "Grey",
+        _ => "",
+    }
+}
 fn colour_code(name: &str) -> Option<&'static str> {
     const T: [(&str, &str); 14] = [
         ("default", "Nr"), ("red", "Re"), ("blue", "Bu"), ("green", "Gr"), ("yellow", "Ye"), ("white", "Wh"), ("black", "Bk"), ("pink", "Pi"), ("aqua", "Aq"),

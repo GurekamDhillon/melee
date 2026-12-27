@@ -36,6 +36,7 @@ use melee_runtime::lbtrigf::{atan2f, atanf};
 use melee_types::*;
 
 use super::hsd::{get_jobj, jobj_child, jobj_next, jobj_parent, sfxBack, sfxForward, sfxMove};
+use super::menu_parts::Picture;
 use crate::oracle::Va;
 
 
@@ -1799,8 +1800,8 @@ pub unsafe fn mnCharSel_8025DB34(arg0: u8) {
 
 // ---- skins (presentation only): a skin costume's own portrait and its name on the door plate ----
 
-/// A skin portrait's texture, made once per CSS scene (scene heap): (CSS model root, ck, costume) -> image.
-static mut SKIN_CSP: [(usize, i32, i32, *mut HSD_ImageDesc); 8] = [(0, -1, -1, null_mut()); 8];
+/// The portrait each door's skin brings, with its fighter and costume. Gone when the select ends.
+static mut DOOR_ART: [Option<(i32, i32, Picture)>; 4] = [const { None }; 4];
 /// Each door's skin mark text ("ONLINE SAFE" / "OFFLINE ONLY"), made with the door's name text.
 static mut SKIN_MARK: [*mut HSD_Text; 4] = [null_mut(); 4];
 /// Each door's name text shows a skin name (its smaller font and moved origin are set; the fighter name restores them).
@@ -1834,12 +1835,6 @@ unsafe fn skin_portrait_joint(door_idx: i32) -> *mut HSD_JObj {
     j
 }
 
-/// The image of skin costume `costume` of `ck`'s own portrait (skins_host's `csp`, a non-paletted .gxtex), made once
-/// per CSS scene; null when it has none (its `like` colour's cell stays).
-unsafe fn skin_csp_image(ck: i32, costume: i32) -> *mut HSD_ImageDesc {
-    skin_csp_image_in(&mut *addr_of_mut!(SKIN_CSP), ck, costume)
-}
-
 /// The portrait skin costume `costume` of `ck` brings, open: its handle, width, height, size in bytes and format.
 unsafe fn skin_art(ck: i32, costume: i32) -> Option<(i32, i32, i32, i32, i32)> {
     let h = super::skins_view::art_open(ck, 1, costume);
@@ -1863,8 +1858,18 @@ unsafe fn skin_art(ck: i32, costume: i32) -> Option<(i32, i32, i32, i32, i32)> {
     Some((h, w, ht, size, fmt))
 }
 
-/// [`skin_csp_image`] over the cache `cache` (the doors' SKIN_CSP; the quick-vault drawer has its own, so browsing it
-/// never takes the doors' slots).
+/// An installed skin's own portrait.
+unsafe fn own_art(ck: i32, costume: i32) -> Option<Picture> {
+    let (h, w, ht, size, fmt) = skin_art(ck, costume)?;
+    let mut px = vec![0u8; size as usize];
+    ext::GxTex_CopyImage(h, px.as_mut_ptr().cast());
+    ext::GxTex_Close(h);
+    let mut p = Picture::new(w as usize, ht as usize, fmt as u32);
+    p.write(&px);
+    Some(p)
+}
+
+/// The quick-vault drawer's images of skin portraits, over its cache; null when a skin has none.
 unsafe fn skin_csp_image_in(cache: &mut [(usize, i32, i32, *mut HSD_ImageDesc)], ck: i32, costume: i32) -> *mut HSD_ImageDesc {
     let scene = mnCharSel_804D6CC0 as usize;
     let mut free = None;
@@ -1907,16 +1912,17 @@ unsafe fn mnCharSel_SkinPortrait(door_idx: i32, ck: i32, costume: i32) {
     if !super::skins_view::is_skin(ck, costume) {
         return;
     }
-    let img = skin_csp_image(ck, costume);
     let j = skin_portrait_joint(door_idx);
-    if img.is_null() || j.is_null() {
-        return;
+    let art = &mut DOOR_ART[door_idx as usize];
+    if !matches!(art, Some(a) if (a.0, a.1) == (ck, costume)) {
+        *art = own_art(ck, costume).map(|p| (ck, costume, p));
     }
+    let Some((_, _, img)) = art.as_mut().filter(|_| !j.is_null()) else { return };
     let mut t: *mut HSD_TObj = null_mut();
     let mut area = 0;
     mnCharSel_PcBestTex(j, &mut t, &mut area, 0);
     if !t.is_null() {
-        (*t).imagedesc = img;
+        (*t).imagedesc = img.desc();
     }
 }
 
@@ -1978,10 +1984,6 @@ unsafe fn mnCharSel_SkinMarkInit(i: i32, ctx: i32, name: *mut HSD_Text, w: f32) 
         return;
     }
     let d = i as usize;
-    if d == 0 {
-        // a new CSS scene: the last scene's portrait images went with its heap (its root may sit at the same address)
-        SKIN_CSP = [(0, -1, -1, null_mut()); 8];
-    }
     PLATE_AT[d] = ((*name).pos_x, (*name).pos_y, (*name).pos_z, w / 2.0);
     SKIN_NAMED[d] = false;
     SKIN_SHOWN[d] = (-1, -1);
@@ -5973,6 +5975,8 @@ pub unsafe extern "C" fn mnCharSel_Scene_OnFrame() {
 pub unsafe extern "C" fn mnCharSel_Scene_OnExit(unused: *mut c_void) {
     melee_core::ct!("mnCharSel_Scene_OnExit");
     super::select_scene::exit();
+    lists::close_all("exit");
+    DOOR_ART = [const { None }; 4];
     let num_slots: i32;
     let mut tmp: u64;
     let mut i: i32;
@@ -6494,7 +6498,7 @@ struct Nd {
     card: *mut HSD_JObj,
     /// The 1P selects' list-column cover (null elsewhere).
     cover: *mut HSD_Text,
-    /// Over the card: the selected installed skin's own CSP (mncharsel's skin_csp_image), its width fitted to the
+    /// Over the card: the selected installed skin's own CSP (skin_csp_image_in), its width fitted to the
     /// image's aspect from `portrait_scale`; hidden for a row without one.
     portrait: *mut HSD_JObj,
     portrait_scale: Vec3,
@@ -6590,7 +6594,7 @@ unsafe fn nd_set(t: *mut HSD_Text, s: &str) {
 static mut ND_CARD_DESC: *mut HSD_Joint = core::ptr::null_mut();
 /// The portrait's (the card's inset alone): an installed skin's CSP is swapped in as its image.
 static mut ND_PORTRAIT_DESC: *mut HSD_Joint = core::ptr::null_mut();
-/// The drawer's own CSP images (per CSS scene, as the doors' SKIN_CSP): when full, a row shows the card alone.
+/// The drawer's own CSP images (per CSS scene): when full, a row shows the card alone.
 static mut ND_CSP: [(usize, i32, i32, *mut HSD_ImageDesc); 16] = [(0, -1, -1, null_mut()); 16];
 
 /// The preview card over `x0..x1`, `y0..y1` (px on 640x480), hidden; drawn between the plate and the texts (made

@@ -5,6 +5,7 @@
 //! small mailbox: the page writes what it asks and takes what is there, and `tick`, `offer_view` and `offer_pic` do the
 //! rest from `browser_tick`. All of it runs on the game thread, and nothing waits for a worker.
 use crate::nucleus::{catalog, Engine, View};
+use melee_modes::tu::looks;
 use melee_modes::tu::nucleus_page::{self, Act, Feed, Host, Net, PageQuery, Row, Sort, Tab};
 use std::sync::Arc;
 
@@ -13,8 +14,11 @@ static MAIL: melee_engine::arena::SysStatic<Mailbox> = melee_engine::arena::SysS
 
 /// Give the page and the select's looks lists their host, when one of them is on.
 pub fn init() {
-    if !melee_modes::tu::menu_rows::nucleus_enabled() && !melee_modes::tu::looks::enabled() {
+    if !melee_modes::tu::menu_rows::nucleus_enabled() && !looks::enabled() {
         return;
+    }
+    if looks::enabled() {
+        unsafe { melee_modes::tu::skins_view::ROWS = Some(installed) };
     }
     nucleus_page::set_host(Host {
         open: |q| MAIL.with(|m| m.open(q)),
@@ -25,6 +29,22 @@ pub fn init() {
         pic: || MAIL.with(|m| m.pic()),
         act: |a| MAIL.with(|m| m.acts.push(a)),
     });
+}
+
+/// Every skin in the game, for the looks lists.
+fn installed() -> Vec<looks::Have> {
+    use melee_engine::skins_host::{ck_to_fk, DrawerRowsCK};
+    let have = |fighter: i32, r: melee_engine::skins_host::DrawerRow| looks::Have {
+        fighter: fighter as u8,
+        costume: r.costume,
+        name: r.name,
+        like: r.like.clamp(0, 255) as u8,
+        colour: catalog::colour_word(fighter as usize, r.like.max(0) as usize),
+        safe: r.shareable,
+        post: r.source.map_or(0, |s| s.nucleus_mod),
+        files: r.source.map_or([0; 2], |s| [s.nucleus_file, s.partner.map_or(0, |p| p.nucleus_file)]),
+    };
+    (0..melee_types::CKind_Playable_Count as i32).flat_map(|ck| DrawerRowsCK(ck).into_iter().map(move |r| have(ck_to_fk(ck), r))).collect()
 }
 
 /// The page is open, or has been this run.

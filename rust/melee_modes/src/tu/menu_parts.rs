@@ -266,15 +266,20 @@ pub(super) const LINE_W: f32 = 364.68332 * 256.0 / 179.0;
 /// `s` on one or two lines of the description bar: a new line for the second sentence, as the menu's own texts have it,
 /// or else in the middle. The bar squeezes a line that is a little too long, as it does the disc's.
 pub(super) fn wrap(s: &str) -> String {
+    wrap_to(s, LINE_W)
+}
+
+/// [`wrap`] for lines of another width.
+pub(super) fn wrap_to(s: &str, room: f32) -> String {
     if s.contains('\n') {
         return s.into();
     }
     let longest = |at: usize| width(&s[..at]).max(width(&s[at + 1..])); // semantics: allow(menu drawing)
     let breaks = || s.match_indices(' ').map(|(at, _)| at);
-    let sentence = breaks().filter(|&at| s[..at].ends_with('.')).last().filter(|&at| longest(at) <= LINE_W * 1.3);
+    let sentence = breaks().filter(|&at| s[..at].ends_with('.')).last().filter(|&at| longest(at) <= room * 1.3);
     let at = match sentence {
         Some(at) => at,
-        None if width(s) <= LINE_W => return s.into(),
+        None if width(s) <= room => return s.into(),
         None => match breaks().min_by(|&a, &b| longest(a).total_cmp(&longest(b))) {
             Some(at) => at,
             None => return s.into(),

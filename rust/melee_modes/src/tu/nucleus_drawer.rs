@@ -40,9 +40,9 @@ pub fn set_enabled(on: bool) {
 }
 
 /// The drawer is on unless `MELEE_QUICK_VAULT=0` / `quick_vault=0` (no probe flag needed: it is the player's skin UI), or
-/// the looks list takes its place.
+/// the looks list takes its place. Not on a select that another machine runs too: its skins are others.
 pub fn enabled() -> bool {
-    !super::looks::enabled() && *ENABLED.get_or_init(|| enabled_from(std::env::var("MELEE_QUICK_VAULT").ok().as_deref()))
+    !super::looks::enabled() && !super::looks::shared() && *ENABLED.get_or_init(|| enabled_from(std::env::var("MELEE_QUICK_VAULT").ok().as_deref()))
 }
 
 /// [`enabled`] on an explicit value (unit tests).

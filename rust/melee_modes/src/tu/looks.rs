@@ -68,8 +68,9 @@ pub struct Have {
     pub fighter: u8,
     pub costume: u8,
     pub name: String,
-    /// The retail colour it stands in for.
+    /// The retail colour it stands in for, and that colour's name.
     pub like: u8,
+    pub colour: &'static str,
     pub safe: bool,
     /// The Nucleus post, 0 = none, and its files: the costume and its partner's.
     pub post: i64,
@@ -78,7 +79,8 @@ pub struct Have {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum State {
-    Worn,
+    /// The costume.
+    Worn(u8),
     Have(u8),
     Get,
     /// So many of the post's files are here.
@@ -93,6 +95,8 @@ pub enum State {
 pub struct Look {
     pub post: i64,
     pub name: String,
+    /// The colour of an installed one.
+    pub colour: &'static str,
     /// Its author, or "".
     pub by: String,
     pub state: State,
@@ -101,15 +105,19 @@ pub struct Look {
     pub pic: u32,
 }
 
-/// The skins of `fighter`: the installed ones, then the posts that bring more, then the player's own that failed.
-/// `have` is every fighter's, because a post can be for several.
+/// The skins of `fighter`: the installed ones by name, a pack's by colour; then the posts that bring more, then the
+/// player's own that failed. `have` is every fighter's, because a post can be for several.
 pub fn looks(fighter: u8, worn: u8, have: &[Have], posts: &[nucleus_page::Row], states: &HashMap<i64, Status>, broken: &[(String, String)]) -> Vec<Look> {
-    let mut out: Vec<Look> = have
+    let mut mine: Vec<(String, &Have)> = have.iter().filter(|h| h.fighter == fighter).map(|h| (without_colour(h).into(), h)).collect();
+    mine.sort_by_key(|(name, h)| (name.to_lowercase(), h.like, h.costume));
+    let alone = |name: &str| mine.iter().filter(|m| m.0.eq_ignore_ascii_case(name)).count() == 1;
+    let mut out: Vec<Look> = mine
         .iter()
-        .filter(|h| h.fighter == fighter)
-        .map(|h| {
+        .map(|(name, h)| {
             let by = posts.iter().find(|p| p.id == h.post).map_or(String::new(), |p| p.author.clone());
-            Look { post: h.post, name: h.name.clone(), by, state: if h.costume == worn { State::Worn } else { State::Have(h.costume) }, safe: h.safe, pic: 0 }
+            // the default colour says something only beside others of the same name
+            let colour = if h.like == 0 && alone(name) { "" } else { h.colour };
+            Look { post: h.post, name: name.clone(), colour, by, state: if h.costume == worn { State::Worn(worn) } else { State::Have(h.costume) }, safe: h.safe, pic: 0 }
         })
         .collect();
     let here = |id: &i64| have.iter().any(|h| h.post > 0 && h.files.contains(id));
@@ -118,19 +126,19 @@ pub fn looks(fighter: u8, worn: u8, have: &[Have], posts: &[nucleus_page::Row], 
         let state = match states.get(&p.id) {
             Some(s) if matches!(s.state, nucleus_page::State::Waiting | nucleus_page::State::Running(_) | nucleus_page::State::Failed) => State::Doing(s.clone()),
             _ if n == p.files.len() => continue,
-            Some(s) if s.state == nucleus_page::State::Refused => State::Broken(UNUSABLE.into()),
+            Some(s) if s.state == nucleus_page::State::Refused => State::Broken(if s.note.is_empty() { UNUSABLE.into() } else { s.note.clone() }),
             _ if n > 0 => State::Part(n, p.files.len()),
             _ => State::Get,
         };
-        out.push(Look { post: p.id, name: p.title.clone(), by: p.author.clone(), state, safe: false, pic: p.pic });
+        out.push(Look { post: p.id, name: p.title.clone(), colour: "", by: p.author.clone(), state, safe: false, pic: p.pic });
     }
-    out.extend(broken.iter().map(|(name, why)| Look { post: 0, name: name.clone(), by: String::new(), state: State::Broken(why.clone()), safe: false, pic: 0 }));
+    out.extend(broken.iter().map(|(name, why)| Look { post: 0, name: name.clone(), colour: "", by: String::new(), state: State::Broken(why.clone()), safe: false, pic: 0 }));
     out
 }
 
-/// Where the cursor goes in a list that was built again: to the same skin, installed or not.
-pub fn follow(was: &Look, now: &[Look]) -> Option<usize> {
-    now.iter().position(|l| (l.post, &l.name) == (was.post, &was.name)).or_else(|| now.iter().position(|l| was.post > 0 && l.post == was.post))
+/// An installed skin's name without the colour some installers put behind it.
+fn without_colour(h: &Have) -> &str {
+    h.name.strip_suffix(h.colour).and_then(|n| n.strip_suffix(' ')).filter(|n| !n.is_empty()).unwrap_or(&h.name)
 }
 
 /// What the door's portrait shows for the row under the cursor.
@@ -154,11 +162,24 @@ pub struct Row {
 impl Look {
     pub fn row(&self) -> Row {
         let right = match &self.state {
-            State::Worn => "On".into(),
+            State::Worn(_) => "On".into(),
             State::Doing(s) => s.tag(),
-            _ => String::new(),
+            _ => self.colour.into(),
         };
         Row { name: self.name.clone(), right, dim: matches!(self.state, State::Broken(_)) }
+    }
+
+    fn costume(&self) -> Option<u8> {
+        if let State::Worn(c) | State::Have(c) = self.state { Some(c) } else { None }
+    }
+
+    /// The same skin in a list that was built again, installed since or not.
+    fn is(&self, l: &Look) -> bool {
+        match self.costume() {
+            Some(c) => l.costume() == Some(c),
+            None if self.post > 0 => l.post == self.post,
+            None => l.name == self.name,
+        }
     }
 
     pub fn preview(&self) -> Preview {
@@ -199,6 +220,8 @@ impl Held {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Act {
+    /// So many rows on.
+    Move(isize),
     Wear(u8),
     TakeOff,
     Install(i64),
@@ -223,8 +246,8 @@ pub fn on_a(l: &Look, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
     }
     match &l.state {
         State::Broken(why) => no(why),
-        State::Worn | State::Have(_) if room.teams => no("Team colors are on."),
-        State::Worn => Act::TakeOff,
+        State::Worn(_) | State::Have(_) if room.teams => no("Team colors are on."),
+        State::Worn(_) => Act::TakeOff,
         State::Have(c) if !free(*c) => no("Another player is wearing that."),
         State::Have(c) => Act::Wear(*c),
         _ if room.online => no(OFFLINE),
@@ -238,14 +261,13 @@ pub fn line(l: &Look, room: &Room) -> String {
     let mark = if l.safe { "ONLINE SAFE" } else { "OFFLINE ONLY" };
     let by = if l.by.is_empty() { String::new() } else { format!("by {}", nucleus_page::fit(&l.by, 20)) };
     match &l.state {
-        State::Worn => format!("{mark}\nA: take off"),
+        State::Worn(_) => format!("{mark}\nA: take off"),
         State::Have(_) => format!("{mark}\nA: wear"),
         State::Broken(why) => nucleus_page::fit(why, 60),
         _ if room.online => format!("{by}\n{OFFLINE}"),
         State::Get => format!("{by}\nA: install"),
         State::Part(n, all) => format!("{n} of {all} are here\nA: install"),
-        // its sentence, then its button
-        State::Doing(s) => s.sentence().replacen(". ", ".\n", 1),
+        State::Doing(s) => s.sentence(),
     }
 }
 
@@ -256,6 +278,61 @@ pub fn empty(net: Net) -> &'static str {
         Net::Ready => "No skins yet.",
         Net::Unreachable => "SSBM Nucleus can't be reached.",
         Net::Online => OFFLINE,
+    }
+}
+
+/// A page of the list, all that the select knows of it. Its rows' meaning stays in here.
+pub enum Page {
+    Skins(Vec<Look>),
+}
+
+pub enum Key {
+    A,
+    Left,
+    Right,
+}
+
+impl Page {
+    pub fn len(&self) -> usize {
+        let Page::Skins(l) = self;
+        l.len()
+    }
+
+    pub fn row(&self, i: usize) -> Row {
+        let Page::Skins(l) = self;
+        l[i].row()
+    }
+
+    pub fn preview(&self, i: usize) -> Preview {
+        let Page::Skins(l) = self;
+        l.get(i).map_or(Preview::Door, Look::preview)
+    }
+
+    /// The line under the list.
+    pub fn line(&self, i: usize, room: &Room, net: Net) -> String {
+        let Page::Skins(l) = self;
+        l.get(i).map_or(empty(net).into(), |l| line(l, room))
+    }
+
+    pub fn press(&self, key: Key, i: usize, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
+        let Page::Skins(l) = self;
+        match key {
+            Key::A => l.get(i).map_or(Act::Refuse(String::new()), |l| on_a(l, room, free)),
+            Key::Left => Act::Move(-(LINES as isize)),
+            Key::Right => Act::Move(LINES as isize),
+        }
+    }
+
+    /// Where the cursor starts: on what the door wears.
+    pub fn start(&self) -> usize {
+        let Page::Skins(l) = self;
+        l.iter().position(|l| matches!(l.state, State::Worn(_))).unwrap_or(0)
+    }
+
+    /// Where it goes from row `i` when the page was built again as `now`.
+    pub fn follow(&self, i: usize, now: &Page) -> usize {
+        let (Page::Skins(was), Page::Skins(now)) = (self, now);
+        was.get(i).and_then(|w| now.iter().position(|l| w.is(l))).unwrap_or(i)
     }
 }
 
@@ -366,7 +443,7 @@ mod tests {
     const FOX: u8 = 1;
     const MARTH: u8 = 18;
     fn have(fighter: u8, costume: u8, post: i64, files: [i64; 2]) -> Have {
-        Have { fighter, costume, name: format!("Skin {costume}"), like: 2, safe: true, post, files }
+        Have { fighter, costume, name: format!("Skin {costume}"), like: 2, colour: "Blue", safe: true, post, files }
     }
     fn post(id: i64, fighters: &[u8], files: &[i64]) -> Row {
         Row { id, title: format!("Post {id}"), author: "Ann".into(), pic: id as u32, fighters: fighters.iter().map(|f| 1 << f).sum(), files: files.into(), ..Row::default() }
@@ -382,7 +459,7 @@ mod tests {
     fn installed_first_then_the_site() {
         let have = [have(FOX, 4, 0, [0, 0]), have(FOX, 5, 7, [70, 0])];
         let l = looks(FOX, 5, &have, &[post(9, &[FOX], &[90]), post(7, &[FOX], &[70]), post(8, &[FOX], &[80])], &HashMap::new(), &[("Old".into(), "Too big.".into())]);
-        assert_eq!(states(&l), [(0, State::Have(4)), (7, State::Worn), (9, State::Get), (8, State::Get), (0, State::Broken("Too big.".into()))]);
+        assert_eq!(states(&l), [(0, State::Have(4)), (7, State::Worn(5)), (9, State::Get), (8, State::Get), (0, State::Broken("Too big.".into()))]);
         assert_eq!((l[1].by.as_str(), l[1].pic, l[2].pic), ("Ann", 0, 9));
     }
 
@@ -419,7 +496,7 @@ mod tests {
 
     const ROOM: Room = Room { online: false, teams: false, locked: false };
     fn look(state: State) -> Look {
-        Look { post: 1, name: "Neon".into(), by: "Ann".into(), state, safe: true, pic: 0 }
+        Look { post: 1, name: "Neon".into(), colour: "Red", by: "Ann".into(), state, safe: true, pic: 0 }
     }
     fn busy(state: S) -> State {
         State::Doing(Status { state, note: String::new() })
@@ -429,17 +506,17 @@ mod tests {
     fn what_a_does() {
         for (s, act, says) in [
             (State::Have(5), Act::Wear(5), "ONLINE SAFE\nA: wear"),
-            (State::Worn, Act::TakeOff, "ONLINE SAFE\nA: take off"),
+            (State::Worn(5), Act::TakeOff, "ONLINE SAFE\nA: take off"),
             (State::Get, Act::Install(1), "by Ann\nA: install"),
             (State::Part(2, 5), Act::Install(1), "2 of 5 are here\nA: install"),
-            (busy(S::Failed), Act::Install(1), "It could not be installed.\nPress A to try again."),
-            (busy(S::Waiting), Act::Stop(1), "Waiting to install.\nA: cancel."),
-            (busy(S::Running(40)), Act::Stop(1), "Installing, 40 percent.\nA: stop."),
+            (busy(S::Failed), Act::Install(1), "It could not be installed. Press A to try again."),
+            (busy(S::Waiting), Act::Stop(1), "Waiting to install. A: cancel."),
+            (busy(S::Running(40)), Act::Stop(1), "Installing, 40 percent. A: stop."),
         ] {
             let l = look(s);
             assert_eq!((on_a(&l, &ROOM, &|_| true), line(&l, &ROOM)), (act, says.to_string()));
         }
-        assert!(line(&Look { safe: false, ..look(State::Worn) }, &ROOM).starts_with("OFFLINE ONLY"));
+        assert!(line(&Look { safe: false, ..look(State::Worn(5)) }, &ROOM).starts_with("OFFLINE ONLY"));
     }
 
     #[test]
@@ -450,12 +527,12 @@ mod tests {
             assert_eq!(no(s, online(), true), OFFLINE);
         }
         assert_eq!(no(State::Have(5), online(), true), "");
-        for s in [State::Have(5), State::Worn] {
+        for s in [State::Have(5), State::Worn(5)] {
             assert_eq!(no(s, Room { teams: true, ..ROOM }, true), "Team colors are on.");
         }
         assert_eq!(no(State::Have(5), ROOM, false), "Another player is wearing that.");
         assert_eq!(no(State::Broken("Too big.".into()), ROOM, true), "Too big.");
-        for s in [State::Have(5), State::Worn, State::Get, State::Broken("Too big.".into())] {
+        for s in [State::Have(5), State::Worn(5), State::Get, State::Broken("Too big.".into())] {
             assert_eq!(no(s, Room { locked: true, ..ROOM }, true), "You're locked in.");
         }
     }
@@ -463,20 +540,40 @@ mod tests {
     #[test]
     fn the_cursor_follows_its_skin() {
         let l = |post, name: &str, state| Look { post, name: name.into(), ..look(state) };
-        let now = [l(1, "Pack Red", State::Worn), l(1, "Pack Blue", State::Have(5)), l(0, "Old", State::Have(6)), l(2, "Neon", State::Get)];
-        assert_eq!(follow(&l(2, "Neon", busy(S::Running(9))), &now), Some(3));
-        assert_eq!(follow(&l(1, "Pack Blue", State::Have(5)), &now), Some(1));
-        assert_eq!(follow(&l(1, "Pack", State::Get), &now), Some(0), "just installed");
-        assert_eq!((follow(&l(0, "Old", State::Worn), &now), follow(&l(0, "Gone", State::Worn), &now)), (Some(2), None));
+        let page = |l: &[Look]| Page::Skins(l.to_vec());
+        let now = page(&[l(1, "Pack", State::Worn(4)), l(1, "Pack", State::Have(5)), l(0, "Old", State::Have(6)), l(2, "Neon", State::Get), l(0, "Bad", State::Broken(String::new()))]);
+        let to = |was| page(&[was]).follow(0, &now);
+        assert_eq!(to(l(2, "Neon", busy(S::Running(9)))), 3);
+        assert_eq!((to(l(1, "Pack", State::Have(5))), to(l(1, "Pack", State::Have(4)))), (1, 0), "put on");
+        assert_eq!(to(l(1, "Pack", State::Get)), 0, "just installed");
+        assert_eq!((to(l(0, "Bad", State::Broken("why".into()))), to(l(3, "Gone", State::Get))), (4, 0));
+        assert_eq!((now.start(), now.follow(9, &now)), (0, 9));
+    }
+
+    /// A pack's rows stand together by colour, with the colour beside the name.
+    #[test]
+    fn packs_stand_together() {
+        let h = |costume, name: &str, like, colour| Have { name: name.into(), like, colour, ..have(FOX, costume, 0, [0, 0]) };
+        let have = [h(4, "Goku", 1, "Orange"), h(5, "mono Red", 1, "Red"), h(6, "Mono", 0, "Default"), h(7, "Goku", 0, "Default"), h(8, "Zero", 0, "Default"), h(9, "Red", 2, "Red")];
+        let l = looks(FOX, 6, &have, &[], &HashMap::new(), &[]);
+        let rows = l.iter().map(|l| (l.name.as_str(), l.row().right)).collect::<Vec<_>>();
+        assert_eq!(rows, [("Goku", "Default".to_string()), ("Goku", "Orange".into()), ("Mono", "On".into()), ("mono", "Red".into()), ("Red", "Red".into()), ("Zero", String::new())]);
+    }
+
+    /// Left and right go a screen, the way they point.
+    #[test]
+    fn the_sides_go_a_screen() {
+        let p = Page::Skins(Vec::new());
+        assert_eq!((p.press(Key::Left, 0, &ROOM, &|_| true), p.press(Key::Right, 0, &ROOM, &|_| true)), (Act::Move(-5), Act::Move(5)));
     }
 
     #[test]
     fn how_a_row_looks() {
         let r = |s| { let l = Look { pic: 9, ..look(s) }; (l.row().right, l.row().dim, l.preview()) };
-        assert_eq!(r(State::Worn), ("On".into(), false, Preview::Site(9)));
-        assert_eq!(r(State::Have(5)), (String::new(), false, Preview::Costume(5)));
+        assert_eq!(r(State::Worn(5)), ("On".into(), false, Preview::Site(9)));
+        assert_eq!(r(State::Have(5)), ("Red".into(), false, Preview::Costume(5)));
         assert_eq!(r(busy(S::Running(40))), ("40".into(), false, Preview::Site(9)));
-        assert_eq!(r(State::Broken("Too big.".into())), (String::new(), true, Preview::Site(9)));
+        assert_eq!(r(State::Broken("Too big.".into())), ("Red".into(), true, Preview::Site(9)));
         assert_eq!(look(State::Get).preview(), Preview::Door);
     }
 

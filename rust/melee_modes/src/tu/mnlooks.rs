@@ -4,7 +4,7 @@
 #![allow(non_snake_case, static_mut_refs)]
 
 use super::looks::{Row, LINES};
-use super::menu_parts::{gobj_free, gobj_new, joint_no, put, show, text_on, texts_free, width, Cursor, DIM, WHITE};
+use super::menu_parts::{gobj_free, gobj_new, joint_no, show, text_on, texts_free, width, wrap_to, Cursor, DIM, WHITE};
 use super::mnevent::ext::{GObj_SetupGXLink, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint};
 use super::mnnucleus::{joint, keep, quads, tint_list, HILITE_COLOR};
 use super::nucleus_page::fit;
@@ -36,13 +36,14 @@ const Z: f32 = 1.7;
 /// The texts keep clear of the frame, which is thicker on the right.
 const PAD_LEFT: f32 = 0.9;
 const PAD_RIGHT: f32 = 1.27;
-const TAG_GAP: f32 = 0.5;
+const TAG_GAP: f32 = 0.4;
 /// The marks for more have a column of their own in a list that scrolls.
 const MARKS: f32 = 0.95;
 /// The name list's yellow, which its first lines have.
 const YELLOW: GXColor = GXColor { r: 255, g: 255, b: 0, a: 255 };
 const TITLE_FONT: f32 = 0.046;
 const ROW_FONT: f32 = 0.040;
+const TAG_FONT: f32 = 0.031;
 const HELP_FONT: f32 = 0.034;
 /// A name is squeezed to this much of its width at most, then cut.
 const SQUEEZE: f32 = 0.7;
@@ -55,17 +56,17 @@ const GROW: u32 = 10;
 struct Shown {
     /// With the room its texts had, and whether it was the one under the cursor.
     rows: [(Row, f32, bool); LINES],
-    help: [String; 2],
+    help: String,
 }
 
 pub(super) struct List {
     at: Place,
     gobj: *mut HSD_GObj,
     title: *mut HSD_Text,
-    /// One each: the box a name is squeezed into is the text's.
+    /// One each, as the help: the box a line is squeezed into is the text's.
     names: [*mut HSD_Text; LINES],
     rights: *mut HSD_Text,
-    help: *mut HSD_Text,
+    help: [*mut HSD_Text; 2],
     shown: Shown,
     /// How far it is open, up to [`GROW`]; and that it closes.
     grown: u32,
@@ -112,7 +113,7 @@ unsafe fn tree(plate: *mut HSD_Joint) -> *mut HSD_Joint {
 
 impl List {
     pub fn new(at: Place) -> List {
-        List { at, gobj: null_mut(), title: null_mut(), names: [null_mut(); LINES], rights: null_mut(), help: null_mut(), shown: Shown::default(), grown: 0, leaving: false }
+        List { at, gobj: null_mut(), title: null_mut(), names: [null_mut(); LINES], rights: null_mut(), help: [null_mut(); 2], shown: Shown::default(), grown: 0, leaving: false }
     }
 
     /// The list has its final address: the engine clears `gobj` when it destroys the object. `title` is the game's own
@@ -124,19 +125,17 @@ impl List {
         let left = self.at.left + PAD_LEFT;
         self.title = self.text(left, 0, TITLE_FONT, YELLOW);
         HSD_SisLib_803A6B98_bytes(self.title, 0.0, 0.0, Some(title.to_bytes()));
-        self.rights = self.text(left, 1, ROW_FONT, YELLOW);
+        self.rights = self.text(left, 1, TAG_FONT, YELLOW);
         (*self.rights).default_alignment = 2;
         for i in 0..LINES {
-            HSD_SisLib_803A6B98(self.rights, 0.0, i as f32 * PITCH * HEIGHT / ROW_FONT, Some(""));
-            let t = self.text(left, 1 + i, ROW_FONT, WHITE);
-            // a name too long is squeezed, as the name list's are
+            HSD_SisLib_803A6B98(self.rights, 0.0, i as f32 * PITCH * HEIGHT / TAG_FONT, Some(""));
+            self.names[i] = self.text(left, 1 + i, ROW_FONT, WHITE);
+        }
+        self.help = [0, 1].map(|i| self.text(left, 1 + LINES + i, HELP_FONT, WHITE));
+        for t in self.names.into_iter().chain(self.help) {
+            // a line too long is squeezed, as the name list's are
             (*t).default_fitting = 1;
             HSD_SisLib_803A6B98(t, 0.0, 0.0, Some(""));
-            self.names[i] = t;
-        }
-        self.help = self.text(left, 1 + LINES, HELP_FONT, WHITE);
-        for i in 0..2 {
-            HSD_SisLib_803A6B98(self.help, 0.0, i as f32 * PITCH * HEIGHT / HELP_FONT, Some(""));
         }
         self.draw(Cursor::default(), 0);
     }
@@ -148,9 +147,9 @@ impl List {
         t
     }
 
-    unsafe fn texts(&self) -> [*mut HSD_Text; 3 + LINES] {
-        let [a, b, c, d, e] = self.names;
-        [self.title, self.rights, self.help, a, b, c, d, e]
+    unsafe fn texts(&self) -> [*mut HSD_Text; 4 + LINES] {
+        let ([a, b, c, d, e], [f, g]) = (self.names, self.help);
+        [self.title, self.rights, a, b, c, d, e, f, g]
     }
 
     /// The list is open far enough to be read, and takes input.
@@ -203,18 +202,24 @@ impl List {
                 continue;
             }
             let Row { name, right, dim } = &new.0;
-            let tag = if right.is_empty() { 0.0 } else { width(right) * ROW_FONT + TAG_GAP };
+            let tag = if right.is_empty() { 0.0 } else { width(right) * TAG_FONT + TAG_GAP };
             let room = (wide - tag) / ROW_FONT;
             (*t).box_size_x = room;
-            HSD_SisLib_803A70A0(t, 0, Some(&if name.is_empty() { String::new() } else { cut(name, room / SQUEEZE) }));
+            HSD_SisLib_803A70A0(t, 0, Some(&cut(name, room / SQUEEZE)));
             HSD_SisLib_803A74F0(t, 0, if *dim { &DIM } else { &WHITE });
             HSD_SisLib_803A70A0(self.rights, i as i32, Some(right));
             HSD_SisLib_803A74F0(self.rights, i as i32, if new.2 { &WHITE } else { &YELLOW }); // yellow is lost on the highlight
             *was = new;
         }
-        let mut lines = help.lines();
-        for (i, was) in self.shown.help.iter_mut().enumerate() {
-            put(self.help, i, was, lines.next().unwrap_or_default().into());
+        if self.shown.help != help {
+            let room = (self.at.width - PAD_LEFT - PAD_RIGHT) / HELP_FONT;
+            let two = wrap_to(help, room);
+            let mut lines = two.lines();
+            for t in self.help {
+                (*t).box_size_x = room;
+                HSD_SisLib_803A70A0(t, 0, Some(&lines.next().map_or(String::new(), |l| cut(l, room / SQUEEZE))));
+            }
+            self.shown.help = help.into();
         }
     }
 
@@ -229,5 +234,8 @@ impl List {
 
 /// `s` as the font draws it, cut to `room` of the font's units.
 fn cut(s: &str, room: f32) -> String {
+    if s.is_empty() {
+        return String::new();
+    }
     (1..=s.len().min(40)).rev().map(|n| fit(s, n)).find(|t| width(t) <= room).unwrap_or_default()
 }

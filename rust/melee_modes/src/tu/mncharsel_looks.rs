@@ -1,7 +1,7 @@
 //! port: the looks lists of the character select (`MELEE_LOOKS=1`): A on a portrait opens the list of that door's skins above
 //! the door (`mnlooks.rs` draws it, `looks.rs` decides). The door's portrait previews the row under the cursor.
-use super::super::looks::{self, Act, Door, Have, Held, Look, Press, Preview, Room, LINES};
-use super::super::menu_parts::{desc_at, Cursor, Picture};
+use super::super::looks::{self, Act, Door, Have, Held, Key, Page, Press, Preview, Room, LINES};
+use super::super::menu_parts::{desc_at, Cursor};
 use super::super::mnlooks::{List, Place};
 use super::super::nucleus_page::{self, rgba_to_gx, Feed, Net, PageQuery, Tab, PIC_H, PIC_W};
 use super::super::gm_1A36::{PAD_STICK_DOWN, PAD_STICK_LEFT, PAD_STICK_RIGHT, PAD_STICK_UP};
@@ -13,10 +13,10 @@ struct Open {
     door: usize,
     ck: i32,
     list: List,
-    looks: Vec<Look>,
+    page: Page,
     /// The fighter's old skins that could not be converted.
     broken: Vec<(String, String)>,
-    /// What the door wore when `looks` was built.
+    /// What the door wore when `page` was built.
     worn: u8,
     stale: bool,
     cursor: Cursor,
@@ -50,6 +50,7 @@ struct Shared {
 /// A list stands in front of the doors, so the camera sees it this much larger.
 const NEARER: f32 = 0.989;
 
+// Plain statics: every list is closed before a match, so no rollback finds anything here.
 static mut LISTS: [Option<Open>; 4] = [const { None }; 4];
 static mut SHARED: Option<Shared> = None;
 static mut ORDERS: [Option<Ordered>; 4] = [None; 4];
@@ -96,9 +97,10 @@ unsafe fn port_of(hand: usize) -> usize {
     if one_door() { mnCharSel_804D6CF0 as usize } else { hand }
 }
 
+/// None too while its coin is in a hand.
 unsafe fn fighter_on(d: usize) -> Option<i32> {
     let sel = (*door(d)).sel_icon as i32;
-    (sel < MNCS_NUM()).then(|| (*icon_at(sel as usize)).char_kind as i32)
+    (sel < MNCS_NUM() && (*mnCharSel_804A0BD0[d]).x5 == 0).then(|| (*icon_at(sel as usize)).char_kind as i32)
 }
 
 /// The catalogue's number of a fighter; one past its end for any it does not have.
@@ -178,7 +180,7 @@ unsafe fn open(port: usize, d: usize) {
         door: d,
         ck,
         list: List::new(at),
-        looks: Vec::new(),
+        page: Page::Skins(Vec::new()),
         broken: Vec::new(),
         worn: (*door(d)).costume,
         stale: false,
@@ -194,11 +196,10 @@ unsafe fn open(port: usize, d: usize) {
     l.list.build(core::ffi::CStr::from_ptr(title));
     l.rebuild();
     // on the skin it wears
-    let at = l.looks.iter().position(|k| k.state == looks::State::Worn).unwrap_or(0);
-    l.cursor.go(at, l.looks.len(), LINES);
+    l.cursor.go(l.page.start(), l.page.len(), LINES);
     hand(port, false);
     sfxForward();
-    eprintln!("looks: open door {} port {}, {} rows", d + 1, port + 1, l.looks.len());
+    eprintln!("looks: open door {} port {}, {} rows", d + 1, port + 1, l.page.len());
 }
 
 /// The hand of a port whose list is open is out of the way: the highlight is its cursor, and the portrait the preview.
@@ -377,20 +378,18 @@ impl Open {
         if self.stale || self.worn != (*door(self.door)).costume {
             self.rebuild();
         }
-        self.show(self.looks.get(self.cursor.cur).map_or(Preview::Door, Look::preview));
-        let rows: Vec<_> = self.looks.iter().skip(self.cursor.top).take(LINES).map(Look::row).collect();
-        let help = match self.looks.get(self.cursor.cur) {
-            _ if !self.said.is_empty() => self.said.clone(),
-            Some(l) => looks::line(l, &room()),
-            None => looks::empty(SHARED.as_ref().map_or(Net::Ready, |s| s.feed.net)).into(),
-        };
-        self.list.write(&rows, self.cursor.cur - self.cursor.top, self.looks.len(), &help);
+        let (at, len) = (self.cursor, self.page.len());
+        self.show(self.page.preview(at.cur));
+        let rows: Vec<_> = (at.top..len).take(LINES).map(|i| self.page.row(i)).collect();
+        let net = SHARED.as_ref().map_or(Net::Ready, |s| s.feed.net);
+        let help = if self.said.is_empty() { self.page.line(at.cur, &room(), net) } else { self.said.clone() };
+        self.list.write(&rows, at.cur - at.top, len, &help);
         // the list says it; the select writes it whenever the door changes
         let mark = SKIN_MARK[self.door];
         if !mark.is_null() {
             (*mark).hidden = 1;
         }
-        self.list.draw(self.cursor, self.looks.len());
+        self.list.draw(at, len);
         None
     }
 
@@ -400,24 +399,33 @@ impl Open {
         let down = on(HSD_PAD_DPADDOWN as u32 | PAD_STICK_DOWN as u32);
         let left = on(HSD_PAD_DPADLEFT as u32 | PAD_STICK_LEFT as u32);
         let right = on(HSD_PAD_DPADRIGHT as u32 | PAD_STICK_RIGHT as u32);
-        let by = if up != down { down - up } else { (right - left) * LINES as isize };
-        if self.held.press((by + LINES as isize) as u32) && by != 0 {
-            self.said.clear();
-            if self.cursor.by(by, self.looks.len(), LINES) {
-                sfxMove();
+        let (y, x) = (down - up, right - left);
+        // a number for each direction, 0 for none
+        if self.held.press(if y != 0 { (y + 2) as u32 } else if x != 0 { (x + 5) as u32 } else { 0 }) {
+            match (y, x) {
+                (0, 1) => self.press(Key::Right),
+                (0, _) => self.press(Key::Left),
+                _ => self.go(y),
             }
         }
         if trigger & PAD_A != 0 {
-            self.said.clear();
-            self.press();
+            self.press(Key::A);
         }
     }
 
-    unsafe fn press(&mut self) {
+    unsafe fn go(&mut self, by: isize) {
+        self.said.clear();
+        if self.cursor.by(by, self.page.len(), LINES) {
+            sfxMove();
+        }
+    }
+
+    unsafe fn press(&mut self, key: Key) {
+        self.said.clear();
         let d = self.door;
-        let Some(l) = self.looks.get(self.cursor.cur) else { return ext::lbAudioAx_80024030(3) };
         let send = |a| if let Some(h) = nucleus_page::host() { (h.act)(a) };
-        match looks::on_a(l, &room(), &|c| free_on(d, c)) {
+        match self.page.press(key, self.cursor.cur, &room(), &|c| free_on(d, c)) {
+            Act::Move(n) => return self.go(n),
             Act::Wear(c) => wear(d, c),
             Act::TakeOff => {
                 let worn = (*door(d)).costume;
@@ -433,7 +441,7 @@ impl Open {
                 send(nucleus_page::Act::Get(post));
             }
             Act::Stop(post) => {
-                ORDERS[d] = None;
+                ORDERS.iter_mut().filter(|o| o.is_some_and(|o| o.post == post)).for_each(|o| *o = None);
                 send(nucleus_page::Act::Press(post));
             }
             Act::Refuse(why) => {
@@ -448,9 +456,10 @@ impl Open {
         let Some(s) = SHARED.as_ref() else { return };
         (self.worn, self.stale) = ((*door(self.door)).costume, false);
         let new = looks::looks(fighter_no(self.ck), self.worn, &s.have, &s.feed.rows, &s.feed.states, &self.broken);
-        let at = self.looks.get(self.cursor.cur).and_then(|l| looks::follow(l, &new)).unwrap_or(self.cursor.cur);
-        self.looks = new;
-        self.cursor.go(at, self.looks.len(), LINES);
+        let new = Page::Skins(new);
+        let at = self.page.follow(self.cursor.cur, &new);
+        self.page = new;
+        self.cursor.go(at, self.page.len(), LINES);
     }
 
     /// The door's portrait: the row's own picture over what the door wears.
@@ -477,15 +486,4 @@ impl Open {
             (*t).imagedesc = pic.desc();
         }
     }
-}
-
-/// An installed skin's own portrait.
-unsafe fn own_art(ck: i32, costume: i32) -> Option<Picture> {
-    let (h, w, ht, size, fmt) = skin_art(ck, costume)?;
-    let mut px = vec![0u8; size as usize];
-    ext::GxTex_CopyImage(h, px.as_mut_ptr().cast());
-    ext::GxTex_Close(h);
-    let mut p = Picture::new(w as usize, ht as usize, fmt as u32);
-    p.write(&px);
-    Some(p)
 }

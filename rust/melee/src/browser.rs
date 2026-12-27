@@ -211,8 +211,9 @@ impl RetailPlay {
         }
         for (k, px) in e.ready_pics(2) {
             page::offer_pic(k, &px);
-            if let Some(u) = u.as_mut() {
-                // the panel's slots are smaller
+            // what a closed panel does not get, it asks for again
+            if let Some(u) = u.as_mut().filter(|_| covered) {
+                // its slots are smaller
                 let (w, h) = (mui::PIC_W as u32, mui::PIC_H as u32);
                 u.offer_pic(k, std::sync::Arc::new(crate::skin_art::fit(crate::nucleus::PIC_W, crate::nucleus::PIC_H, &px, w, h)));
             }

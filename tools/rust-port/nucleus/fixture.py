@@ -14,7 +14,7 @@ Downloads, by the number after the title:
   Clean Character Select 13  a zip with a GD mod in it (mods/fixture-13), which replaces nothing.
   costumes                   a file with a costume's name and no model: it installs, and the game does not take it. With
                              --costumes DIR, DIR's file of that name (from your own disc) with the mod's number in it:
-                             a skin of its own, which works.
+                             a skin of its own, which works. 17 takes about four seconds.
   everything else            404, so it fails. Patches can't be installed at all.
 
 The first rows in the default order (recently updated): 1 an 80-character title, 2 a Japanese title, 3 no picture,
@@ -162,7 +162,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             for i in range(0, len(data) // 2 if broken else len(data), step):
                 self.wfile.write(data[i:i + step])
-                time.sleep(0.2 if n == 14 else 0)
+                time.sleep({14: 0.2, 17: 0.1}.get(n, 0))
         except ConnectionError:
             print(f"download {n} stopped by the game", flush=True)
 

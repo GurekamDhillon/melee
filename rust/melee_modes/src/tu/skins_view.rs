@@ -23,7 +23,8 @@ pub static mut PICKS: Option<fn(i32) -> Vec<(u8, u8)>> = None;
 pub static mut DROP_PICK: Option<fn(i32, u8)> = None;
 /// The old skins that could not become slots: (name, reason).
 pub static mut BROKEN: Option<fn(i32) -> Vec<(String, String)>> = None;
-/// skins_host: every installed skin, and the fighter (`nucleus_page::FIGHTERS`) of an external character.
+/// melee nucleus_page_host.rs: every installed skin. skins_host: the fighter (`nucleus_page::FIGHTERS`) of an external
+/// character.
 pub static mut ROWS: Option<fn() -> Vec<super::looks::Have>> = None;
 pub static mut FIGHTER: Option<fn(i32) -> i32> = None;
 /// skins_host `generation()`: monotonically incremented whenever skin rows change.

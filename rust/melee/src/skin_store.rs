@@ -579,6 +579,8 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     // the seeds, the quick vault, the Nucleus page and another game may want the same skin at once: the second one waits
     // here, and then finds it done
     let lock = install::lock(mods);
+    // on before it is there: stopped in between, it is made again, never left off
+    install::enabled_edit(mods, &id, true, &[]).map_err(failed)?;
     if !files.iter().all(|(n, b)| std::fs::read(dir.join(n)).is_ok_and(|have| have == *b)) {
         let stage = mods.join(format!(".staging-{id}"));
         install::rmtree(&stage);
@@ -594,12 +596,12 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
             return Err(format!("{}: could not be put in place", dir.display()));
         }
     }
-    install::enabled_edit(mods, &id, true, &[]).map_err(failed)?;
     drop(lock);
-    // the same skin as a local slot (cosmetics_convert.rs) goes at the next launch
-    let twin = format!("skins-local-{key}");
-    if !src.is_local() && mods.join(&twin).is_dir() {
-        let _ = crate::nucleus::installed::mark_removed(mods, &[twin]);
+    // the same skin from Nucleus and as a local slot (cosmetics_convert.rs), whichever came last: the local one goes at
+    // the next launch
+    let [site, local] = ["nucleus", "local"].map(|from| format!("skins-{from}-{key}"));
+    if mods.join(site).is_dir() && mods.join(&local).is_dir() {
+        let _ = crate::nucleus::installed::mark_removed(mods, &[local]);
     }
     Ok((dir, fk as i32, like as i32))
 }

@@ -26,16 +26,15 @@ static IN_MATCH: AtomicBool = AtomicBool::new(false);
 static BOOTED: AtomicBool = AtomicBool::new(false);
 static CTX: OnceLock<Ctx> = OnceLock::new();
 static WAKE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
-static STATUS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// The "check for updates" row's text. Off the rollback image (SysStatic): a check that ends in an online match replaces it.
+static STATUS: melee_engine::arena::SysStatic<String> = melee_engine::arena::SysStatic::new(String::new);
 
 fn set_status(s: impl Into<String>) {
-    if let Ok(mut g) = STATUS.lock() {
-        *g = s.into();
-    }
+    STATUS.with(|t| *t = s.into());
 }
 
 pub fn status_line() -> String {
-    STATUS.lock().map(|g| g.clone()).unwrap_or_default()
+    STATUS.with(|t| t.clone())
 }
 
 pub fn check_now() {

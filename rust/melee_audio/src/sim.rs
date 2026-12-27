@@ -8,18 +8,23 @@
 //! stores (`Fighter.x2160`) is -1 where the C build has a real handle; matching those needs the
 //! sound booted from the same disc and ticked on the same schedule as the C build.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use crate::output::{Driver, DriverConfig};
+use crate::output::{on_host_heap, Driver, DriverConfig, HostHeap};
 use crate::Sound;
 
-static SOUND: Mutex<Option<Sound>> = Mutex::new(None);
+/// The sound, in a block of its own on the system heap; the static is only the pointer, set once at boot. A rollback
+/// load restores the game arena and the executable's statics (this crate's too, in an exe with no `.snapmask` beside
+/// it), and must not wind the sound back: what played has played. As `melee_engine::arena::SysStatic`, which this
+/// crate cannot depend on.
+static SOUND: OnceLock<Box<Mutex<Option<Sound>>>> = OnceLock::new();
 
-/// The sound, held. MELEE_AUDIO_DBG: a hold over 8 ms is logged with its caller (the device's mixer thread waits
-/// behind every hold).
+/// The sound, held: this thread's allocations go to the system heap meanwhile. MELEE_AUDIO_DBG: a hold over 8 ms is
+/// logged with its caller (the device's mixer thread waits behind every hold).
 struct Held {
     g: MutexGuard<'static, Option<Sound>>,
     t: Option<(std::time::Instant, &'static std::panic::Location<'static>)>,
+    _heap: HostHeap,
 }
 impl std::ops::Deref for Held {
     type Target = Option<Sound>;
@@ -43,32 +48,35 @@ impl Drop for Held {
     }
 }
 
+/// None before the first [`install`].
 #[track_caller]
-fn lock() -> Held {
-    static DBG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+fn lock() -> Option<Held> {
+    static DBG: OnceLock<bool> = OnceLock::new();
     let at = std::panic::Location::caller();
-    let g = SOUND.lock().unwrap_or_else(|e| e.into_inner());
-    Held { g, t: DBG.get_or_init(|| std::env::var_os("MELEE_AUDIO_DBG").is_some()).then(|| (std::time::Instant::now(), at)) }
+    let _heap = HostHeap::enter();
+    let g = SOUND.get()?.lock().unwrap_or_else(|e| e.into_inner());
+    Some(Held { g, t: DBG.get_or_init(|| std::env::var_os("MELEE_AUDIO_DBG").is_some()).then(|| (std::time::Instant::now(), at)), _heap })
 }
 
 /// Make `s` the sound the game calls. Replaces any previous one.
 pub fn install(s: Sound) {
-    *lock() = Some(s);
+    SOUND.get_or_init(|| on_host_heap(|| Box::new(Mutex::new(None))));
+    *lock().unwrap() = Some(s);
 }
 
 /// Take the installed sound back out.
 pub fn uninstall() -> Option<Sound> {
-    lock().take()
+    lock()?.take()
 }
 
 pub fn is_installed() -> bool {
-    lock().is_some()
+    lock().is_some_and(|g| g.is_some())
 }
 
 /// Run `f` on the installed sound.
 #[track_caller]
 pub fn with<R>(f: impl FnOnce(&mut Sound) -> R) -> Option<R> {
-    lock().as_mut().map(f)
+    lock()?.as_mut().map(f)
 }
 
 /// `lbAudioAx_800237A8(sfx, vol, pan)`: start a sound effect; the voice handle or -1.
@@ -168,7 +176,7 @@ static VCLOCK: Mutex<u32> = Mutex::new(0);
 
 /// Netplay rollback without doubled sounds (Slippi Dolphin's rule: the sound that played is never played again).
 ///
-/// The sound is a host crate a snapshot load skips: it is not rolled back. A rollback's resimulated frames call the
+/// The sound is host state a snapshot load leaves alone ([`SOUND`]). A rollback's resimulated frames call the
 /// game's sound starts again, and before Dec 2026 each one started a second voice of a sound already playing (every
 /// rollback re-fired the window's SFX, ~70% of frames rolled back at 83 ms: the online crackle). Starts are now kept
 /// per game frame: a resimulated frame's start that the first run of that frame made too is answered with that run's
@@ -403,7 +411,7 @@ impl Output {
         }
         let n = {
             let mut g = lock();
-            let Some(s) = g.as_mut() else { return 0 };
+            let Some(s) = g.as_mut().and_then(|g| g.as_mut()) else { return 0 };
             let registered = s.ax_callback_registered;
             // Driver::tick wants the Ax and a closure over it; the closure needs the whole Sound,
             // so lend the Ax out and run the synth around it.
@@ -418,7 +426,7 @@ impl Output {
             n
         };
         if self.driver.device_open() && self.driver.cfg.dump.is_none() && std::env::var_os("MELEE_AUDIO_GAME_THREAD").is_none() {
-            crate::output::on_host_heap(|| self.start_mixer());
+            on_host_heap(|| self.start_mixer());
         }
         n
     }
@@ -435,13 +443,12 @@ impl Output {
                 let buffered = ring.len() / crate::FRAME_SAMPLES as u32;
                 let n = ring.fill_to().saturating_sub(buffered).min(crate::output::MAX_BURST);
                 if n > 0 {
-                    let mut g = lock();
-                    if let Some(s) = g.as_mut() {
+                    with(|s| {
                         for _ in 0..n {
                             let out = s.sub_frame();
                             ring.push(&out);
                         }
-                    }
+                    });
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }

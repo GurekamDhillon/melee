@@ -31,13 +31,25 @@ pub static HOST_HEAP: std::sync::OnceLock<fn(bool) -> bool> = std::sync::OnceLoc
 /// ring, its cushion and so its latency are untouched; the sum is clamped to full scale.
 pub static POST_MIX: std::sync::OnceLock<fn(&mut [f32], u32, f32)> = std::sync::OnceLock::new();
 
-/// Run `f` with the game arena off (see [`HOST_HEAP`]).
+/// The game arena off for this thread while it lives (see [`HOST_HEAP`]).
+pub struct HostHeap(Option<(fn(bool) -> bool, bool)>);
+impl HostHeap {
+    pub fn enter() -> Self {
+        HostHeap(HOST_HEAP.get().map(|&sw| (sw, sw(false))))
+    }
+}
+impl Drop for HostHeap {
+    fn drop(&mut self) {
+        if let Some((sw, prev)) = self.0 {
+            sw(prev);
+        }
+    }
+}
+
+/// Run `f` with the game arena off.
 pub fn on_host_heap<R>(f: impl FnOnce() -> R) -> R {
-    let Some(sw) = HOST_HEAP.get() else { return f() };
-    let prev = sw(false);
-    let r = f();
-    sw(prev);
-    r
+    let _h = HostHeap::enter();
+    f()
 }
 
 /// 512 ms of stereo frames (the C's 65536-byte ring).
@@ -1098,11 +1110,11 @@ impl Driver {
             return 0;
         }
         if !self.attempted {
-            on_host_heap(|| self.open(ax));
+            self.open(ax);
         }
         #[cfg(feature = "device")]
         if self.opening.is_some() {
-            on_host_heap(|| self.poll_open(ax));
+            self.poll_open(ax);
         }
         let mut n = if self.dev_ok {
             let buffered = self.ring.len() / FRAME_SAMPLES as u32;

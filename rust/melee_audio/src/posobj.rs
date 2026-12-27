@@ -14,12 +14,6 @@ use crate::Sound;
 pub const CLASS_FIGHTER: i32 = 4;
 pub const CLASS_ITEM: i32 = 6;
 
-/// The sound objects' list is made with this capacity at boot and normally never reallocates during a match: its
-/// header is in a host static, and a run whose rollback loads restore every statics byte (no host mask:
-/// MELEE_SNAP_CHECK_NOMASK, a stripped exe with no .snapmask) would otherwise put back a pointer to a buffer a later
-/// growth freed. The C's object count is bounded by its GObj heap; far more than any match makes.
-pub const OBJS_CAP: usize = 256;
-
 /// What the sound objects read from the game. All optional; an unset one answers as the C would
 /// with nothing there (no owner class: the object frees itself on its first step).
 #[derive(Clone, Copy, Debug, Default)]
@@ -231,9 +225,9 @@ impl Sound {
         let (vol, pan) = (ob.vol, ob.pan);
         if mode == 9 {
             ob.voice = voice;
-            self.push_obj(ob);
+            self.lb.objs.push(ob);
         } else {
-            self.push_obj(ob);
+            self.lb.objs.push(ob);
             let v = if track == 0 {
                 self.lb_audio_ax_800237a8(sfx, vol, pan)
             } else {
@@ -244,34 +238,18 @@ impl Sound {
         Some(handle)
     }
 
-    /// Add an object. The list is host state (the sound's statics are host-only: a rollback load leaves them alone), so
-    /// it grows on the system heap even inside a game frame: in the game arena a load would rewind its bytes (and hand
-    /// its block back to the game) under a header the load does not touch.
-    fn push_obj(&mut self, ob: SoundObj) {
-        let objs = &mut self.lb.objs;
-        if objs.len() == objs.capacity() {
-            crate::output::on_host_heap(|| objs.reserve(objs.len().max(OBJS_CAP)));
-        }
-        objs.push(ob);
-    }
-
     /// The sound objects as a rollback snapshot keeps them. In the C each object is a GObj on the game heap, which
     /// Slippi's savestate backs up (only the synth's statics are excluded): a rollback puts the object list back as it
     /// was at the saved frame, while the voices themselves (the synth) are never rolled back. An object made in a
     /// mispredicted frame then never outlives the load, so its owner (an item the corrected timeline never made, or
     /// one it freed) is never read; the resimulation makes its own objects again.
     pub fn save_objs(&self) -> SoundObjsSave {
-        crate::output::on_host_heap(|| SoundObjsSave { objs: self.lb.objs.clone(), seq: self.lb.obj_seq })
+        SoundObjsSave { objs: self.lb.objs.clone(), seq: self.lb.obj_seq }
     }
 
     /// Put the sound objects back as [`Sound::save_objs`] saw them (a rollback load).
     pub fn load_objs(&mut self, s: &SoundObjsSave) {
-        let objs = &mut self.lb.objs;
-        objs.clear();
-        if objs.capacity() < s.objs.len() {
-            crate::output::on_host_heap(|| objs.reserve(s.objs.len().max(OBJS_CAP)));
-        }
-        objs.extend_from_slice(&s.objs);
+        self.lb.objs.clone_from(&s.objs);
         self.lb.obj_seq = s.seq;
     }
 

@@ -51,8 +51,8 @@ pub fn prepare_rollback_run(headless: bool) -> RollbackRun {
     ROLLBACK_RUN.store(true, std::sync::atomic::Ordering::Relaxed);
     melee_engine::arena::set_trim(false);
     rollback_gx_mode(headless);
-    // the sound is game state (a static, its buffers in the arena) a load restores: the mix stays on the game thread
-    // (the mixer thread would hold the sound's lock while a snapshot copies it)
+    // the mix stays on the game thread, as in every rollback run so far (it had to while a load could restore the
+    // sound's lock held; the lock is off the image now, melee_audio::sim)
     std::env::set_var("MELEE_AUDIO_GAME_THREAD", "1");
     RollbackRun(())
 }

@@ -322,6 +322,9 @@ impl LabRun {
 
     fn load_state(&mut self, s: &ModesSnap) {
         self.g.load(s);
+        // no state holds the sound: what is in the air stops, as in Training Mode's own load (a loop started after the
+        // save would have nobody left to stop it)
+        melee_audio::sim::with(|s| s.audio_sfx_key_off_all());
     }
 
     /// One engine frame with these pads (a resimulated one is not drawn).

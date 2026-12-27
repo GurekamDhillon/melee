@@ -180,10 +180,8 @@ pub struct Ax {
     peak: i32,
     dpop: [i32; 3],
     dpop_step: [i32; 3],
-    /// The native clips, boxed so a rollback load (which rewrites the static `Sound` this lives in) puts back only
-    /// the pointer: the clips play in real time across rollbacks (Geno defines manage their starts by frame), and
-    /// the `Arc` refcounts here are never rewound. The box is made with the sound, before any match.
-    clips: Box<ClipBank>,
+    /// The native clips: they play in real time across rollbacks (Geno defines manage their starts by frame).
+    clips: ClipBank,
     frames_run: u32,
     reported_first: bool,
     /// AISetStreamVol / AISetDSPSampleRate state (shim_misc.c). Deliberately not applied: the
@@ -820,7 +818,7 @@ impl Ax {
     }
 
     fn mix_clips(&mut self) {
-        let b = &mut *self.clips;
+        let b = &mut self.clips;
         let g = sfx_gain() as i64;
         for c in b.slot.iter_mut() {
             let Some(pcm) = c.pcm.as_ref() else { continue };

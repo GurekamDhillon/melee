@@ -6,8 +6,8 @@
 //!   data, `frame_adv`, ring, input log, recordings, playback, the dummy and the lab RNG, perf counters, log lines) run:
 //!   the loop below calls `ModesGame::step` directly. The frame the live tick drew is detached first (a load forgets
 //!   the arena's copy) and handed to the play flow by [`LabRun::take_frame`].
-//! - The sound is out of the static for every save and load done here, so every snapshot taken here holds "no sound"
-//!   and loading one never restores a stale `Sound` header over the live one; it goes back in after the final load.
+//! - The sound is out for every save and load done here, so a snapshot taken here holds no sound objects and loading
+//!   one leaves the live ones alone; it goes back in after the final load.
 //! - Frozen: a job runs to completion. Live (LOOK_LIVE): it is sliced, at most the budget per presented frame; a slice
 //!   saves the live state, loads the job's resume point, ticks, saves the resume point and loads the live state.
 //! - Local only: the request and result live in `LabShared` (never a command); the sim ends hash-equal (verified with
@@ -136,7 +136,7 @@ fn suppress(on: bool) {
 }
 
 impl LabRun {
-    /// A snapshot taken with the sound out of its static (see the module note).
+    /// A snapshot taken with the sound out (see the module note).
     fn spec_save(&mut self) -> ModesSnap {
         let snd = melee_audio::sim::uninstall();
         let s = self.g.save();

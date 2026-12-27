@@ -149,22 +149,7 @@ pub unsafe fn decode(src: *mut u8, file_size: usize) -> Result<Decoded, String> 
     let externs: Vec<HSD_ArchiveExternInfo> =
         tab(ext_at, h.nb_extern).into_iter().map(|(o, s)| HSD_ArchiveExternInfo { offset: o, symbol: s }).collect();
     let mut roots = Vec::new();
-    let bounds = {
-        let data = &dat.data;
-        let mut v: Vec<u32> = dat.publics.iter().map(|q| q.offset).collect();
-        v.push(data.len() as u32);
-        for &r in &dat.relocs {
-            if let Some(w) = data.get(r as usize..r as usize + 4) {
-                let t = u32::from_be_bytes(w.try_into().unwrap());
-                if (t as usize) < data.len() {
-                    v.push(t);
-                }
-            }
-        }
-        v.sort_unstable();
-        v.dedup();
-        crate::dat_custom::Bounds(v, src as usize + HEADER_BYTES)
-    };
+    let bounds = crate::dat_custom::Bounds::of(&dat, src as usize + HEADER_BYTES);
     let tp2 = std::time::Instant::now();
     let mut tp3 = tp2;
     let mut tp4 = tp2;

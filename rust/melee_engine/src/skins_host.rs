@@ -2052,7 +2052,7 @@ pub fn install() {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     //! pc/tests/skins_core_test.c (the core) and gw_skins_tests.inc test_skins_parse (the mod.json reader).
     use super::*;
 
@@ -2610,8 +2610,8 @@ mod tests {
 
     // ---- the per-port presentation override (Task 3) ----
 
-    /// The tests that install a registry share the process statics.
-    static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// The tests that install a registry, or ask [`between_matches`], share the process statics.
+    pub(crate) static GLOBAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn src(n: u8) -> SkinSource {
         SkinSource { nucleus_mod: 1, nucleus_file: n as i64, sha256: [n; 32], partner: None }

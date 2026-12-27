@@ -12,7 +12,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 struct Made {
     looks: HashMap<i32, Vec<(Part, Arc<PartLook>)>>,
-    from: HashMap<(i32, u8), (*mut Article, [usize; 6])>,
+    from: HashMap<(i32, u8), (*mut Article, Source)>,
 }
 static MADE: SysStatic<Made> = SysStatic::new(Made::default);
 
@@ -44,16 +44,16 @@ fn add(fighter: i32, part: Part, look: Arc<PartLook>) {
 }
 
 unsafe fn make<const BARE: bool>(parent: *mut HSD_GObj, disc: *mut Article) -> *mut Article {
-    let slots = |f: i32| items_table(f).map_or(0, |(dat, items)| (extent(dat, items) / 4) as u8);
+    let slots = |f: i32| items_table(f).map_or(0, |(dat, items)| (Bounds::of(dat, 0).extent(items) / 4) as u8);
     let _s = SysScope::enter();
     let found = (0..Ft_Kind_Mex0 as i32).filter(|&f| !gFtDataList[f as usize].is_null()).find_map(|f| Some((f, (0..slots(f)).find(|&s| slot_article(f, s) == disc)?)));
     if let Some((fighter, slot)) = found {
-        let from = (disc, pointers(disc));
+        let from = (disc, source(disc));
         if MADE.with(|m| m.from.insert((fighter, slot), from)) != Some(from) {
             let mut c = Copier { bare: BARE, meshes: 0, joints: HashMap::new(), anims: HashMap::new() };
             let joint = c.joint((*(*disc).x10_modelDesc).x0_joint);
             let list = (*disc).xC_itemStates as *const ItemStateDesc;
-            let n = if list.is_null() { 0 } else { states(fighter, slot) };
+            let n = items_table(fighter).filter(|_| !list.is_null()).map_or(0, |(dat, items)| states(dat, items, slot));
             let matanims = (0..n).map(|i| c.matanim((*list.add(i)).x4_matanim_joint)).collect();
             eprintln!("part test: fighter {fighter} slot {slot} joints {} meshes {} states {n} animated {}", c.joints.len(), c.meshes, c.anims.len());
             add(fighter, Part::Item(slot), Arc::new(PartLook { joint, matanims, trail: None }));

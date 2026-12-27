@@ -5,6 +5,7 @@
 //! session to end. So an item that a rollback creates again gets the same model at the same address.
 
 use crate::arena::SysStatic;
+use crate::dat_custom::{Bounds, STATE_LIST};
 use core::ptr::null_mut;
 use melee_core::gc::GcLayout;
 use melee_fighter::tu::ftdata::{ftData_803C1F40, gFtDataList};
@@ -40,22 +41,25 @@ struct Choice {
 
 /// The disc's article with a look in it.
 struct OwnArticle {
-    /// What it was made from. A later match can load another file at the same address.
     disc: *mut Article,
-    was: [usize; 6],
+    was: Source,
     look: Arc<PartLook>,
     article: Box<Article>,
     _model: Box<ItemModelDesc>,
     _states: Vec<ItemStateDesc>,
 }
 
-/// The six pointers of an article.
-unsafe fn pointers(a: *const Article) -> [usize; 6] {
-    *(a as *const [usize; 6])
+/// What a copy is made from: the pointers of the article and of its first eight states, and the model's description. A
+/// later match can load another file at the same address.
+type Source = ([usize; 6], Option<[usize; 32]>, (usize, u32, i32, u8));
+
+unsafe fn source(a: *const Article) -> Source {
+    let (states, m) = ((*a).xC_itemStates as *const [usize; 32], &*(*a).x10_modelDesc);
+    (*(a as *const [usize; 6]), states.as_ref().copied(), (m.x0_joint as usize, m.x4_bone_count, m.x8_bone_attach_id, m.xC_bit_field))
 }
 
 impl OwnArticle {
-    /// Only the model's joint and the states' material animations differ. `states`: how many the disc's block holds.
+    /// Only the model's joint and the states' material animations differ. `states`: the length of the disc's list.
     unsafe fn new(disc: *mut Article, look: Arc<PartLook>, states: usize) -> OwnArticle {
         let mut article = Box::new(*disc);
         let mut model = Box::new(*article.x10_modelDesc);
@@ -69,7 +73,7 @@ impl OwnArticle {
             }
             article.xC_itemStates = list.as_mut_ptr() as *mut ItemStateArray;
         }
-        OwnArticle { disc, was: pointers(disc), look, article, _model: model, _states: list }
+        OwnArticle { disc, was: source(disc), look, article, _model: model, _states: list }
     }
 }
 
@@ -94,6 +98,11 @@ fn put(port: usize, fighter: i32, looks: Vec<(Part, Arc<PartLook>)>) {
 
 /// The article for an item of `port`: `disc` with the port's look in it, or `disc` itself.
 pub fn article(port: i32, disc: *mut Article) -> *mut Article {
+    article_of(port, disc, |fighter, slot| items_table(fighter).map(|(dat, items)| states(dat, items, slot)))
+}
+
+/// [`article`]. `states`: the length of a fighter's state list by slot. None: its file is not loaded, so the disc's stays.
+fn article_of(port: i32, disc: *mut Article, states: impl Fn(i32, u8) -> Option<usize>) -> *mut Article {
     let choice = CHOICES.with(|c| {
         c.iter().find_map(|x| match x.part {
             Part::Item(slot) if x.port == port && unsafe { slot_article(x.fighter, slot) } == disc => Some((x.fighter, slot, x.look.clone())),
@@ -102,14 +111,15 @@ pub fn article(port: i32, disc: *mut Article) -> *mut Article {
     });
     let Some((fighter, slot, look)) = choice else { return disc };
     COPIES.with(|copies| unsafe {
-        let was = pointers(disc);
-        let at = copies.iter().position(|c| c.disc == disc && c.was == was && Arc::ptr_eq(&c.look, &look)).unwrap_or_else(|| {
-            // the same look in an earlier match's file: nothing uses it any more
-            copies.retain(|c| !Arc::ptr_eq(&c.look, &look));
-            copies.push(OwnArticle::new(disc, look, states(fighter, slot)));
-            copies.len() - 1
-        });
-        &raw mut *copies[at].article
+        let was = source(disc);
+        if let Some(c) = copies.iter_mut().find(|c| c.disc == disc && c.was == was && Arc::ptr_eq(&c.look, &look)) {
+            return &raw mut *c.article;
+        }
+        let Some(n) = states(fighter, slot) else { return disc };
+        // the same look in an earlier match's file: nothing uses it any more
+        copies.retain(|c| !Arc::ptr_eq(&c.look, &look));
+        copies.push(OwnArticle::new(disc, look, n));
+        &raw mut *copies.last_mut().unwrap().article
     })
 }
 
@@ -138,20 +148,10 @@ fn target(dat: &DatArchive, at: u32) -> Option<u32> {
     Some(u32::from_be_bytes(word.try_into().unwrap()))
 }
 
-/// The length of the block at `at`: to the next one (`dat_custom::Bounds::extent`).
-fn extent(dat: &DatArchive, at: u32) -> u32 {
-    let starts = dat.relocs.iter().filter_map(|&r| target(dat, r)).chain(dat.publics.iter().map(|p| p.offset));
-    starts.filter(|&t| t > at).min().unwrap_or(dat.data.len() as u32) - at
-}
-
-/// How many states the list of a fighter's article holds: the disc's block, as `dat_custom::note_article_states` decodes it.
-fn states(fighter: i32, slot: u8) -> usize {
-    let count = (|| {
-        let (dat, items) = items_table(fighter)?;
-        let list = target(dat, target(dat, items + 4 * slot as u32)? + 0xC)?;
-        Some(extent(dat, list) as usize / 0x10)
-    })();
-    count.filter(|n| (8..=32).contains(n)).unwrap_or(8)
+/// The length of the native state list of an article, which it does not say itself (`dat_custom::note_article_states`).
+fn states(dat: &DatArchive, items: u32, slot: u8) -> usize {
+    let list = target(dat, items + 4 * slot as u32).and_then(|article| target(dat, article + 0xC));
+    list.map(|l| Bounds::of(dat, 0).extent(l) as usize / 0x10).filter(|n| STATE_LIST.contains(n)).unwrap_or(8)
 }
 
 /// The colours of the sword trail of `port`'s `fighter`. None: the disc's.
@@ -159,15 +159,17 @@ pub fn trail(port: i32, fighter: i32) -> Option<[u8; 9]> {
     CHOICES.with(|c| c.iter().find(|x| (x.port, x.fighter, x.part) == (port, fighter, Part::Trail)).and_then(|x| x.look.trail))
 }
 
-/// `item.rs`'s hook: the item takes the look of the fighter that makes it, itself or through an item of its own.
-unsafe fn item_article(mut parent: *mut HSD_GObj, disc: *mut Article) -> *mut Article {
+/// The port of the fighter that makes an item, itself or through an item of its own.
+unsafe fn port_of(mut parent: *mut HSD_GObj) -> Option<i32> {
     if !parent.is_null() && (*parent).classifier == HSD_GOBJ_CLASS_ITEM as u16 {
         parent = (*((*parent).user_data as *const Item)).owner;
     }
-    if parent.is_null() || (*parent).classifier != HSD_GOBJ_CLASS_FIGHTER as u16 {
-        return disc;
-    }
-    article((*((*parent).user_data as *const Fighter)).player_idx as i32, disc)
+    (!parent.is_null() && (*parent).classifier == HSD_GOBJ_CLASS_FIGHTER as u16).then(|| (*((*parent).user_data as *const Fighter)).player_idx as i32)
+}
+
+/// `item.rs`'s hook.
+unsafe fn item_article(parent: *mut HSD_GObj, disc: *mut Article) -> *mut Article {
+    port_of(parent).map_or(disc, |port| article(port, disc))
 }
 
 /// Point the item and trail code at the choices.
@@ -181,9 +183,12 @@ pub fn install() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::skins_host::tests::GLOBAL;
+    use melee_runtime::dat::DatBuilder;
 
-    /// The tests that call [`set`]: one of them says a session is on.
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    fn article(port: i32, disc: *mut Article) -> *mut Article {
+        article_of(port, disc, |_, _| Some(8))
+    }
 
     fn look(joint: usize) -> Arc<PartLook> {
         Arc::new(PartLook { joint: joint as *mut HSD_Joint, matanims: vec![0x30 as *mut _, null_mut()], trail: None })
@@ -221,14 +226,14 @@ mod tests {
             assert_eq!((s[i].x0_anim_joint, s[i].x8_parameters, s[i].xC_script), (ds[i].x0_anim_joint, ds[i].x8_parameters, ds[i].xC_script));
             assert_eq!(s[i].x4_matanim_joint as usize, [0x30, 0, 0, 0, 0, 0, 0, 0][i]);
         }
-        let rest = |p: [usize; 6]| [p[0], p[1], p[2], p[5]];
-        assert_eq!(rest(unsafe { pointers(a) }), rest(c.was));
+        let rest = |s: Source| [s.0[0], s.0[1], s.0[2], s.0[5]];
+        assert_eq!(rest(unsafe { source(a) }), rest(c.was));
         assert_eq!((dm.x0_joint as usize, ds[0].x4_matanim_joint as usize), (0x400, 0x2000));
     }
 
     #[test]
     fn only_the_owner_sees_it() {
-        let _one = ONE.lock();
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let (fighter, laser, gun) = (Ft_Kind_Fox as i32, disc_article(), disc_article());
         load(fighter, &[gun, laser]);
         set(0, fighter, vec![(Part::Item(1), look(0x10))]).unwrap();
@@ -236,7 +241,6 @@ mod tests {
         let joint = |a: *mut Article| unsafe { (*(*a).x10_modelDesc).x0_joint as usize };
         assert_eq!((joint(article(0, laser)), joint(article(1, laser))), (0x10, 0x20));
         assert_eq!((article(2, laser), article(0, gun)), (laser, gun));
-        assert_eq!(unsafe { item_article(null_mut(), laser) }, laser);
         // a trail is one fighter's, not the port's
         let marth = Ft_Kind_Mars as i32;
         set(1, marth, vec![(Part::Trail, Arc::new(PartLook { joint: null_mut(), matanims: Vec::new(), trail: Some([7; 9]) }))]).unwrap();
@@ -245,7 +249,7 @@ mod tests {
 
     #[test]
     fn looks_hold_until_the_match_ends() {
-        let _one = ONE.lock();
+        let _g = GLOBAL.lock().unwrap_or_else(|e| e.into_inner());
         let (fighter, disc) = (Ft_Kind_Falco as i32, disc_article());
         load(fighter, &[disc]);
         set(2, fighter, vec![(Part::Item(0), look(0x10))]).unwrap();
@@ -255,11 +259,52 @@ mod tests {
         // the choice of another port leaves it where it is
         set(3, fighter, vec![(Part::Item(0), look(0x20))]).unwrap();
         assert_eq!(article(2, disc), first);
-        // another file at the same address, in a later match: made again
-        unsafe { (*disc).x14_dynamics = 0x600 as *mut _ };
-        assert_eq!(unsafe { (*article(2, disc)).x14_dynamics } as usize, 0x600);
+        // another file at the same addresses, in a later match: made again
+        let script = |a: *mut Article| unsafe { &raw mut (*(*a).xC_itemStates).x0_itemStateDesc[3].xC_script };
+        unsafe { *script(disc) = 0x600 as *mut _ };
+        assert_eq!(unsafe { *script(article(2, disc)) } as usize, 0x600);
+        // its file is gone: the disc's, not a list cut short
+        unsafe { *script(disc) = 0x700 as *mut _ };
+        assert_eq!(article_of(2, disc, |_, _| None), disc);
         set(2, fighter, Vec::new()).unwrap();
         assert_eq!(article(2, disc), disc);
+    }
+
+    #[test]
+    fn the_maker_is_found_through_its_item() {
+        let gobj = |class: i32, data: *mut core::ffi::c_void| {
+            let mut g = HSD_GObj::zeroed();
+            (g.classifier, g.user_data) = (class as u16, data);
+            g
+        };
+        let mut fighter = Box::new(Fighter::zeroed());
+        fighter.player_idx = 3;
+        let mut fighter = gobj(HSD_GOBJ_CLASS_FIGHTER, &raw mut *fighter as _);
+        let mut item = Box::new(Item::zeroed());
+        item.owner = &mut fighter;
+        let mut held = gobj(HSD_GOBJ_CLASS_ITEM, &raw mut *item as _);
+        unsafe {
+            assert_eq!((port_of(&mut fighter), port_of(&mut held), port_of(null_mut())), (Some(3), Some(3), None));
+            item.owner = null_mut();
+            assert_eq!(port_of(&mut held), None);
+        }
+    }
+
+    #[test]
+    fn a_long_state_list_is_copied_whole() {
+        // three articles: lists of ten states, of two, and none
+        let mut b = DatBuilder::new();
+        let items = b.alloc(12, 4);
+        for (slot, n) in [(0, 10), (1, 2)] {
+            let (article, list) = (b.alloc(0x18, 4), b.alloc(n * 0x10, 4));
+            b.put_ptr(items + 4 * slot, article);
+            b.put_ptr(article + 0xC, list);
+        }
+        let last = b.alloc(0x18, 4);
+        b.put_ptr(items + 8, last);
+        b.public("ftDataTest", items);
+        let dat = DatArchive::parse(&b.finish()).unwrap();
+        assert_eq!([states(&dat, items, 0), states(&dat, items, 1), states(&dat, items, 2)], [10, 8, 8]);
     }
 
     fn in_a_session<T>(f: impl FnOnce() -> T) -> T {

@@ -140,7 +140,7 @@ for crate in sorted(os.listdir(root)):
             while i < len(lines):
                 l = lines[i].split("//")[0]
                 prev, last = last, (lines[i].strip() or last)
-                if prev == "#[cfg(test)]" and l.lstrip().startswith(("mod ", "pub mod ")):
+                if prev == "#[cfg(test)]" and l.lstrip().startswith(("mod ", "pub mod ", "pub(super) mod ", "pub(crate) mod ")):
                     break  # a file's test module (at its end by convention): test-only code
                 if prev == "#[cfg(test)]" and "thread_local!" in l:
                     i += 1

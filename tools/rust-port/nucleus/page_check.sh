@@ -14,7 +14,7 @@ export MELEE_WINDOW_HIDDEN=${MELEE_WINDOW_HIDDEN:-1}  # agents' game windows are
 #            exe, on a quiet machine
 #   match    a visit, then the real menus to a VS match on Final Destination: 600 frames of it run
 #   norand   the page's sources never call the game's random numbers
-#   visit NAME   (not by default) plays NAME_pad.txt on port 1 and NAME_pad2.txt, if there is one, on port 2, with settings
+#   visit NAME   (not by default) plays NAME_pad.txt (pad_keys.py) on port 1 and NAME_pad2.txt, if there is one, on port 2, with settings
 #            files of its own and no real restart: each "# want: TEXT" line of NAME_pad.txt is in the log, and every page
 #            closes with nothing left. LAB_WASM (default build/mods/lab.wasm) is the LAB's mod, for the LAB row;
 #            for "replays" three short matches are recorded first
@@ -66,7 +66,7 @@ round() { grep -v '^#' "$here/rounds_pad.txt" | tr -d '\r'; }
 round_len=$(round | awk '{n+=$1} END{print n}')
 closed_clean() { # LOG WHAT WANT
   local all left
-  all=$(grep -ac "^nucleus $2: closed" "$1"); left=$(grep -a "^nucleus $2: closed" "$1" | grep -vc "closed, gobjs 0, texts 0")
+  all=$(grep -ac "^$2: closed" "$1"); left=$(grep -a "^$2: closed" "$1" | grep -vc "closed, gobjs 0, texts 0")
   if [ "$all" = "$3" ] && [ "$left" = 0 ]; then ok "$2: closed $all times, nothing left"; else bad "$2: closed $all times (want $3), $left with something left"; fi
 }
 
@@ -81,7 +81,7 @@ while [ $# -gt 0 ]; do
     n=$(grep -ac "^nucleus page: open" "$l")
     [ "$n" = "$rounds" ] && ok "the page opened $n times" || bad "the page opened $n times, want $rounds"
     # the list also closes when one of its two pages takes the screen
-    closed_clean "$l" page $((rounds * 3)); closed_clean "$l" options "$rounds"; closed_clean "$l" search "$rounds"
+    closed_clean "$l" "nucleus page" $((rounds * 3)); closed_clean "$l" "nucleus options" "$rounds"; closed_clean "$l" keyboard "$rounds"
     n=$(grep -ac "the page had its answer" "$l")
     [ "$n" -ge "$rounds" ] && ok "the page had $n answers" || bad "the page had only $n answers: the rounds did not see the mods"
     # the last sample on the main menu after a round: the one before the next visit
@@ -110,7 +110,7 @@ while [ $# -gt 0 ]; do
     [ "$n" -ge 600 ] && ok "the match ran $n frames" || bad "the match ran $n frames, want 600"
     ;;
   norand)
-    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/{nucleus_page,menu_parts,menu_rows,menu_list,mnrows,mnreplays}.rs)
+    src="$repo/rust/melee_modes/src/tu"; files=("$src"/mnnucleus*.rs "$src"/{nucleus_page,menu_parts,menu_rows,menu_list,mnrows,mnreplays,mndirect}.rs)
     grep -n "HSD_Rand" "${files[@]}"
     case $? in
     1) ok "no HSD_Rand in ${#files[@]} files" ;;
@@ -121,7 +121,7 @@ while [ $# -gt 0 ]; do
   visit)
     [ -f "$here/${1:-}_pad.txt" ] || { bad "visit: no ${1:-}_pad.txt"; break; }
     v=$1; shift; d="$out/visit-$v"; rm -rf "$d"; mkdir -p "$d/mods"; l="$d/run.log"
-    tr -d '\r' <"$here/${v}_pad.txt" >"$d/pad.txt"
+    python "$here/pad_keys.py" "$here/${v}_pad.txt" | tr -d '\r' >"$d/pad.txt"
     cp "${LAB_WASM:-$repo/build/mods/lab.wasm}" "$d/mods/lab.wasm" || echo "visit: without that file the 1-P menu has no LAB row"
     [ "$v" != replays ] || for n in 1 2 3; do
       play "visit-$v" 1 0 600 --headless MELEE_SCENE="mode=vs;at=match;p1=fox/cpu9;p2=falco/cpu9;stage=fd" MELEE_SLP_RECORD="$d/replays/Game_2026120${n}T210305.slp"

@@ -117,7 +117,7 @@ static mut VIEW: Option<View> = None;
 /// From the page's opening until the main menu takes input again, whichever of its screens is up.
 static UP: AtomicBool = AtomicBool::new(false);
 /// The filters last used, kept until the game closes.
-static mut LAST: Option<PageQuery> = None;
+pub(super) static mut LAST: Option<PageQuery> = None;
 /// The list, while one of its two pages has the screen; the host is still open.
 static mut AWAY: Option<Page> = None;
 
@@ -465,9 +465,9 @@ unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
     }
 }
 
-/// The search has the name-entry keyboard, its panel and its light.
-unsafe fn searching(kind: u8) -> bool {
-    kind == MENU_KIND_NAMES && super::mnnucleus_search::active()
+/// A page of ours has the name-entry keyboard, its panel and its light.
+unsafe fn typing(kind: u8) -> Option<i32> {
+    super::mnnucleus_search::light().filter(|_| kind == MENU_KIND_NAMES)
 }
 
 /// The panel window a menu kind plays.
@@ -487,7 +487,7 @@ pub enum Cut {
 pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
     match (ours(from).is_some(), ours(to).is_some()) {
         (true, true) => Cut::Same,
-        (true, false) if searching(to) => Cut::Idle,
+        (true, false) if typing(to).is_some() => Cut::Idle,
         // retail never goes from the names to a page of ours
         (false, true) if from == MENU_KIND_NAMES => Cut::Idle,
         _ => Cut::No,
@@ -496,7 +496,7 @@ pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
 
 /// The main menu row whose light a page of ours has.
 pub unsafe fn light(kind: u8) -> Option<i32> {
-    ours(kind).map(|p| p.0).or(searching(kind).then_some(NUCLEUS_SEL))
+    ours(kind).map(|p| p.0).or(typing(kind))
 }
 
 /// What we changed on the panel this frame, put back before its next animation step, so the menu's own animation always
@@ -526,7 +526,7 @@ pub unsafe fn panel_forget() {
 }
 
 /// `kind`: whose window the panel is in. On our pages: no "subject" strip, no Event Match table or side plate; the tab
-/// reads Main Menu, then the row's title. The search's keyboard gets the tab only.
+/// reads Main Menu, then the row's title. The keyboard gets the tab only.
 pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
     let list = ours(kind).is_some();
     let Some(row) = light(kind) else { return };

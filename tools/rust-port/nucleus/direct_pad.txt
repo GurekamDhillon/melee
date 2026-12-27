@@ -1,0 +1,44 @@
+# page_check.sh visit direct: Direct Connection from the 1-P menu's Online (no Slippi files): Host, Join, Spectate, and out
+# want: relaunch (dry run) for online host: melee play
+# want: --netplay host --np-css
+# want: relaunch (dry run) for online join: melee play
+# want: --netplay join 1.2.3.4:51500 --np-css
+# want: direct: A spectate code needs a server.
+# want: direct: closed, gobjs 0, texts 0
+# want: keyboard: closed, gobjs 0, texts 0
+# Lines: frames buttons x y.
+until 1 1000 3 40
+200 0000 0 0
+# 1-P Mode, down to Online, A
+3 0100 0 0
+90 0000 0 0
+3 0004 0 0
+30 0000 0 0
+3 0004 0 0
+30 0000 0 0
+3 0100 0 0
+120 0000 0 0
+# Host a match: A
+3 0100 0 0
+30 0000 0 0
+# Join a match: an address, Start
+3 0004 0 0
+30 0000 0 0
+3 0100 0 0
+120 0000 0 0
+type 1.2.3.4:51500
+3 1000 0 0
+120 0000 0 0
+# Spectate: X clears the address, which is still there; a code, Start: no server is set
+3 0004 0 0
+30 0000 0 0
+3 0100 0 0
+120 0000 0 0
+3 0400 0 0
+30 0000 0 0
+type AB12
+3 1000 0 0
+120 0000 0 0
+# B
+3 0200 0 0
+90 0000 0 0

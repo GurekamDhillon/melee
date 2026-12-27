@@ -99,7 +99,7 @@ impl List {
 
 /// A row's title, cut to end clear of its tag.
 fn row_title(title: &str, tag: &str, [x, end]: [f32; 2]) -> String {
-    let max = ((end - x) * ROW_MAX) as usize;
+    let max = ((end - x) * ROW_MAX) as usize; // semantics: allow(menu drawing)
     if tag.is_empty() {
         return fit(title, max);
     }

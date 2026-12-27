@@ -184,6 +184,7 @@ pub mod menu_list;
 pub mod nucleus_page;
 pub mod mnnucleus;
 pub mod mnnucleus_options;
+pub mod mndirect;
 pub mod mnnucleus_search;
 pub mod mnreplays;
 pub mod mnrows;

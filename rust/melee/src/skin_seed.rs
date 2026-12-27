@@ -189,14 +189,13 @@ pub fn start_at_launch(mods: Option<std::path::PathBuf>) {
             }
             let _s = melee_engine::arena::SysScope::enter();
             let st = crate::skin_store::Store::from_env(Some(mods.clone()));
-            // a local copy of a seed does not count: other players cannot be shown it
-            let mut on_disk = crate::skin_store::installed_sources(&mods);
-            on_disk.retain(|s| !s.is_local());
+            let on_disk = crate::skin_store::installed_sources(&mods);
             let list = resolve_seed_list(&mods, crate::skin_exchange::fetch_approved(&crate::ladder_api::base()));
             seed_skins(
                 &mods.join(".skins").join("seeded.json"),
                 list,
-                &|s| on_disk.iter().any(|d| d.sha256 == s.sha256 && d.partner == s.partner),
+                // a local copy does not count: other players cannot be shown it
+                &|s| on_disk.iter().any(|d| !d.is_local() && d.sha256 == s.sha256 && d.partner == s.partner),
                 &mut |s| {
                     use crate::skin_store::FetchError as F;
                     st.fetch(s).map_err(|e| match e {

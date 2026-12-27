@@ -690,8 +690,7 @@ pub fn cli(args: &[String]) -> std::process::ExitCode {
                 let on = pick.get(&s.slot).is_some_and(|n| n.eq_ignore_ascii_case(&s.name));
                 let pics: Vec<&str> = ["csp", "stock"].into_iter().filter(|k| s.path.with_extension(format!("{k}.png")).is_file()).collect();
                 let slot = slots.items.iter().rfind(|i| i.file == crate::cosmetics_convert::file_of(s)).map_or(String::new(), |i| match &i.made {
-                    Ok(id) if mods.as_ref().is_some_and(|m| m.join(id).is_dir()) => format!(" -> {id}"),
-                    Ok(id) => format!(" -> {id} (removed)"),
+                    Ok(id) => format!(" -> {id}{}", if mods.as_ref().is_some_and(|m| m.join(id).is_dir()) { "" } else { " (removed)" }),
                     Err(why) => format!(" -> no slot: {why}"),
                 });
                 println!("  {} {:<12} {}{}{slot}", if on { "*" } else { " " }, slot_file(&s.slot), s.name, if pics.is_empty() { String::new() } else { format!(" [{}]", pics.join(", ")) });

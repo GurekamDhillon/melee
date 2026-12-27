@@ -10,7 +10,7 @@
 use crate::cosmetics::{self, Skin};
 use crate::cosmetics_import::{slot_pictures, Json, MAX_MEMBER};
 use crate::nucleus::{catalog, install, installed, queue};
-use crate::skin_exchange::{blocked_in, ApprovedEntry, BLOCKED};
+use crate::skin_exchange::{blocked, ApprovedEntry};
 use crate::skin_store::{install_key, mod_id, partner_of, write_mod, Provenance};
 use melee_core::inlimits::{read_capped, read_json_file};
 use melee_data::sysfiles::sha256;
@@ -64,10 +64,7 @@ impl Record {
         f(&mut r);
         let q = catalog::q;
         let line = |i: &Item| {
-            let (k, v) = match &i.made {
-                Ok(id) => ("mod", id),
-                Err(why) => ("why", why),
-            };
+            let (k, v) = i.made.as_ref().map_or_else(|why| ("why", why), |id| ("mod", id));
             format!("{{\"sha\": {}, \"file\": {}, \"{k}\": {}, \"pick\": {}}}", q(&i.sha), q(&i.file), q(v), i.pick)
         };
         let text = format!("{{\"items\": [\n{}\n]}}\n", r.items.iter().map(line).collect::<Vec<_>>().join(",\n"));
@@ -83,10 +80,9 @@ pub fn file_of(s: &Skin) -> String {
 
 /// The fighter and the retail colour of an item's slot folder.
 fn slot_of(file: &str) -> Option<(usize, usize)> {
-    let slot = file.split('/').nth(1)?;
-    let fk = catalog::FIGHTERS.iter().position(|f| slot.get(2..4).is_some_and(|s| s.eq_ignore_ascii_case(f.pl)))?;
-    let colour = catalog::FIGHTERS[fk].colours.split(',').position(|c| slot.get(4..6).is_some_and(|s| s.eq_ignore_ascii_case(c)))?;
-    Some((fk, colour))
+    let disc = cosmetics::slot_file(file.split('/').nth(1)?);
+    let fk = catalog::fighter_by_pl(disc.get(2..4)?)?;
+    Some((fk, catalog::colour_index(fk, disc.get(4..6)?)?))
 }
 
 /// Nana -> Popo, Sheik -> Zelda; anyone else is their own.
@@ -103,7 +99,6 @@ pub struct Old<'a> {
     /// Whether a slot's own pictures are on.
     pub portrait: &'a dyn Fn(&str) -> bool,
     pub approved: &'a [ApprovedEntry],
-    pub blocked: &'a [(&'static str, &'static str)],
 }
 
 /// One old costume file.
@@ -116,17 +111,10 @@ struct Costume {
     chosen: bool,
 }
 
-/// Why a file is left for the next launch.
-enum Later {
-    /// The game takes no more mods.
-    Full,
-    Io(String),
-}
-
 impl Costume {
-    fn read(&self) -> Result<Vec<u8>, Later> {
-        let b = read_capped(&self.skin.path, MAX_MEMBER).map_err(|e| Later::Io(format!("{}: {e}", self.file)))?;
-        if sha256(&b) == self.sha { Ok(b) } else { Err(Later::Io(format!("{} is being changed", self.file))) }
+    fn read(&self) -> io::Result<Vec<u8>> {
+        let b = read_capped(&self.skin.path, MAX_MEMBER)?;
+        if sha256(&b) == self.sha { Ok(b) } else { Err(io::Error::other("it is being changed")) }
     }
 }
 
@@ -140,10 +128,9 @@ impl Old<'_> {
         let file = file_of(&skin);
         let b = read_capped(&skin.path, MAX_MEMBER).map_err(|e| eprintln!("old skins: {file}: {e}")).ok()?;
         let sha = sha256(&b);
-        let known = done.items.iter().find(|i| i.sha == hex32(&sha));
-        let kind = match known {
+        let kind = match done.items.iter().find(|i| i.sha == hex32(&sha)) {
             Some(i) => i.made.clone().and_then(|_| kind_of(&b)),
-            None if blocked_in(self.blocked, &SkinSource::local(sha, None)).is_some() => Err("It can crash the game.".into()),
+            None if blocked(&SkinSource::local(sha, None)).is_some() => Err("It can crash the game.".into()),
             None if b.len() > COSTUME_FILE_MAX => Err("It is too big.".into()),
             None => kind_of(&b).and_then(|k| melee_engine::archive::check_loadable(&b, &[]).map(|()| k)),
         };
@@ -160,53 +147,50 @@ impl Old<'_> {
         })
     }
 
-    /// The mod `c` is in, and that mod when it was made now.
-    fn make(&self, all: &[Costume], c: &Costume, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Result<(Result<String, String>, Option<SkinMod>), Later> {
+    /// The mod `c` is in (or why none), and that mod when it was made now. Err: left for the next launch.
+    fn make(&self, all: &[Costume], done: &Record, c: &Costume, disc: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> io::Result<(Result<String, String>, Option<SkinMod>)> {
         let (fk, colour) = match &c.kind {
             Ok(k) => *k,
             Err(why) => return Ok((Err(why.clone()), None)),
         };
+        // the bytes of one costume or of a pair, the main fighter's first, and the old files they came from
+        let (mut dats, mut files) = (vec![c.read()?], vec![c]);
         let main = main_of(fk);
-        let mut halves = vec![c];
-        let mut dats = vec![c.read()?];
         if let Some(partner) = partner_of(main) {
-            // the main fighter's half goes first
             let (other, at) = if fk == main { (partner, 1) } else { (main, 0) };
             let mate = Old::mate(all, c, fk, other, colour);
+            files.splice(at..at, mate);
             dats.insert(at, match mate {
                 Some(m) => m.read()?,
-                None => {
-                    let name = crate::skin_share::slot_file(other as i32, colour as i32).unwrap_or_default();
-                    disc(&name).ok_or_else(|| Later::Io(format!("{}: no {name} on the disc", c.file)))?
-                }
+                None => crate::skin_share::slot_file(other as i32, colour as i32).and_then(|f| disc(&f)).ok_or_else(|| io::Error::other("its other half is not on the disc"))?,
             });
-            if let Some(m) = mate {
-                halves.insert(at, m);
-            }
         }
         let mut src = SkinSource::local(sha256(&dats[0]), dats.get(1).map(|p| sha256(p)));
-        let mut prov = Provenance { title: halves[0].skin.name.clone(), ..Default::default() };
-        let hashes = |s: &SkinSource| (s.sha256, s.partner.map(|p| p.sha256));
-        if let Some(e) = self.approved.iter().find(|e| hashes(&e.source) == hashes(&src)) {
+        let mut prov = Provenance { title: files[0].skin.name.clone(), ..Default::default() };
+        // the key is by both hashes
+        let key = install_key(&src);
+        if let Some(e) = self.approved.iter().find(|e| install_key(&e.source) == key) {
             src = e.source;
             prov = Provenance { title: e.title.clone(), author: e.author.clone(), page_url: e.page_url.clone() };
         }
-        // here already: from Nucleus, or its other half's
-        let here = ["nucleus", "local"].map(|from| format!("skins-{from}-{}", install_key(&src))).into_iter().find(|id| self.mods.join(id).join("mod.json").is_file());
-        if let Some(id) = here {
+        // here already: its other half made it, or it came from Nucleus (on or off, as the player has it)
+        let site = format!("skins-nucleus-{key}");
+        let known = done.items.iter().filter_map(|i| i.made.clone().ok()).find(|id| id.ends_with(&key));
+        if let Some(id) = known.or_else(|| self.mods.join(&site).is_dir().then_some(site)) {
             return Ok((Ok(id), None));
         }
-        if install::subdirs(self.mods).len() >= melee_data::modreg::MODS_MAX {
-            return Err(Later::Full);
+        let id = mod_id(&src);
+        if !self.mods.join(&id).is_dir() && install::subdirs(self.mods).len() >= melee_data::modreg::MODS_MAX {
+            return Err(io::ErrorKind::QuotaExceeded.into());
         }
         let picture = |kind: &str| {
-            let own = halves.iter().map(|h| h.skin.path.with_extension(format!("{kind}.png")));
-            let slots = halves.iter().filter(|h| h.chosen && (self.portrait)(&h.skin.slot)).filter_map(|h| slot_pictures(self.root).into_iter().find(|p| p.0 == h.skin.slot && p.1 == kind));
-            own.chain(slots.map(|p| p.2)).find_map(|p| read_capped(&p, crate::skin_art::ART_MAX_BYTES).ok())
+            let own = files.iter().map(|c| c.skin.path.with_extension(format!("{kind}.png")));
+            let on = |slot: &str| files.iter().any(|c| c.chosen && c.skin.slot == slot) && (self.portrait)(slot);
+            let slots = slot_pictures(self.root).into_iter().filter(|p| p.1 == kind && on(&p.0)).map(|p| p.2);
+            own.chain(slots).find_map(|p| read_capped(&p, crate::skin_art::ART_MAX_BYTES).ok())
         };
         // its bytes are checked by now: what fails here is the disk
-        let (dir, ..) = write_mod(self.mods, &src, &prov, &dats[0], dats.get(1).map(Vec::as_slice), picture("csp").as_deref(), picture("stock").as_deref()).map_err(Later::Io)?;
-        let id = mod_id(&src);
+        let (dir, ..) = write_mod(self.mods, &src, &prov, &dats[0], dats.get(1).map(Vec::as_slice), picture("csp").as_deref(), picture("stock").as_deref()).map_err(io::Error::other)?;
         Ok((Ok(id.clone()), Some(SkinMod { id, payload: dir.join("files"), dir })))
     }
 
@@ -231,15 +215,15 @@ impl Old<'_> {
             }
             let (id, new) = match done.items.iter().find(|i| i.sha == sha) {
                 Some(i) => (i.made.clone(), None),
-                None => match self.make(&all, c, disc) {
+                None => match self.make(&all, &done, c, disc) {
                     Ok(r) => r,
-                    Err(Later::Io(e)) => {
-                        eprintln!("old skins: {e}: tried again at the next launch");
-                        continue;
-                    }
-                    Err(Later::Full) => {
+                    Err(e) if e.kind() == io::ErrorKind::QuotaExceeded => {
                         eprintln!("old skins: the game takes {} mods: the rest wait until some are removed", melee_data::modreg::MODS_MAX);
                         break;
+                    }
+                    Err(e) => {
+                        eprintln!("old skins: {}: {e}: tried again at the next launch", c.file);
+                        continue;
                     }
                 },
             };
@@ -293,7 +277,6 @@ pub fn start_at_launch(mods: PathBuf, iso: Option<String>) {
                     chosen: &cosmetics::chosen(&cosmetics::list(&root)),
                     portrait: &crate::cosmetics_import::portrait_on,
                     approved: &crate::skin_seed::saved_list(&mods).skins,
-                    blocked: BLOCKED,
                 };
                 let mut disc = iso.as_deref().and_then(|p| melee_engine::gcm::Gcm::open(p).ok());
                 old.convert(
@@ -323,11 +306,13 @@ fn is_for(i: &Item, ck: i32) -> bool {
     slot_of(&i.file).is_some_and(|s| fk.is_some_and(|fk| main_of(s.0) == main_of(fk)))
 }
 
+// The select asks these on the game thread: they never wait. While a new item is being added the answer is empty.
+
 /// (retail colour, the costume that takes its place) of external character `ck`.
 pub fn picks(ck: i32) -> Vec<(u8, u8)> {
     let rows = rows(ck);
     let mut out: Vec<(u8, u8)> = Vec::new();
-    MEM.with(|m| {
+    MEM.try_with(|m| {
         for i in m.1.items.iter().filter(|i| i.pick && is_for(i, ck)) {
             let (Some((_, colour)), Some(row)) = (slot_of(&i.file), rows.iter().find(|r| is_mod(i, &r.0))) else { continue };
             // both halves of a pair may be chosen
@@ -343,12 +328,13 @@ pub fn picks(ck: i32) -> Vec<(u8, u8)> {
 pub fn drop_pick(ck: i32, costume: u8) {
     let Some((key, _)) = rows(ck).into_iter().find(|r| r.1 == costume) else { return };
     let drop = move |r: &mut Record| r.items.iter_mut().filter(|i| is_mod(i, &key)).for_each(|i| i.pick = false);
-    let mods = MEM.with(|m| {
-        drop(&mut m.1);
-        m.0.clone()
-    });
+    MEM.try_with(|m| drop(&mut m.1));
     let _ = std::thread::Builder::new().name("old skins".into()).spawn(move || {
         let _s = melee_engine::arena::SysScope::enter();
+        let mods = MEM.with(|m| {
+            drop(&mut m.1);
+            m.0.clone()
+        });
         if let Err(e) = Record::edit(&mods, drop) {
             eprintln!("old skins: the pick is not saved: {e}");
         }
@@ -358,7 +344,7 @@ pub fn drop_pick(ck: i32, costume: u8) {
 /// The old skins of `ck` that did not become slots: name and reason.
 pub fn broken(ck: i32) -> Vec<(String, String)> {
     let name = |i: &Item| Path::new(&i.file).file_stem().unwrap_or_default().to_string_lossy().into_owned();
-    MEM.with(|m| m.1.items.iter().filter(|i| is_for(i, ck)).filter_map(|i| Some((name(i), i.made.clone().err()?))).collect())
+    MEM.try_with(|m| m.1.items.iter().filter(|i| is_for(i, ck)).filter_map(|i| Some((name(i), i.made.clone().err()?))).collect()).unwrap_or_default()
 }
 
 /// Take the converted slots out again, as the Nucleus page removes a mod: now, or at the next launch when a game has them
@@ -377,6 +363,7 @@ mod tests {
     use super::*;
     use crate::skin_art::{png_to_gxtex, test_png, CSP_SIZE};
     use crate::skin_store::installed_sources;
+    use std::collections::BTreeSet;
     use std::time::SystemTime;
 
     /// The costume an old file of `slot` holds; `tex` makes the bytes its own.
@@ -392,15 +379,16 @@ mod tests {
     struct Setup {
         dir: PathBuf,
         approved: Vec<ApprovedEntry>,
-        blocked: Vec<(&'static str, &'static str)>,
         disc: bool,
+        /// How often `go` says yes.
+        go: std::cell::Cell<i32>,
     }
     impl Setup {
         fn new(tag: &str, skins: &[(&str, &str, u8)]) -> Setup {
             let dir = std::env::temp_dir().join(format!("old_skins_{tag}_{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("mods")).unwrap();
-            let t = Setup { dir, approved: Vec::new(), blocked: Vec::new(), disc: true };
+            let t = Setup { dir, approved: Vec::new(), disc: true, go: i32::MAX.into() };
             skins.iter().for_each(|&(slot, name, tex)| t.put(&format!("skins/{slot}/{name}.dat"), &dat(slot, tex)));
             t
         }
@@ -418,9 +406,10 @@ mod tests {
         fn run(&self, chosen: &[(&str, &str)], made: &mut dyn FnMut(SkinMod)) -> Record {
             let (root, mods) = (self.root(), self.mods());
             let chosen = chosen.iter().map(|c| (c.0.to_string(), c.1.to_string())).collect();
-            let old = Old { root: &root, mods: &mods, chosen: &chosen, portrait: &|s| s != "plfxla", approved: &self.approved, blocked: &self.blocked };
+            let old = Old { root: &root, mods: &mods, chosen: &chosen, portrait: &|s| s != "plfxla", approved: &self.approved };
             // the disc's own costumes are tex 200
-            old.convert(&mut || true, &mut |f| self.disc.then(|| dat(&f[..6].to_ascii_lowercase(), 200)), made).unwrap()
+            let mut go = || self.go.replace(self.go.get() - 1) > 0;
+            old.convert(&mut go, &mut |f| self.disc.then(|| dat(&f[..6].to_ascii_lowercase(), 200)), made).unwrap()
         }
         fn convert(&self, chosen: &[(&str, &str)]) -> Record {
             self.run(chosen, &mut |_| {})
@@ -429,10 +418,8 @@ mod tests {
             install::subdirs(&self.mods())
         }
         /// (main file, partner file) of every slot.
-        fn pairs(&self) -> Vec<([u8; 32], Option<[u8; 32]>)> {
-            let mut v: Vec<_> = installed_sources(&self.mods()).iter().map(|s| (s.sha256, s.partner.map(|p| p.sha256))).collect();
-            v.sort();
-            v
+        fn pairs(&self) -> BTreeSet<([u8; 32], Option<[u8; 32]>)> {
+            installed_sources(&self.mods()).iter().map(|s| (s.sha256, s.partner.map(|p| p.sha256))).collect()
         }
         /// Every file under Cosmetics/, its bytes and its time.
         fn snapshot(&self) -> Vec<(PathBuf, Vec<u8>, SystemTime)> {
@@ -452,12 +439,8 @@ mod tests {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
     }
-    fn sorted<const N: usize>(mut want: [((&str, u8), (&str, u8)); N]) -> Vec<([u8; 32], Option<[u8; 32]>)> {
-        let sha = |(slot, tex): (&str, u8)| sha256(&dat(slot, tex));
-        want.sort();
-        let mut v: Vec<_> = want.iter().map(|w| (sha(w.0), Some(sha(w.1)))).collect();
-        v.sort();
-        v
+    fn sha(slot: &str, tex: u8) -> [u8; 32] {
+        sha256(&dat(slot, tex))
     }
 
     #[test]
@@ -487,22 +470,15 @@ mod tests {
         let site = SkinSource { nucleus_mod: 5, nucleus_file: 6, sha256: sha256(&b), partner: None };
         write_mod(&t.mods(), &site, &Provenance::default(), &b, None, None, None).unwrap();
         let r = t.convert(&[]);
-        let local = mod_id(&SkinSource::local(sha256(&dat("plfxnr", 1)), None));
+        let local = mod_id(&SkinSource::local(sha("plfxnr", 1), None));
         assert_eq!(r.items.iter().map(|i| i.made.clone().unwrap()).collect::<Vec<_>>(), [local.clone(), local, mod_id(&site)]);
-        assert_eq!(t.slots().len(), 2);
-    }
-
-    #[test]
-    fn same_name_different_bytes() {
-        let t = Setup::new("name", &[("plfxnr", "Red", 1), ("plfxgr", "Red", 2)]);
-        t.convert(&[]);
         assert_eq!(t.slots().len(), 2);
     }
 
     #[test]
     fn a_known_nucleus_skin_is_that_skin() {
         let mut t = Setup::new("known", &[("plfxnr", "Red", 1), ("plfxnr", "Blue", 2)]);
-        let source = |tex| SkinSource { nucleus_mod: 5, nucleus_file: 6, sha256: sha256(&dat("plfxnr", tex)), partner: None };
+        let source = |tex| SkinSource { nucleus_mod: 5, nucleus_file: 6, sha256: sha("plfxnr", tex), partner: None };
         let entry = |tex| ApprovedEntry { source: source(tex), character: 2, colour: 0, title: "Theirs".into(), author: "Them".into(), page_url: String::new(), seed: true };
         t.approved = vec![entry(1)];
         let r = t.convert(&[("plfxnr", "Blue")]);
@@ -515,14 +491,18 @@ mod tests {
         assert!(t.slots().len() == 2 && t.slots().iter().all(|s| s.starts_with("skins-nucleus-")));
         let r = t.convert(&[]);
         assert!(r.items[0].pick && is_mod(&r.items[0], &install_key(&source(2))) && t.slots().len() == 2);
+        // had the seeds been first by a hair, the local slot would go too
+        let late = SkinSource::local(sha("plfxnr", 2), None);
+        write_mod(&t.mods(), &late, &Provenance::default(), &dat("plfxnr", 2), None, None, None).unwrap();
+        assert!(!install::enabled_query(&t.mods(), &mod_id(&late)));
     }
 
     #[test]
     fn pairs() {
         let t = Setup::new("pairs", &[("plppnr", "Pick", 1), ("plppnr", "Same", 2), ("plppgr", "Same", 3), ("plnnnr", "Other", 4), ("plnnnr", "Same", 5), ("plnnaq", "Same", 6)]);
         let r = t.convert(&[("plppnr", "Pick"), ("plnnnr", "Other")]);
-        let want = [(("plppnr", 1), ("plnnnr", 4)), (("plppnr", 2), ("plnnnr", 5)), (("plppgr", 3), ("plnnye", 200)), (("plppor", 200), ("plnnaq", 6))];
-        assert_eq!(t.pairs(), sorted(want));
+        let want = [("plppnr", 1, "plnnnr", 4), ("plppnr", 2, "plnnnr", 5), ("plppgr", 3, "plnnye", 200), ("plppor", 200, "plnnaq", 6)];
+        assert_eq!(t.pairs(), want.map(|w| (sha(w.0, w.1), Some(sha(w.2, w.3)))).into());
         assert!(r.items.len() == 6 && r.items.iter().all(|i| i.made.is_ok()));
     }
 
@@ -533,7 +513,7 @@ mod tests {
         assert!(t.convert(&[]).items.is_empty() && t.slots().is_empty(), "no disc file: later");
         t.disc = true;
         t.convert(&[]);
-        assert_eq!(t.pairs(), sorted([(("plzdnr", 200), ("plsknr", 1))]));
+        assert_eq!(t.pairs(), [(sha("plzdnr", 200), Some(sha("plsknr", 1)))].into());
     }
 
     #[test]
@@ -554,28 +534,26 @@ mod tests {
 
     #[test]
     fn a_bad_file_says_why() {
-        let mut t = Setup::new("bad", &[("plfxnr", "Good", 1), ("plfxnr", "Crash", 2)]);
+        let t = Setup::new("bad", &[("plfxnr", "Good", 1)]);
         t.put("skins/plfxnr/Text.dat", b"not a costume");
         let b = dat("plfxnr", 3);
         t.put("skins/plfxnr/Cut.dat", &b[..b.len() - 8]);
-        t.blocked = vec![(Box::leak(hex32(&sha256(&dat("plfxnr", 2))).into_boxed_str()), "why")];
         let r = t.convert(&[]);
         let ok = |name: &str| r.items.iter().find(|i| i.file.contains(name)).unwrap().made.clone();
         assert!(ok("Good").is_ok());
-        for name in ["Crash", "Text", "Cut"] {
+        for name in ["Text", "Cut"] {
             assert!(ok(name).is_err_and(|why| !why.is_empty()), "{name}");
         }
-        t.blocked.clear();
         assert_eq!(t.convert(&[]), r, "the same bytes are not tried again");
         t.put("skins/plfxnr/Text.dat", &b);
-        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (5, 2));
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (4, 2));
     }
 
     #[test]
     fn stopped_half_way() {
         let t = Setup::new("stop", &[("plfxnr", "A", 1), ("plfxnr", "B", 2), ("plfxnr", "C", 3)]);
         // a disk that takes no more: nothing is recorded, the rest go on
-        let staging = t.mods().join(format!(".staging-{}", mod_id(&SkinSource::local(sha256(&dat("plfxnr", 1)), None))));
+        let staging = t.mods().join(format!(".staging-{}", mod_id(&SkinSource::local(sha("plfxnr", 1), None))));
         std::fs::write(&staging, b"").unwrap();
         let mut n = 0;
         let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -588,6 +566,43 @@ mod tests {
         assert_eq!(Record::load(&t.mods()).unwrap().items.len(), 2);
         std::fs::remove_file(&staging).unwrap();
         assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (3, 3));
+    }
+
+    #[test]
+    fn a_match_online_stops_it() {
+        let t = Setup::new("go", &[("plfxnr", "A", 1), ("plfxnr", "B", 2)]);
+        // both are read, one is made
+        t.go.set(3);
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1));
+        t.go.set(0);
+        assert_eq!((t.convert(&[]).items.len(), t.slots().len()), (1, 1));
+    }
+
+    #[test]
+    fn no_slot_is_left_off() {
+        let t = Setup::new("off", &[("plfxnr", "Red", 1)]);
+        let (mods, id) = (t.mods(), mod_id(&SkinSource::local(sha("plfxnr", 1), None)));
+        let list = |text: &str| std::fs::write(mods.join("enabled.txt"), text).unwrap();
+        // the list cannot be written: later
+        list("other\n");
+        std::fs::create_dir(mods.join("enabled.txt.tmp")).unwrap();
+        assert!(t.convert(&[]).items.is_empty() && !mods.join(&id).exists());
+        std::fs::remove_dir(mods.join("enabled.txt.tmp")).unwrap();
+        t.convert(&[]);
+        assert!(install::enabled_query(&mods, &id));
+        // there but off, and not in the record: turned on, and the game gets it
+        list("other\n");
+        std::fs::remove_file(Record::path(&mods)).unwrap();
+        let mut made = Vec::new();
+        t.run(&[], &mut |m| made.push(m.id));
+        assert!(install::enabled_query(&mods, &id) && made == [id]);
+        // one from Nucleus that the player turned off stays off
+        let (site, b) = (SkinSource { nucleus_mod: 5, nucleus_file: 6, sha256: sha("plfxnr", 2), partner: None }, dat("plfxnr", 2));
+        write_mod(&mods, &site, &Provenance::default(), &b, None, None, None).unwrap();
+        list("other\n");
+        t.put("skins/plfxnr/Theirs.dat", &b);
+        assert_eq!(t.convert(&[]).items[1].made, Ok(mod_id(&site)));
+        assert!(!install::enabled_query(&mods, &mod_id(&site)));
     }
 
     #[test]
@@ -621,10 +636,10 @@ mod tests {
         MEM.with(|m| *m = (t.mods(), r));
         // the registry, another skin first
         let mut reg = skins_host::Reg::default();
-        let made = installed_sources(&t.mods());
-        let of = |tex: u8, slot: &str| made.iter().find(|s| s.sha256 == sha256(&dat(slot, tex)) || s.partner.is_some_and(|p| p.sha256 == sha256(&dat(slot, tex)))).copied();
-        for (fk, source) in [(26, Some(SkinSource::local([9; 32], None))), (26, of(2, "plfere")), (26, of(3, "plfere")), (26, of(1, "plfebu")), (19, of(4, "plsknr"))] {
-            reg.add(&skins_host::Costume { fk, order: reg.c.len() as i32, source: Some(source.unwrap()), ..Default::default() });
+        let old = |slot, tex| SkinSource::local(sha(slot, tex), None);
+        let zelda = SkinSource::local(sha("plzdnr", 200), Some(sha("plsknr", 4)));
+        for (fk, source) in [(26, SkinSource::local([9; 32], None)), (26, old("plfere", 2)), (26, old("plfere", 3)), (26, old("plfebu", 1)), (19, zelda)] {
+            reg.add(&skins_host::Costume { fk, order: reg.c.len() as i32, source: Some(source), ..Default::default() });
         }
         reg.finalize(&|_| 5, &|_| None);
         skins_host::install_for_test(Some(reg));

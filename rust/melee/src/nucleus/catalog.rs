@@ -34,7 +34,6 @@ pub const TAB_AUDIO: usize = 4;
 pub const TAB_OTHER: usize = 5;
 /// Not a kind of post: what is in the mods folder.
 pub const TAB_INSTALLED: usize = 6;
-pub const TAB_LABEL: [&str; 6] = ["Costumes", "Stages", "Effects", "Menus", "Audio", "Other"];
 
 pub const FC_OTHER: usize = 0;
 pub const FC_COSTUME: usize = 1;
@@ -53,7 +52,6 @@ pub const SORT_NEWEST: usize = 1;
 pub const SORT_DOWNLOADS: usize = 2;
 pub const SORT_LIKES: usize = 3;
 pub const SORT_TITLE: usize = 4;
-pub const SORT_LABEL: [&str; 5] = ["Recently updated", "Newest", "Most downloaded", "Most liked", "Title"];
 
 pub fn type_of(s: &str) -> usize {
     TYPE_API.iter().position(|t| *t == s).unwrap_or(T_OTHER)

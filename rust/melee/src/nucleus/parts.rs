@@ -726,7 +726,7 @@ pub(crate) mod tests {
         let mut at = At::default();
         let data = b.alloc(ftData::GC_SIZE as usize, 4);
         b.public("ftDataMars", data);
-        let mut lead = |b: &mut DatBuilder, from: u32, n: usize| {
+        let lead = |b: &mut DatBuilder, from: u32, n: usize| {
             let to = b.alloc(n, 32);
             b.put_ptr(from, to);
             to

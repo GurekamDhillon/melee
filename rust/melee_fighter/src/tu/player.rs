@@ -410,7 +410,11 @@ pub static mut TAG_SLOT: [u8; 4] = [0; 4];
 
 /// TARGET_PC: give `ckind` the configured partner of `slot` as its transform sub-fighter (`Player_MexSetPartner`),
 /// unless the kind already owns one (Zelda, Sheik, the Ice Climbers, a define pair) or the partner is the same kind.
+/// Only the four ports have pairs: Multi-Man's foes come into slots 4 and 5 too, which none of the TAG_ arrays has.
 fn tag_apply_partner(slot: i32, ckind: CharacterKind) {
+    if !(0..4).contains(&slot) {
+        return;
+    }
     let s = slot as usize;
     unsafe {
         TAG_SLOT[s] = 0;

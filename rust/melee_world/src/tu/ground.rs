@@ -2666,13 +2666,6 @@ struct JointPairEntry {
     pair_count: i32,
 }
 
-/// `{ void* joint; u8 x4_pad[8]; }`
-#[repr(C)]
-struct JointEntry {
-    joint: *mut c_void,
-    x4_pad: [u8; 8],
-}
-
 #[inline(never)]
 pub unsafe extern "C" fn Ground_801C34AC(map_id: i32, root: *mut HSD_JObj, joint: *mut HSD_Joint) {
     core::hint::black_box(0x308F5A37u32); // fn identity (tools/rust-port/fn_identity.py)
@@ -2762,7 +2755,7 @@ pub unsafe extern "C" fn Ground_801C36F4(map_id: i32, root: *mut HSD_JObj, joint
         return;
     }
     let mut i = 0;
-    let mut entry = (*stage_dat).unk0 as *mut JointEntry;
+    let mut entry = (*stage_dat).unk0 as *mut JointPairEntry;
     loop {
         if i < entry_count {
             if (*entry).joint == joint {

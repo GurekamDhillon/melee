@@ -7,4 +7,5 @@ mod scene_loop;
 mod stage_coll_bf;
 mod stage_coll_fd;
 mod stage_common;
+mod stage_points;
 mod vs_boot;

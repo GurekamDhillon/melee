@@ -695,3 +695,40 @@ unsafe fn assist_tick() {
         ASSIST[s].frames = a.frames + 1;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every slot of the player table gets its fighter: Multi-Man's foes come into slots 4 and 5 (`gm_8016EDDC`), where
+    /// the tag arrays, one entry per port, have none. A pair stays its port's own.
+    #[test]
+    fn the_foes_of_multi_man_are_created_beside_a_tag_pair() {
+        static MADE: std::sync::Mutex<std::vec::Vec<(u8, i32, bool)>> = std::sync::Mutex::new(std::vec::Vec::new());
+        fn create(a: *mut plAllocInfo) -> *mut HSD_GObj {
+            let a = unsafe { &*a };
+            MADE.lock().unwrap().push((a.slot, a.internal_id as i32, a.x6.b0() != 0));
+            core::ptr::null_mut()
+        }
+        let kind = |ck| pl::tag_internal_kind(ck as i32);
+        let foes = |slot: u8, ck| (slot, kind(ck), false);
+        let run = |partner: i8| unsafe {
+            pl::TAG_PARTNER_CK = [partner, -1, -1, -1];
+            for (slot, ck) in [CKind_Fox, CKind_Mario, CKind_Luigi, CKind_Kirby, CKind_Captain, CKind_Donkey].into_iter().enumerate() {
+                (*pl::Player_GetPtrForSlot(slot as i32)).ckind = ck;
+                pl::Player_80031AD0(slot as i32);
+            }
+            (std::mem::take(&mut *MADE.lock().unwrap()), pl::TAG_SLOT)
+        };
+        unsafe { pl::ext::hook::Fighter_Create = Some(create) };
+        let rest = [foes(1, CKind_Mario), foes(2, CKind_Luigi), foes(3, CKind_Kirby), foes(4, CKind_Captain), foes(5, CKind_Donkey)];
+        let (made, tagged) = run(-1);
+        assert_eq!((&made[..1], &made[1..], tagged), (&[foes(0, CKind_Fox)][..], &rest[..], [0; 4]));
+        let (made, tagged) = run(CKind_Falco as i8);
+        assert_eq!((&made[..2], &made[2..], tagged), (&[foes(0, CKind_Fox), (0, kind(CKind_Falco), true)][..], &rest[..], [1, 0, 0, 0]));
+        unsafe {
+            pl::ext::hook::Fighter_Create = None;
+            pl::TAG_PARTNER_CK = [-1; 4];
+        }
+    }
+}

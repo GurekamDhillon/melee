@@ -1034,6 +1034,8 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
                 }
             }
         }
+        // (merged vertices are not padded one by one: a stride of 6 leaves half a word)
+        pk.vbuf.resize(pk.vbuf.len().next_multiple_of(4), 0);
         let mut imm = [0u32; 16];
         imm[0] = pk.vbuf.len() as u32;
         imm[1] = d.current_pn_mtx;
@@ -1097,6 +1099,7 @@ pub fn pack_with(draws: &[DrawCmd], b: PackBufs) -> Packed {
         }
         prev_d = Some(d);
     }
+    pk.vbuf.resize(pk.vbuf.len().next_multiple_of(4), 0);
     pk
 }
 
@@ -4218,6 +4221,24 @@ fn lower_thread_priority() {
 mod lowspec_tests {
     use super::*;
     use wgpu::DeviceType::*;
+
+    /// Draws of a stride that is no multiple of 4, joined into one (seen in the credits): the upload and the next
+    /// draw's vertices still start on a word. wgpu refuses the write otherwise, and the game closes.
+    #[test]
+    fn joined_vertices_end_on_a_word() {
+        let draw = |n: u32, class: u32| {
+            let mut config = crate::shader::populate_pipeline_config(&crate::state::GxState::default(), GX_TRIANGLES, 0);
+            config.shader.vtx_stride = 6;
+            let copy = crate::draw::EfbCopy { dest: 0, src: [0; 4], dst_w: 0, dst_h: 0, fmt: 0, half: false, clear: false, clear_color: Default::default(), clear_depth: 0.0, efb_alpha: false };
+            let mut d = DrawCmd::copy_marker(std::sync::Arc::new(config), copy);
+            (d.copy, d.instance_count, d.class, d.vtx_count, d.verts) = (None, 1, class, n, vec![1; n as usize * 6]);
+            d
+        };
+        let pk = pack(&[draw(4, 0), draw(3, 0), draw(4, 1), draw(3, 1)]);
+        assert_eq!(pk.draws.iter().map(|d| d.merged).collect::<Vec<_>>(), [false, true, false, true]);
+        assert_eq!(pk.draws[2].imm[..4], 44u32.to_le_bytes());
+        assert_eq!(pk.vbuf.len(), 88);
+    }
 
     #[test]
     fn picks_integrated_adapters() {

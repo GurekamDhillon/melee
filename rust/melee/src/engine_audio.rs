@@ -338,9 +338,18 @@ pub fn cast<A, B: Cast<A>>(a: A) -> B { B::cast(a) }
 /// would otherwise point at the lbaudio_ax TU.
 fn post_link() {
     crate::engine_audio_gen::install_gen();
-    // melee_modes::tu_ext's sound-bank calls (gm_1879's intro scenes): not in the generated table (no ext::hook statics)
+    // melee_modes::tu_ext's sound calls (the 1P scenes, Home-Run Contest, the Training menu): not in the generated table
+    // (no ext::hook statics)
     unsafe {
         use melee_modes::tu_ext as t;
+        t::HOOK_lbAudioAx_80023694 = Some(ax_80023694);
+        t::HOOK_lbAudioAx_800236B8 = Some(ax_800236B8);
+        t::HOOK_lbAudioAx_800236DC = Some(ax_800236DC);
+        t::HOOK_lbAudioAx_800237A8 = Some(ax_800237A8);
+        t::HOOK_lbAudioAx_80023870 = Some(ax_80023870);
+        t::HOOK_lbAudioAx_80023F28 = Some(ax_80023F28);
+        t::HOOK_lbAudioAx_80024030 = Some(ax_80024030);
+        t::HOOK_lbAudioAx_80024C84 = Some(ax_80024C84);
         t::HOOK_lbAudioAx_80026E84 = Some(|a0| ax_80026E84(a0));
         t::HOOK_lbAudioAx_80026F2C = Some(|a0| ax_80026F2C(a0));
         t::HOOK_lbAudioAx_8002702C = Some(|a0, a1| ax_8002702C(a0, a1));
@@ -421,6 +430,7 @@ pub fn route_by_name(name: &str, a: &[u64]) -> Option<u64> {
     let a = |i: usize| a.get(i).copied().unwrap_or(0);
     let a = [a(0), a(1), a(2), a(3), a(4), a(5), a(6), a(7), a(8), a(9), a(10)];
     Some(match name {
+        "lbAudioAx_8002305C" => ax_8002305C(a[0] as i32, a[1] as i32) as i64 as u64,
         "lbAudioAx_80023090" => ax_80023090(a[0] as i32) as i64 as u64,
         "lbAudioAx_80023694" => ax_80023694() as i64 as u64,
         "lbAudioAx_800236DC" => ax_800236DC() as i64 as u64,
@@ -490,6 +500,17 @@ impl melee_audio::disc::StreamSource for HostStream {
         // a read past the end is cut short, as the console's
         let n = self.0 .0.entry_len(self.1).map_or(0, |l| (l.saturating_sub(off) as usize).min(len));
         self.0 .0.read_entry(self.1, off, n).unwrap_or_default()
+    }
+}
+
+/// An unset hook falls back to melee_runtime's sound library, which nobody mixes: the scene is silent and logs nothing.
+#[test]
+fn every_tu_ext_sound_hook_is_set() {
+    let set = include_str!("engine_audio.rs");
+    for l in include_str!("../../melee_modes/src/tu_ext.rs").lines() {
+        if let Some(name) = l.strip_prefix("pub static mut HOOK_lbAudioAx_").and_then(|r| r.split(':').next()) {
+            assert!(set.contains(&format!("t::HOOK_lbAudioAx_{name} = Some(")), "lbAudioAx_{name}: no hook set, its scenes are silent");
+        }
     }
 }
 

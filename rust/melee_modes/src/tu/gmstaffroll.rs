@@ -227,6 +227,7 @@ mod glue {
     use melee_types::HSD_JObj;
     /// `lbAudioAx_8002305C` with the audio lib off answers 0 (lbaudio_ax asserts on an uninitialised lib)
     pub unsafe fn sfx_8002305c(p0: i32, p1: i32) -> i32 {
+        if let Some(v) = crate::tu::ext_hook::audio_route("lbAudioAx_8002305C", &[p0 as u64, p1 as u64]) { return v as i32; }
         if crate::tu::ext_hook::audio_lib_off() { crate::tu::ext_hook::log_off("lbAudioAx_8002305C"); return 0; }
         unsafe { melee_runtime::tu::lbaudio_ax::lbAudioAx_8002305C(p0 as _, p1 as _) as _ }
     }

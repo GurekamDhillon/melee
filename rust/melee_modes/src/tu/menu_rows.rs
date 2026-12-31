@@ -71,8 +71,9 @@ struct Menu {
     last: usize,
     pending: Option<Action>,
     returning: bool,
+    toybox: bool, // its room was left: open this page again over the main menu
 }
-enum Action { Hub, Online, Nucleus, Settings, Replays }
+enum Action { Hub, Online, Nucleus, Settings, Replays, Toybox }
 thread_local! { static MENU: RefCell<Menu> = RefCell::default(); }
 
 /// Module-local ids. Zero parent puts the entry on the root page. Re-register to update.
@@ -150,7 +151,7 @@ fn lines() -> Arc<Vec<Line>> {
             }
             add("nucleus", "Nucleus", "Browse and manage SSBM Nucleus mods.", false);
             if host().is_some() {
-                add("toybox", "Toybox", closed.unwrap_or("Dress your fighters in a box of parts. Restarts the game."), closed.is_some());
+                add("toybox", "Toybox", closed.unwrap_or("Dress your fighters in a box of parts."), closed.is_some());
                 add("replays", "Replays", closed.unwrap_or("Watch saved matches."), closed.is_some());
             }
             add("settings", "Game Settings", "Video, audio, controls and more.", false);
@@ -186,7 +187,7 @@ unsafe fn select(line: &Line) -> Then {
         "settings" => Action::Settings,
         "replays" => Action::Replays,
         "lab" => return if host().is_some_and(|h| (h.start)(Start::Lab).is_ok()) { Then::Stay } else { Then::Refused },
-        "toybox" => return if host().is_some_and(|h| (h.start)(Start::Toybox).is_ok()) { Then::Stay } else { Then::Refused },
+        "toybox" => Action::Toybox,
         _ => return MENU.with_borrow_mut(|m| {
             let Some(&k) = m.entries.iter().find(|(_, e)| e.2.key == line.key).map(|(k, _)| k) else { return Then::Refused };
             if line.value.is_empty() { m.picked.insert(k.0, k.1); } else { m.folder = Some(k); }
@@ -196,6 +197,11 @@ unsafe fn select(line: &Line) -> Then {
     let last = lines().iter().position(|l| l.key == line.key).unwrap_or(0);
     MENU.with_borrow_mut(|m| { m.last = last; m.pending = Some(action); m.returning = true; });
     Then::Gone
+}
+
+/// The Toy Box's room is ending: the menus open this page again, on the row it was entered from.
+pub fn back_from_toybox() {
+    MENU.with_borrow_mut(|m| m.toybox = true);
 }
 
 pub(super) fn returning() -> bool { MENU.with_borrow(|m| m.returning) }
@@ -222,6 +228,12 @@ pub(super) unsafe fn transition() {
         Some(Action::Nucleus) => { super::mnnucleus::open(Tab::All); }
         Some(Action::Settings) => { mnsettings::open(); }
         Some(Action::Replays) => { super::mnreplays::open(); }
+        Some(Action::Toybox) => {
+            // as the Main Menu's own rows leave for a mode (mnmain.rs)
+            let data = super::gmscene::gm_GetCurrentSceneExitData() as *mut MenuExitData;
+            (*data).pending_mode = GM_TOY_COLLECTION as i8;
+            crate::tu_ext::gm_801A4B60();
+        }
         _ => {}
     }
 }
@@ -234,6 +246,9 @@ pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
     } else if kind == MENU_KIND_MAIN as i32 && buttons & MenuInput_RTrigger as u32 != 0 {
         MENU.with_borrow_mut(|m| { m.folder = None; m.returning = false; });
         mnrows::open(&HUB, 0, 0);
+    } else if kind == MENU_KIND_MAIN as i32 && MENU.with_borrow_mut(|m| std::mem::take(&mut m.toybox)) {
+        let last = MENU.with_borrow_mut(|m| { m.returning = false; m.last });
+        mnrows::open(screen(), last, 0);
     } else { return false }
     sfxForward();
     HSD_GObjFree(gp);
@@ -254,7 +269,6 @@ pub enum Start {
     Lab,
     Replay(PathBuf),
     Again, // with the same options
-    Toybox,
 }
 
 pub struct Host {

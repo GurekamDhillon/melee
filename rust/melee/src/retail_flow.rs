@@ -592,13 +592,7 @@ impl RetailPlay {
             melee_engine::engine::CARD_ON = card;
             melee_engine::engine::BOOT_SKIP_INTRO = self.skip_intro;
         }
-        // the Toy Box: its room takes the trophy Collection scene, and MELEE_CLOSET_DIRECT boots straight into it
-        if std::env::var_os("MELEE_CLOSET").is_some() {
-            unsafe { crate::wardrobe::room::install() };
-            if std::env::var_os("MELEE_CLOSET_DIRECT").is_some() {
-                first = melee_types::GM_TITLE as u8;
-            }
-        }
+        unsafe { crate::wardrobe::room::install() };
         self.stage_look_rules();
         let t_pre = t_boot.elapsed();
         let e = melee_engine::Engine::boot_modes(disc, 64 << 20, PadSystem::headless(), first)?;

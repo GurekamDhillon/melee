@@ -63,7 +63,6 @@ pub(crate) fn plain_args() -> Vec<String> {
     args
 }
 
-const TOY_BOX: &str = "the Toybox";
 const LAB_SCENE: &str = "mode=lab;p1=fox/human;p2=falco/cpu1;stage=fd";
 
 /// Why nothing can restart now.
@@ -124,7 +123,6 @@ impl RetailPlay {
             Start::Replay(p) if !p.is_file() => return crate::replays::gone(p), // the new game would only close
             Start::Replay(p) => (vec!["--replay".into(), p.to_string_lossy().into_owned()], None, "replay"),
             Start::Again => (vec![], None, "mod mode"),
-            Start::Toybox => (vec![], None, TOY_BOX),
         };
         if !self.browser_offline() {
             return log("Finish the online session or replay first.");
@@ -729,16 +727,6 @@ impl RetailPlay {
         crate::cfg::flush();
         let mut cmd = std::process::Command::new(exe);
         cmd.args(&args).env_remove("MELEE_PAD_SCRIPT").env_remove(REPLAY_BACK);
-        // the room's pieces, saved mixes and effect files live in the data folder
-        if what == TOY_BOX {
-            let Some(home) = crate::data_home::dir().map(|d| d.join("toybox")) else {
-                log("no data folder for the Toybox");
-                return None;
-            };
-            let pieces = home.join("pieces");
-            let _ = std::fs::create_dir_all(&pieces);
-            cmd.env("MELEE_CLOSET", pieces).env("MELEE_CLOSET_HOME", home).env("MELEE_CLOSET_DIRECT", "1");
-        }
         if what == "replay" {
             cmd.env(REPLAY_BACK, "1");
         }

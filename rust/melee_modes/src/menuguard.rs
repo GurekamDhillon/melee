@@ -40,10 +40,6 @@ pub unsafe fn deny(mode: i32) -> bool {
     if !ENABLED || KNOWN_WORKING.contains(&(mode as GameModeKind)) {
         return false;
     }
-    // The Toy Box closet takes the Collection's scene, so the unported one never runs.
-    if mode as GameModeKind == GM_TOY_COLLECTION && std::env::var_os("MELEE_CLOSET").is_some() {
-        return false;
-    }
     if std::env::var("MELEE_MENUGUARD").is_ok_and(|v| v == "off") {
         return false;
     }

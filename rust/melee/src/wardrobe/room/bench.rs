@@ -376,12 +376,12 @@ impl Bench {
             let items: [&str; 8] = [
                 "Open Toy Box",
                 "FX Workshop",
-                "Fight (VS CPU)",
                 "Save Mix",
                 "Saved Mixes",
                 "Switch Fighter",
                 "Preview Move",
                 "Reload .fx",
+                "Back to Menu",
             ];
             for (i, label) in items.into_iter().enumerate() {
                 let y = 194. + 32. * i as f32;

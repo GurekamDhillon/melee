@@ -674,7 +674,7 @@ fn main() -> ExitCode {
     melee_core::frameprof::finish(); // the profiler's last report (a no-op unless MELEE_PROFILE started it)
     // YouGame: the last saves go up before the process (and with it the bridge) ends.
     melee_platform::yougame_saves::finish(std::time::Duration::from_secs(3));
-    if code == ExitCode::SUCCESS && wardrobe::room::fight_requested() { ExitCode::from(42) } else { code }
+    code
 }
 fn main_inner() -> ExitCode {
     crate::desynccap::install_hook();

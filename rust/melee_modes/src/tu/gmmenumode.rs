@@ -373,7 +373,6 @@ pub unsafe extern "C" fn onEnter(scene: *mut GameModeState) {
         GM_SINGLE_BUTTON_VS => (MENU_KIND_SPECIAL, SEL_SPECIAL_VS_SINGLE_BUTTON as u32),
         GM_TOY_GALLERY => (MENU_KIND_TOY, SEL_TOY_GALLERY as u32),
         GM_TOY_LOTTERY => (MENU_KIND_TOY, SEL_TOY_LOTTERY as u32),
-        GM_TOY_COLLECTION => (MENU_KIND_TOY, SEL_TOY_COLLECTION as u32),
         GM_MENU => (MENU_KIND_SETTINGS, SEL_SETTINGS_LANG as u32),
         _ => (MENU_KIND_MAIN, SEL_MAIN_1P as u32),
     };

@@ -202,7 +202,7 @@ fn parse(source: &str) -> Result<Vec<Card>, String> {
 }
 
 fn path(slot: usize) -> Option<PathBuf> {
-    std::env::var_os("MELEE_CLOSET_HOME").map(|home| PathBuf::from(home).join(PRESETS[slot].0))
+    cards::home().map(|home| home.join(PRESETS[slot].0))
 }
 
 fn read_saved(slot: usize) -> Result<String, String> {
@@ -277,7 +277,7 @@ impl Editor {
     fn save(&mut self) -> Result<(), String> {
         let source = self.source();
         cards::encode_seed(&source)?;
-        let file = path(self.slot).ok_or("Set MELEE_CLOSET_HOME to save")?;
+        let file = path(self.slot).ok_or("No Toy Box folder")?;
         crate::nucleus::queue::write_atomic(&file, source.as_bytes()).map_err(|e| e.to_string())?;
         let (_, errors) = cards::reload();
         if let Some(e) = errors.into_iter().find(|e| e.starts_with(PRESETS[self.slot].0)) {

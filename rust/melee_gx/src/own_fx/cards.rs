@@ -1,5 +1,6 @@
 //! Workshop v1. Names are the file format. Only the compiler can address registers or emit bytecode.
 use super::Drawing;
+use std::path::PathBuf;
 use std::sync::{RwLock, atomic::{AtomicU64, Ordering}};
 
 mod checks;
@@ -246,8 +247,8 @@ impl SavedProgram {
 }
 
 fn load(name: &str, built_in: &str) -> Result<SavedProgram, String> {
-    if let Some(home) = std::env::var_os("MELEE_CLOSET_HOME") {
-        let file = std::path::Path::new(&home).join(name);
+    if let Some(home) = home() {
+        let file = home.join(name);
         match melee_core::inlimits::read_capped(&file, MAX_BYTES) {
             Ok(bytes) => return SavedProgram::new(String::from_utf8(bytes).map_err(|_| "invalid UTF-8")?),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -295,6 +296,17 @@ impl LiveSlot {
 
 static LIVE: RwLock<Option<[LiveSlot; PRESETS.len()]>> = RwLock::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+static HOME: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// Where the player's own `.fx` files are, set by the Toy Box's room. Loads them.
+pub fn set_home(dir: PathBuf) {
+    *HOME.write().unwrap_or_else(|e| e.into_inner()) = Some(dir);
+    reload();
+}
+
+pub fn home() -> Option<PathBuf> {
+    HOME.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
 
 fn load_all() -> [LiveSlot; PRESETS.len()] {
     PRESETS.map(|(name, _, _, built_in)| match load(name, built_in) {
@@ -325,7 +337,7 @@ pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
-/// Re-reads every `.fx` file from `MELEE_CLOSET_HOME`. A successful reload replaces that slot and ends its preview.
+/// Re-reads every `.fx` file from [`home`]. A successful reload replaces that slot and ends its preview.
 /// Returns `(reloaded_count, errors)`.
 pub fn reload() -> (usize, Vec<String>) {
     let mut errors = Vec::new();
@@ -445,9 +457,7 @@ fn decode_text(seed: &str) -> Result<String, String> {
 
 /// One record for each preset (`code`: where it starts, `dst`: how long it is), then the programs.
 pub(crate) fn buffer() -> Vec<u8> {
-    let wanted = LIVE.read().unwrap_or_else(|e| e.into_inner()).is_some()
-        || std::env::var_os("MELEE_CLOSET").is_some()
-        || std::env::var_os("MELEE_CLOSET_VS").is_some();
+    let wanted = LIVE.read().unwrap_or_else(|e| e.into_inner()).is_some();
     let mut table = vec![[0u32; 8]; PRESETS.len()];
     if wanted {
         ensure_loaded();

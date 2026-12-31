@@ -25,19 +25,23 @@ use bench::{
     decode_tune, encode_tune, is_native_spacie, tune_gx, tune_palette, Bench, Tune, CAST_MOVES, CAST_NAMES, CAST_TABS, CK_TO_FK, SPECIAL_ACTIONS,
 };
 
-static FIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-pub fn fight_requested() -> bool {
-    FIGHT.load(std::sync::atomic::Ordering::Relaxed)
+/// The room's pieces, saved mixes and effect files.
+fn home() -> PathBuf {
+    crate::data_home::dir().unwrap_or_default().join("toybox")
 }
 
+/// The unported trophy Collection's scene is the room (Melee.rs > Toybox enters its mode).
 pub unsafe fn install() {
-    // The trophy Collection (Trophies > Collection) is the closet; MELEE_CLOSET_DIRECT puts it on the title too.
-    let direct = std::env::var_os("MELEE_CLOSET_DIRECT").map(|_| GS_TITLE as usize);
-    for kind in [Some(melee_types::GS_TOY_COLLECTION as usize), direct].into_iter().flatten() {
-        let scene = gmscdata::scenes.iter_mut().find(|s| s.kind as usize == kind).expect("scene table");
-        scene.on_enter = Some(enter);
-        scene.on_frame = None;
-    }
+    let scene = gmscdata::scenes.iter_mut().find(|s| s.kind as u32 == GS_TOY_COLLECTION as u32).expect("scene table");
+    scene.on_enter = Some(enter);
+    scene.on_frame = None;
+}
+
+/// Back to the Melee.rs page the room was entered from. The scene's end runs the Collection state's exit
+/// (`gm_801BED14`), which goes to the menus.
+unsafe fn leave() {
+    melee_modes::tu::menu_rows::back_from_toybox();
+    melee_modes::tu_ext::gm_801A4B60();
 }
 
 type Tree = *mut HSD_JObj;
@@ -236,7 +240,7 @@ impl Default for SaveStore {
 }
 
 fn card_file() -> PathBuf {
-    PathBuf::from(std::env::var_os("MELEE_CLOSET_HOME").unwrap_or_else(|| ".".into())).join("falco-mixes.txt")
+    home().join("falco-mixes.txt")
 }
 
 impl SaveStore {
@@ -885,10 +889,13 @@ unsafe fn switch_fighter(s: &mut Room, next_ck: usize) {
     s.fighter_y = fy;
     ensure_disc_fighter(&mut s.disc, s.fk);
     s.acts = load_actions(s.ck, s.fk, &s.disc);
-    let (plain, compartments) = load_compartments(s.ck, s.fk, &s.dir, &s.disc, &mut s.shelf, &s.bench).unwrap_or_else(|e| {
-        eprintln!("Closet load failed for {}: {e}", CAST_NAMES[s.ck]);
-        std::process::exit(1);
-    });
+    let (plain, compartments) = match load_compartments(s.ck, s.fk, &s.dir, &s.disc, &mut s.shelf, &s.bench) {
+        Ok(loaded) => loaded,
+        Err(e) => {
+            eprintln!("Toy Box: could not load {}: {e}", CAST_NAMES[s.ck]);
+            return leave();
+        }
+    };
     s.plain = plain.clone();
     s.current = plain;
     s.compartments = compartments;
@@ -923,11 +930,8 @@ fn save_current(s: &mut Room) -> Result<(), String> {
         store.mixes.insert(k, v.clone());
     }
     store.write()?;
-    if let Some(dir) = std::env::var_os("MELEE_CLOSET") {
-        let _s = melee_engine::arena::SysScope::enter();
-        wear(&mut melee_engine::host::Host::get().disc, Path::new(&dir), false)?;
-    }
-    Ok(())
+    let _s = melee_engine::arena::SysScope::enter();
+    wear(&mut melee_engine::host::Host::get().disc, &home().join("pieces"), false)
 }
 
 unsafe fn recall_card(s: &mut Room, next_card: usize) -> Result<(), String> {
@@ -945,6 +949,9 @@ unsafe fn recall_card(s: &mut Room, next_card: usize) -> Result<(), String> {
 }
 
 unsafe extern "C" fn enter(_: *mut c_void) {
+    let dir = home().join("pieces");
+    let _ = std::fs::create_dir_all(&dir);
+    melee_gx::own_fx::cards::set_home(home());
     let room = jobj::HSD_JObjLoadJoint(model(c"TyMnDisp.usd", c"ToyDspBg_Top_joint"));
     let table = (*(*room).child).next;
     hsd::HSD_JObjSetScaleX(table, 1.85);
@@ -972,7 +979,6 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     let ck = store.active_ck;
     let fk = CK_TO_FK[ck];
     let (fighter_scale, fighter_y) = fighter_framing(fk);
-    let dir = PathBuf::from(std::env::var_os("MELEE_CLOSET").unwrap());
     let mut disc = HashMap::new();
     ensure_disc_fighter(&mut disc, fk);
     let acts = load_actions(ck, fk, &disc);
@@ -980,10 +986,13 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     bench.customs = store.customs;
 
     let mut shelf = Shelf::default();
-    let (plain, compartments) = load_compartments(ck, fk, &dir, &disc, &mut shelf, &bench).unwrap_or_else(|error| {
-        eprintln!("Closet could not load outfits: {error}");
-        std::process::exit(1);
-    });
+    let (plain, compartments) = match load_compartments(ck, fk, &dir, &disc, &mut shelf, &bench) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            eprintln!("Toy Box: could not load outfits: {error}");
+            return leave();
+        }
+    };
     let fighter = plain.bodies[0].stand(0.);
     ink(fk, fighter);
     let current = plain.clone();
@@ -1024,7 +1033,7 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         move_tabs: paint_move_tabs(ck),
         crt_tex: Box::new([]),
         tag: Box::new([]),
-        hint: paint_tag("X/Y fighter    Z+A effects    B menu", false, true, None),
+        hint: paint_tag("X/Y fighter    Z+A effects    Z+B exit", false, true, None),
         retired_tags: Vec::new(),
         retired_figs: Vec::new(),
         gloves,
@@ -1348,13 +1357,9 @@ fn step_cursor(total: usize, cursor: usize, left: bool, right: bool, up: bool, d
 }
 
 unsafe fn workshop_controls(s: &mut Room, pad: HSD_PadStatus, press: i32, dx: i32, dy: i32) {
-    let z_held = pad.button as i32 & HSD_PAD_Z != 0;
     if press & HSD_PAD_START != 0 {
         let text = match save_current(s) {
             Ok(()) => {
-                if z_held {
-                    FIGHT.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
                 hsd::sfxForward();
                 format!("{} Mix {} saved", CAST_NAMES[s.ck], s.card + 1)
             }
@@ -1503,6 +1508,10 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
         }
         return;
     }
+    if z_held && press & HSD_PAD_B != 0 {
+        hsd::sfxBack();
+        return leave();
+    }
     if z_held && press & HSD_PAD_A != 0 {
         hsd::sfxForward();
         if s.bench.editing {
@@ -1533,9 +1542,6 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
         let result = if saving { save_current(s) } else { recall_card(s, next_card) };
         let text = match result {
             Ok(()) => {
-                if saving && z_held {
-                    FIGHT.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
                 hsd::sfxForward();
                 format!("{} Mix {} {}", CAST_NAMES[s.ck], s.card + 1, if saving { "saved" } else { "loaded" })
             }
@@ -1660,13 +1666,9 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
                 hsd::sfxForward();
                 open_workshop(s);
             }
-            2 | 3 => {
-                let fight = s.bench.table_menu == 2;
+            2 => {
                 let text = match save_current(s) {
                     Ok(()) => {
-                        if fight {
-                            FIGHT.store(true, std::sync::atomic::Ordering::Relaxed);
-                        }
                         hsd::sfxForward();
                         format!("{} Mix {} saved", CAST_NAMES[s.ck], s.card + 1)
                     }
@@ -1679,7 +1681,7 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
                 replace_tag(s, paint_tag(&text, true, false, None));
                 s.notice = 85;
             }
-            4 => {
+            3 => {
                 let store = SaveStore::read().unwrap_or_default();
                 for i in 0..3 {
                     let count = store.mixes.get(&(s.ck, i)).map_or(0, |m| m.iter().filter(|t| t.as_str() != "-").count());
@@ -1695,16 +1697,16 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
                 hsd::sfxForward();
                 refresh_crt(s);
             }
-            5 => {
+            4 => {
                 hsd::sfxMove();
                 switch_fighter(s, (s.ck + 1) % 26);
             }
-            6 => {
+            5 => {
                 let m = if s.slot >= SLOT_MOVES { s.slot - SLOT_MOVES } else { s.bench.slot };
                 let d = move_demo_for(s, m);
                 start_demo(s, Some(d));
             }
-            _ => {
+            6 => {
                 let (ok, errs) = melee_gx::own_fx::cards::reload();
                 let text = if errs.is_empty() {
                     hsd::sfxForward();
@@ -1719,6 +1721,10 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
                 let m = if s.slot >= SLOT_MOVES { s.slot - SLOT_MOVES } else { s.bench.slot };
                 let d = move_demo_for(s, m);
                 start_demo(s, Some(d));
+            }
+            _ => {
+                hsd::sfxBack();
+                leave();
             }
         }
     }

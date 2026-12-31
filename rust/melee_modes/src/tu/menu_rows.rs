@@ -2,6 +2,7 @@
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::menu_parts::{glyphs, i4, joint_no, Picture};
+use super::mnnamenew::ext::{HSD_JObjAnim, HSD_JObjReqAnim};
 use super::mnmain::{self, ext::HSD_GObjFree, mn_804A04F0};
 use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, sfxForward, MainMenuData};
 use super::mnrows::Line;
@@ -364,15 +365,23 @@ pub(super) unsafe fn build() {
     mnmain::mn_803EB6B0[PLATES as usize] = kind;
     let g = mnmain::mn_8022B3A0(1);
     mnmain::ext::HSD_GObj_80390CD4(g);
-    let menu = &*(*g).user_data.cast::<MainMenuData>();
-    REST = core::array::from_fn(|i| {
-        let j = &*menu.tree[mn_803EAE68[i] as usize];
-        (j.translate.x, j.translate.y)
-    });
     MOTION = 0;
+    PLACED = 0;
+    plates(&mut *(*g).user_data.cast::<MainMenuData>());
+}
+
+/// The disc places and sizes the plates by how many rows a menu has (`mn_8022B3A0`), and ours change on the open page.
+unsafe fn place(menu: &MainMenuData, rows: usize) {
+    REST = core::array::from_fn(|i| {
+        let j = menu.tree[mn_803EAE68[i] as usize];
+        HSD_JObjReqAnim(j, rows as f32);
+        HSD_JObjAnim(j);
+        ((*j).translate.x, (*j).translate.y)
+    });
 }
 
 static mut REST: [(f32, f32); SLOTS] = [(0.0, 0.0); SLOTS];
+static mut PLACED: usize = 0;
 static mut MOTION: i32 = 0;
 const TRAVEL: i32 = 7;
 
@@ -399,6 +408,11 @@ unsafe fn glide(holder: *mut HSD_JObj, i: usize) {
 
 unsafe fn plates(menu: &mut MainMenuData) {
     if matches!(menu.state, 2 | 4) { return }
+    let rows = WINDOW.iter().filter(|s| s.as_ref().is_some_and(|(line, _)| !line.key.is_empty())).count();
+    if rows != PLACED {
+        PLACED = rows;
+        place(menu, rows);
+    }
     for (i, slot) in WINDOW.iter_mut().enumerate() {
         let (line, pic) = slot.as_mut().unwrap();
         let holder = menu.tree[mn_803EAE68[i] as usize];

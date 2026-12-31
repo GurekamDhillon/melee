@@ -71,7 +71,7 @@ struct Menu {
     pending: Option<Action>,
     returning: bool,
 }
-enum Action { Hub, Online, Toybox, Workshop, Settings, Replays }
+enum Action { Hub, Online, Nucleus, Settings, Replays }
 thread_local! { static MENU: RefCell<Menu> = RefCell::default(); }
 
 /// Module-local ids. Zero parent puts the entry on the root page. Re-register to update.
@@ -147,8 +147,7 @@ fn lines() -> Arc<Vec<Line>> {
             if host().is_some_and(|h| (h.lab)()) {
                 add("lab", "The Lab", closed.unwrap_or("Practice tools. Restarts the game."), closed.is_some());
             }
-            add("toy", "Toybox", "Manage installed mods.", false);
-            add("shop", "Workshop", "Browse and install mods from SSBM Nucleus.", false);
+            add("nucleus", "Nucleus", "Browse and manage SSBM Nucleus mods.", false);
             if host().is_some() {
                 add("replays", "Replays", closed.unwrap_or("Watch saved matches."), closed.is_some());
             }
@@ -181,8 +180,7 @@ pub(super) fn parent() -> Option<String> {
 unsafe fn select(line: &Line) -> Then {
     let action = match line.key.as_str() {
         "online" => Action::Online,
-        "toy" => Action::Toybox,
-        "shop" => Action::Workshop,
+        "nucleus" => Action::Nucleus,
         "settings" => Action::Settings,
         "replays" => Action::Replays,
         "lab" => return if host().is_some_and(|h| (h.start)(Start::Lab).is_ok()) { Then::Stay } else { Then::Refused },
@@ -218,8 +216,7 @@ pub(super) unsafe fn transition() {
             let last = MENU.with_borrow_mut(|m| { m.returning = false; m.last });
             mnrows::open(screen(), last, 0);
         }
-        Some(Action::Toybox) => { super::mnnucleus::open(Tab::Installed); }
-        Some(Action::Workshop) => { super::mnnucleus::open(Tab::All); }
+        Some(Action::Nucleus) => { super::mnnucleus::open(Tab::All); }
         Some(Action::Settings) => { mnsettings::open(); }
         Some(Action::Replays) => { super::mnreplays::open(); }
         _ => {}
@@ -319,8 +316,7 @@ unsafe fn preview(line: &Line, pic: &mut Picture) {
     let names: &[&str] = match line.key.as_str() {
         "online" => &["Ladder", "Unranked", "Direct", "Teams"],
         "lab" => &["Practice", "CPU options", "Recording"],
-        "toy" => &["Installed", "Enable", "Disable", "Remove"],
-        "shop" => &["Fighters", "Stages", "Effects", "Music"],
+        "nucleus" => &["All", "Fighters", "Stages", "Installed"],
         "replays" => &["Saved matches", "Playback"],
         "settings" => &["Video", "Audio", "Gameplay", "Controls"],
         _ if !line.value.is_empty() => {

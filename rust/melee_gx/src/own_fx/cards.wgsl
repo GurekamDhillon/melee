@@ -1,200 +1,188 @@
-// Typed `.fx` v1 GPU macro-op VM interpreter.
-// Evaluates packed 7-word instructions (`array<u32>`) produced by `cards.rs`.
+// Only the compiler emits records. The read-only binding is exactly the compiled program.
 
-struct FxUniforms {
-    // x: time/age (0..1), y: glow (0..1), z: trail (0..1), w: width (0..1)
-    signals: vec4f,
-    // x: power (0..1), y: op_start, z: op_len, w: pass (0 = back, 1 = front)
-    ctrl: vec4f,
-    // x: aspect (w/h), y: frame_phase (radians/frames), z: zoom, w: unused
-    view: vec4f,
-    // primary tint (rgb) + alpha unused
-    c0: vec4f,
-    // secondary tint (rgb) + alpha unused
-    c1: vec4f,
+struct FxOp {
+
+    code: u32, dst: u32, a: u32, b: u32,
+
+    x: f32, y: f32, front: u32, pad: u32,
+
 }
 
-@group(0) @binding(0) var<uniform> u: FxUniforms;
-@group(0) @binding(1) var<storage, read> ops: array<u32>;
+@group(0) @binding(2) var<storage, read> fx_ops: array<FxOp>;
 
-const OP_WORDS: u32 = 7u;
-const MAX_REGS: u32 = 64u;
-const PI: f32 = 3.14159265;
 
-fn read_param(raw: u32, regs: ptr<function, array<f32, 64>>) -> f32 {
-    if ((raw & 0x80000000u) != 0u) {
-        let idx = min(raw & 0x7fffffffu, MAX_REGS - 1u);
-        return (*regs)[idx];
-    }
-    return bitcast<f32>(raw);
+
+fn fx_angle(p: vec2f) -> f32 {
+
+    if (all(p == vec2f(0.0))) { return 0.5; }
+
+    return 0.5 + atan2(p.y, p.x) / 6.283185307;
+
 }
 
-fn eval_signal(sig_id: u32, lo: f32, hi: f32) -> f32 {
-    var t = 0.0;
-    if (sig_id == 1u) {
-        t = u.signals.x; // age
-    } else if (sig_id == 2u) {
-        t = u.signals.y; // glow
-    } else if (sig_id == 3u) {
-        t = u.signals.z; // trail
-    } else if (sig_id == 4u) {
-        t = u.signals.w; // width
-    } else if (sig_id == 5u) {
-        t = u.ctrl.x; // power
-    }
-    return mix(lo, hi, clamp(t, 0.0, 1.0));
-}
 
-fn rot2(p: vec2f, a: f32) -> vec2f {
-    let c = cos(a);
-    let s = sin(a);
-    return vec2f(p.x * c - p.y * s, p.x * s + p.y * c);
-}
 
-fn sd_hex(p_in: vec2f, r: f32) -> f32 {
-    let k = vec3f(-0.866025404, 0.5, 0.577350269);
-    var p = abs(p_in);
-    p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
-    p -= vec2f(clamp(p.x, -k.z * r, k.z * r), r);
-    return length(p) * sign(p.y);
-}
+fn own_cards(program: u32, i: OwnFx) -> vec4f {
 
-fn sd_ring(p: vec2f, r: f32, w: f32) -> f32 {
-    return abs(length(p) - r) - w;
-}
+    let original = i.q;
 
-fn sd_beam(p: vec2f, w: f32) -> f32 {
-    // Tapered horizontal rail beam with sharp electric tips.
-    let tip = smoothstep(0.55, 0.96, abs(p.x));
-    let half_w = max(w * 0.5 * (1.0 - tip * 0.88), 0.004);
-    let end_cap = max(0.0, abs(p.x) - 0.96);
-    return max(abs(p.y) - half_w, end_cap);
-}
+    var uv = original;
 
-fn eval_card_program(q_init: vec2f, pass_filter: u32) -> vec4f {
-    let start = u32(u.ctrl.y);
-    let count = u32(u.ctrl.z);
-    let frame = u.view.y;
-    let px = max(max(length(dpdx(q_init)), length(dpdy(q_init))), 0.0025);
+    var r: array<f32, 15>;
 
-    var regs: array<f32, 64>;
-    var q = q_init;
-    var d = 1e6;
-    var acc_rgb = vec3f(0.0);
-    var acc_a = 0.0;
-    let hot = vec3f(1.0, 0.98, 0.94);
+    r[1] = saturate(i.a / 32.0);
 
-    for (var i = 0u; i < count; i = i + 1u) {
-        let base = (start + i) * OP_WORDS;
-        let op = ops[base];
-        let a1 = ops[base + 1u];
-        let a2 = ops[base + 2u];
-        let a3 = ops[base + 3u];
-        let a4 = ops[base + 4u];
-        let a6 = ops[base + 6u];
+    r[6] = (i.tune.x - 0.45) / 1.28;
 
-        if (op == 20u) {
-            let lo = bitcast<f32>(a2);
-            let hi = bitcast<f32>(a3);
-            let dst = min(a4, MAX_REGS - 1u);
-            regs[dst] = eval_signal(a1, lo, hi);
-        } else if (op == 1u) {
-            q = q_init;
-            d = 1e6;
-        } else if (op == 2u) {
-            let sx = max(read_param(a1, &regs), 0.01);
-            let sy = max(read_param(a2, &regs), 0.01);
-            q = q / vec2f(sx, sy);
-        } else if (op == 3u) {
-            q = q - vec2f(read_param(a1, &regs), read_param(a2, &regs));
-        } else if (op == 4u) {
-            q = rot2(q, -read_param(a1, &regs));
-        } else if (op == 5u) {
-            q = rot2(q, -read_param(a1, &regs) * frame);
-        } else if (op == 6u) {
-            if (a1 == 2u) {
-                // Bilateral mirror for twin wings / fins.
-                q.x = abs(q.x);
-            } else {
-                let n = f32(max(a1, 1u));
-                let sector = (2.0 * PI) / n;
-                let ang = atan2(q.y, q.x);
-                let folded = ang - floor((ang + sector * 0.5) / sector) * sector;
-                q = vec2f(cos(folded), sin(folded)) * length(q);
+    r[7] = (i.tune.y - 0.30) / 1.76;
+
+    r[8] = (i.tune.z - 0.20) / 1.92;
+
+    r[11] = 1.0;
+
+    r[12] = fract(i.a / 22.0);
+
+    var color = vec4f(0.0);
+
+    let start = fx_ops[program].code;
+
+    let count = min(fx_ops[program].dst, 64u);
+
+    for (var pc = 0u; pc < count; pc++) {
+
+        let op = fx_ops[start + pc];
+
+        if (op.code == 1u) {
+
+            // Sample the requested space at the point of use, after all preceding warps.
+
+            var t = r[op.a];
+
+            switch op.a {
+
+                case 2u: { t = length(uv); }
+
+                case 3u: { t = fx_angle(uv); }
+
+                case 4u: { t = length(original); }
+
+                case 5u: { t = fx_angle(original); }
+
+                case 10u: { t = 0.5 + 0.5 * t; }
+
+                default: {}
+
             }
-        } else if (op == 7u) {
-            let freq = read_param(a1, &regs);
-            let amp = read_param(a2, &regs);
-            q.y = q.y + sin(q.x * freq + frame * 0.25) * amp;
-        } else if (op == 8u) {
-            q = q - vec2f(read_param(a1, &regs), read_param(a2, &regs));
-        } else if (op == 9u) {
-            d = length(q) - read_param(a1, &regs);
-        } else if (op == 10u) {
-            d = sd_hex(q, read_param(a1, &regs));
-        } else if (op == 13u) {
-            d = sd_ring(q, read_param(a1, &regs), read_param(a2, &regs));
-        } else if (op == 14u) {
-            d = sd_beam(q, read_param(a1, &regs));
-        } else if (op == 15u) {
-            d = abs(d) - read_param(a1, &regs);
-        } else if (op == 11u) {
-            if (pass_filter == 2u || a6 == pass_filter) {
-                let intensity = read_param(a1, &regs);
-                let alpha = read_param(a2, &regs);
-                let cov = smoothstep(px * 1.35, -px * 1.35, d);
-                let core = smoothstep(0.08, -0.06, d) * 0.35;
-                let tint = mix(u.c0.rgb, mix(u.c1.rgb, hot, core), clamp(intensity * 0.45, 0.0, 1.0));
-                let a = cov * clamp(alpha, 0.0, 1.0);
-                acc_rgb += tint * intensity * a;
-                acc_a = max(acc_a, a);
-            }
-        } else if (op == 12u) {
-            if (pass_filter == 2u || a6 == pass_filter) {
-                let g_base = read_param(a1, &regs);
-                let g_gain = read_param(a2, &regs);
-                let fall = exp(-max(d, 0.0) * 6.5);
-                let strength = (g_base * 0.45 + g_gain * 0.55) * fall;
-                let tint = mix(u.c0.rgb, u.c1.rgb, fall);
-                acc_rgb += tint * strength * 0.55;
-                acc_a = max(acc_a, clamp(strength * 0.5, 0.0, 0.85));
-            }
+
+            r[op.dst] = mix(op.x, op.y, saturate(t));
+
+            continue;
+
         }
+
+        let a = select(op.x, r[op.a], op.a != 0u);
+
+        let b = select(op.y, r[op.b], op.b != 0u);
+
+        switch op.code {
+
+            case 2u: {
+
+                let p = uv * a;
+
+                uv += b * vec2f(own_noise(p), own_noise(p + vec2f(17.3, 4.1)));
+
+            }
+
+            case 3u: { uv = cos(a) * uv + sin(a) * vec2f(-uv.y, uv.x); }
+
+            case 4u: { uv = original; }
+
+            case 5u: { r[9] = 0.5 + own_noise(uv * a); }
+
+            case 6u: { r[10] = length(uv) - a; }
+
+            case 7u: { r[10] = abs(length(uv) - a) - b; }
+
+            case 8u: { r[10] = own_hex(uv, a); }
+
+            case 9u: { r[11] *= own_aa(r[10], max(a, i.px)); }
+
+            case 10u: { r[11] = 1.0; }
+
+            case 11u, 12u: {
+
+                if ((op.front != 0u) == i.front) {
+
+                    let pal = mix(mix(i.c0, i.c1, saturate(2.0 * a)), i.c2, saturate(2.0 * a - 1.0));
+
+                    let rgb = mix(mix(pal, OWN_W, saturate(a - 1.0)), OWN_K, saturate(-a));
+
+                    let amount = b * r[11];
+
+                    if (op.code == 11u) {
+
+                        color = own_over(color, rgb, amount * own_aa(r[10], i.px));
+
+                    } else {
+
+                        // Add light without occluding the fighter. Later source-over covers it too.
+
+                        color += vec4f(rgb * amount * exp(-24.0 * abs(r[10])), 0.0);
+
+                    }
+
+                }
+
+            }
+
+            case 13u: { uv -= vec2f(a, b); }
+
+            case 14u: { uv /= vec2f(a, b); }
+
+            case 15u: {
+
+                // one sector of `a` around the middle, mirrored, along +x
+
+                let sector = 6.283185307 / a;
+
+                let at = (fx_angle(uv) - 0.5) * 6.283185307;
+
+                let folded = abs(at - sector * round(at / sector));
+
+                uv = length(uv) * vec2f(cos(folded), sin(folded));
+
+            }
+
+            case 16u: {
+
+                let t = a * i.a;
+
+                uv = cos(t) * uv + sin(t) * vec2f(-uv.y, uv.x);
+
+            }
+
+            case 17u: { uv += vec2f(a, b) * i.a; }
+
+            case 18u: {
+
+                // the laser's segment: half its length is the draw's state
+
+                r[10] = length(vec2f(max(abs(uv.x) - f32(i.s) / 256.0, 0.0), uv.y)) - a;
+
+            }
+
+            // the outline of the shape
+
+            case 19u: { r[10] = abs(r[10]) - a; }
+
+            default: { return vec4f(0.0); }
+
+        }
+
     }
-    return vec4f(acc_rgb, acc_a);
+
+    return color;
+
 }
 
-struct VsOut {
-    @builtin(position) pos: vec4f,
-    @location(0) uv: vec2f,
-}
-
-@vertex
-fn vs_main(@builtin(vertex_index) vid: u32) -> VsOut {
-    var corners = array<vec2f, 3>(
-        vec2f(-1.0, -1.0),
-        vec2f(3.0, -1.0),
-        vec2f(-1.0, 3.0),
-    );
-    let p = corners[vid];
-    var out: VsOut;
-    out.pos = vec4f(p, 0.0, 1.0);
-    out.uv = p;
-    return out;
-}
-
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4f {
-    let aspect = u.view.x;
-    let zoom = max(u.view.z, 0.1);
-    let q = vec2f(in.uv.x * aspect, in.uv.y) * zoom;
-
-    // Subtle dark vignette backdrop matching Melee's menu aesthetic.
-    let bg = vec3f(0.025, 0.035, 0.065) * (1.0 - 0.35 * clamp(length(in.uv) * 0.7, 0.0, 1.0));
-    let pass_mode = u32(u.ctrl.w);
-    let fx = eval_card_program(q, pass_mode);
-    let col = clamp(bg + fx.rgb, vec3f(0.0), vec3f(1.0));
-    // Simple Reinhard tone curve so bright glowing cores keep crisp color gradients.
-    let mapped = col / (vec3f(1.0) + col * 0.35);
-    return vec4f(mapped, 1.0);
-}

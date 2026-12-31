@@ -1,4 +1,5 @@
 //! Typed `.fx` v1 card-program parser, compiler, validator, preview/live store, and `FX1:` codec.
+//! Emits the exact `FxOp` layout and opcodes `1..=19` consumed by the verbatim recovered `cards.wgsl`.
 use super::Drawing;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -23,13 +24,30 @@ pub const PRESETS: [(&str, Drawing, u8, &str); 5] = [
     ("Vortex+", Drawing::Aura, 2, include_str!("vortex.fx")),
 ];
 
-/// Lowered VM instruction (7 packed `u32` words matching the GPU interpreter layout).
-pub type Instruction = [u32; 7];
+/// Exact GPU `FxOp` record matching `cards.wgsl` (32 bytes, 8 words).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct FxOp {
+    pub code: u32,
+    pub dst: u32,
+    pub a: u32,
+    pub b: u32,
+    pub x: f32,
+    pub y: f32,
+    pub front: u32,
+    pub pad: u32,
+}
 
-/// Compiled, validated card program ready for upload to the GPU storage buffer.
+impl FxOp {
+    const fn op(code: u32) -> Self {
+        Self { code, dst: 0, a: 0, b: 0, x: 0.0, y: 0.0, front: 0, pad: 0 }
+    }
+}
+
+/// Compiled, validated card program ready for upload to the GPU `fx_ops` storage buffer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Program {
-    pub ops: Vec<Instruction>,
+    pub ops: Vec<FxOp>,
     pub cost: u32,
     signals: Vec<&'static str>,
 }
@@ -61,44 +79,69 @@ pub struct ProgramInfo {
     pub signals: Vec<&'static str>,
 }
 
+/// Signal IDs match the exact register indices in the recovered `cards.wgsl`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Signal {
-    Age,
-    Glow,
-    Trail,
-    Width,
-    Power,
+    Age,      // r[1]
+    Dist,     // r[2] length(uv)
+    Angle,    // r[3] fx_angle(uv)
+    OrigDist, // r[4] length(original)
+    OrigAng,  // r[5] fx_angle(original)
+    Width,    // r[6]
+    Glow,     // r[7]
+    Trail,    // r[8]
+    Noise,    // r[9]
+    Shape,    // r[10]
+    Phase,    // r[12]
 }
 
 impl Signal {
     fn from_name(name: &str) -> Result<Self, String> {
         match name {
             "age" => Ok(Self::Age),
+            "dist" => Ok(Self::Dist),
+            "angle" => Ok(Self::Angle),
+            "orig_dist" => Ok(Self::OrigDist),
+            "orig_angle" => Ok(Self::OrigAng),
+            "width" => Ok(Self::Width),
             "glow" => Ok(Self::Glow),
             "trail" => Ok(Self::Trail),
-            "width" => Ok(Self::Width),
-            "power" => Ok(Self::Power),
+            "noise" => Ok(Self::Noise),
+            "shape" => Ok(Self::Shape),
+            "phase" => Ok(Self::Phase),
             _ => Err(format!("unknown signal {name:?}")),
         }
     }
 
-    fn id(self) -> u32 {
+    fn reg(self) -> u32 {
         match self {
             Self::Age => 1,
-            Self::Glow => 2,
-            Self::Trail => 3,
-            Self::Width => 4,
-            Self::Power => 5,
+            Self::Dist => 2,
+            Self::Angle => 3,
+            Self::OrigDist => 4,
+            Self::OrigAng => 5,
+            Self::Width => 6,
+            Self::Glow => 7,
+            Self::Trail => 8,
+            Self::Noise => 9,
+            Self::Shape => 10,
+            Self::Phase => 12,
         }
     }
 
     fn name(self) -> &'static str {
         match self {
             Self::Age => "age",
+            Self::Dist => "dist",
+            Self::Angle => "angle",
+            Self::OrigDist => "orig_dist",
+            Self::OrigAng => "orig_angle",
+            Self::Width => "width",
             Self::Glow => "glow",
             Self::Trail => "trail",
-            Self::Width => "width",
-            Self::Power => "power",
+            Self::Noise => "noise",
+            Self::Shape => "shape",
+            Self::Phase => "phase",
         }
     }
 }
@@ -119,7 +162,7 @@ fn parse_f32(s: &str, min: f32, max: f32) -> Result<f32, String> {
 
 fn param(s: &str, min: f32, max: f32) -> Result<Param, String> {
     if let Some((sig, rest)) = s.split_once(':') {
-        let (lo_s, hi_s) = rest.split_once(':').ok_or_else(|| format!("expected sig:min:max, got {s:?}"))?;
+        let (lo_s, hi_s) = rest.split_once(':').ok_or_else(|| format!("expected signal:min:max, got {s:?}"))?;
         let signal = Signal::from_name(sig)?;
         let lo = parse_f32(lo_s, min, max)?;
         let hi = parse_f32(hi_s, min, max)?;
@@ -142,87 +185,70 @@ fn parse_pass(s: &str) -> Result<u32, String> {
 
 #[derive(Clone, Copy, Debug)]
 enum Card {
-    ResetUv,
-    Scale(Param, Param),
-    Offset(Param, Param),
-    Rotate(Param),
-    Spin(Param),
-    Repeat(u32),
     Warp(Param, Param),
-    Scroll(Param, Param),
+    Rotate(Param),
+    ResetUv,
+    Noise(Param),
     Disk(Param),
-    Hex(Param),
     Ring(Param, Param),
-    Beam(Param),
-    Edge(Param),
+    Hex(Param),
+    Mask(Param),
+    Unmask,
     Fill(u32, Param, Param),
     Glow(u32, Param, Param),
+    Offset(Param, Param),
+    Scale(Param, Param),
+    Repeat(u32),
+    Spin(Param),
+    Scroll(Param, Param),
+    Beam(Param),
+    Edge(Param),
 }
 
 fn need(words: &[&str], n: usize) -> Result<(), String> {
     if words.len() != n {
-        return Err(format!("{} expects {} argument(s), got {}", words[0], n - 1, words.len() - 1));
+        return Err("unknown card or wrong operand count".into());
     }
     Ok(())
 }
 
 fn parse_card(words: &[&str]) -> Result<Card, String> {
     Ok(match words[0] {
-        "reset_uv" => {
-            need(words, 1)?;
-            Card::ResetUv
-        }
-        "scale" => {
+        "warp" => {
             need(words, 3)?;
-            Card::Scale(param(words[1], 0.02, 8.0)?, param(words[2], 0.02, 8.0)?)
-        }
-        "offset" => {
-            need(words, 3)?;
-            Card::Offset(param(words[1], -4.0, 4.0)?, param(words[2], -4.0, 4.0)?)
+            Card::Warp(param(words[1], 0.0, 12.0)?, param(words[2], 0.0, 2.0)?)
         }
         "rotate" => {
             need(words, 2)?;
             Card::Rotate(param(words[1], -12.5664, 12.5664)?)
         }
-        "spin" => {
+        "reset_uv" => {
+            need(words, 1)?;
+            Card::ResetUv
+        }
+        "noise" => {
             need(words, 2)?;
-            Card::Spin(param(words[1], -2.0, 2.0)?)
-        }
-        "repeat" => {
-            need(words, 2)?;
-            let n: u32 = words[1].parse().map_err(|_| format!("invalid repeat count {:?}", words[1]))?;
-            if !(2..=16).contains(&n) {
-                return Err(format!("repeat count {n} out of range [2, 16]"));
-            }
-            Card::Repeat(n)
-        }
-        "warp" => {
-            need(words, 3)?;
-            Card::Warp(param(words[1], 0.0, 12.0)?, param(words[2], 0.0, 2.0)?)
-        }
-        "scroll" => {
-            need(words, 3)?;
-            Card::Scroll(param(words[1], -4.0, 4.0)?, param(words[2], -4.0, 4.0)?)
+            Card::Noise(param(words[1], 0.1, 24.0)?)
         }
         "disk" => {
             need(words, 2)?;
             Card::Disk(param(words[1], 0.01, 4.0)?)
         }
-        "hex" => {
-            need(words, 2)?;
-            Card::Hex(param(words[1], 0.01, 4.0)?)
-        }
         "ring" => {
             need(words, 3)?;
             Card::Ring(param(words[1], 0.01, 4.0)?, param(words[2], 0.004, 1.0)?)
         }
-        "beam" => {
+        "hex" => {
             need(words, 2)?;
-            Card::Beam(param(words[1], 0.01, 4.0)?)
+            Card::Hex(param(words[1], 0.01, 4.0)?)
         }
-        "edge" => {
+        "mask" => {
             need(words, 2)?;
-            Card::Edge(param(words[1], 0.004, 0.5)?)
+            Card::Mask(param(words[1], 0.0, 0.5)?)
+        }
+        "unmask" => {
+            need(words, 1)?;
+            Card::Unmask
         }
         "fill" => {
             need(words, 4)?;
@@ -232,12 +258,44 @@ fn parse_card(words: &[&str]) -> Result<Card, String> {
             need(words, 4)?;
             Card::Glow(parse_pass(words[1])?, param(words[2], 0.0, 4.0)?, param(words[3], 0.0, 4.0)?)
         }
-        op => return Err(format!("unknown card {op:?}")),
+        "offset" => {
+            need(words, 3)?;
+            Card::Offset(param(words[1], -4.0, 4.0)?, param(words[2], -4.0, 4.0)?)
+        }
+        "scale" => {
+            need(words, 3)?;
+            Card::Scale(param(words[1], 0.02, 8.0)?, param(words[2], 0.02, 8.0)?)
+        }
+        "repeat" => {
+            need(words, 2)?;
+            let n: u32 = words[1].parse().map_err(|_| format!("invalid repeat count {:?}", words[1]))?;
+            if !(2..=16).contains(&n) {
+                return Err(format!("repeat count {n} out of range [2, 16]"));
+            }
+            Card::Repeat(n)
+        }
+        "spin" => {
+            need(words, 2)?;
+            Card::Spin(param(words[1], -2.0, 2.0)?)
+        }
+        "scroll" => {
+            need(words, 3)?;
+            Card::Scroll(param(words[1], -4.0, 4.0)?, param(words[2], -4.0, 4.0)?)
+        }
+        "beam" => {
+            need(words, 2)?;
+            Card::Beam(param(words[1], 0.01, 4.0)?)
+        }
+        "edge" => {
+            need(words, 2)?;
+            Card::Edge(param(words[1], 0.004, 0.5)?)
+        }
+        _ => return Err("unknown card or wrong operand count".into()),
     })
 }
 
 struct Compiler {
-    ops: Vec<Instruction>,
+    ops: Vec<FxOp>,
     cost: u32,
     signals: BTreeSet<&'static str>,
     has_shape: bool,
@@ -249,7 +307,7 @@ impl Compiler {
         Self { ops: Vec::new(), cost: 0, signals: BTreeSet::new(), has_shape: false, has_output: false }
     }
 
-    fn emit(&mut self, inst: Instruction, cost: u32) -> Result<(), String> {
+    fn emit(&mut self, inst: FxOp, cost: u32) -> Result<(), String> {
         if self.ops.len() >= MAX_OPS {
             return Err(format!("program exceeds {MAX_OPS} ops"));
         }
@@ -262,15 +320,15 @@ impl Compiler {
         Ok(())
     }
 
-    /// Lowers a parameter into a raw `u32` slot; linked signals emit a remap op first.
-    fn lower(&mut self, p: Param) -> Result<u32, String> {
+    /// Lowers a parameter into `(reg_index_or_0, const_f32)` matching `cards.wgsl`.
+    /// Remap instructions target scratch registers `r[13]` and `r[14]`.
+    fn lower(&mut self, p: Param, scratch: u32) -> Result<(u32, f32), String> {
         match p {
-            Param::Const(v) => Ok(v.to_bits()),
+            Param::Const(v) => Ok((0, v)),
             Param::Link { signal, min, max } => {
                 self.signals.insert(signal.name());
-                let reg = self.ops.len() as u32;
-                self.emit([20, signal.id(), min.to_bits(), max.to_bits(), reg, 0, 0], 1)?;
-                Ok(0x8000_0000 | reg)
+                self.emit(FxOp { code: 1, dst: scratch, a: signal.reg(), b: 0, x: min, y: max, front: 0, pad: 0 }, 1)?;
+                Ok((scratch, 0.0))
             }
         }
     }
@@ -280,74 +338,88 @@ fn compile(cards: &[Card]) -> Result<Program, String> {
     let mut c = Compiler::new();
     for &card in cards {
         match card {
-            Card::ResetUv => c.emit([1, 0, 0, 0, 0, 0, 0], 1)?,
-            Card::Scale(x, y) => {
-                let (a, b) = (c.lower(x)?, c.lower(y)?);
-                c.emit([2, a, b, 0, 0, 0, 0], 1)?;
-            }
-            Card::Offset(x, y) => {
-                let (a, b) = (c.lower(x)?, c.lower(y)?);
-                c.emit([3, a, b, 0, 0, 0, 0], 1)?;
-            }
-            Card::Rotate(a) => {
-                let v = c.lower(a)?;
-                c.emit([4, v, 0, 0, 0, 0, 0], 1)?;
-            }
-            Card::Spin(s) => {
-                let v = c.lower(s)?;
-                c.emit([5, v, 0, 0, 0, 0, 0], 1)?;
-            }
-            Card::Repeat(n) => c.emit([6, n, 0, 0, 0, 0, 0], 2)?,
             Card::Warp(freq, amp) => {
-                let (a, b) = (c.lower(freq)?, c.lower(amp)?);
-                c.emit([7, a, b, 0, 0, 0, 0], 3)?;
+                let ((a, x), (b, y)) = (c.lower(freq, 13)?, c.lower(amp, 14)?);
+                c.emit(FxOp { code: 2, dst: 0, a, b, x, y, front: 0, pad: 0 }, 3)?;
             }
-            Card::Scroll(x, y) => {
-                let (a, b) = (c.lower(x)?, c.lower(y)?);
-                c.emit([8, a, b, 0, 0, 0, 0], 1)?;
+            Card::Rotate(ang) => {
+                let (a, x) = c.lower(ang, 13)?;
+                c.emit(FxOp { code: 3, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
+            }
+            Card::ResetUv => c.emit(FxOp::op(4), 1)?,
+            Card::Noise(scale) => {
+                let (a, x) = c.lower(scale, 13)?;
+                c.emit(FxOp { code: 5, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
             }
             Card::Disk(r) => {
-                let v = c.lower(r)?;
-                c.emit([9, v, 0, 0, 0, 0, 0], 2)?;
-                c.has_shape = true;
-            }
-            Card::Hex(r) => {
-                let v = c.lower(r)?;
-                c.emit([10, v, 0, 0, 0, 0, 0], 2)?;
+                let (a, x) = c.lower(r, 13)?;
+                c.emit(FxOp { code: 6, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
                 c.has_shape = true;
             }
             Card::Ring(r, w) => {
-                let (a, b) = (c.lower(r)?, c.lower(w)?);
-                c.emit([13, a, b, 0, 0, 0, 0], 2)?;
+                let ((a, x), (b, y)) = (c.lower(r, 13)?, c.lower(w, 14)?);
+                c.emit(FxOp { code: 7, dst: 0, a, b, x, y, front: 0, pad: 0 }, 2)?;
                 c.has_shape = true;
             }
-            Card::Beam(w) => {
-                let v = c.lower(w)?;
-                c.emit([14, v, 0, 0, 0, 0, 0], 2)?;
+            Card::Hex(r) => {
+                let (a, x) = c.lower(r, 13)?;
+                c.emit(FxOp { code: 8, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
+                c.has_shape = true;
+            }
+            Card::Mask(soft) => {
+                if !c.has_shape {
+                    return Err("mask requires a shape card first".into());
+                }
+                let (a, x) = c.lower(soft, 13)?;
+                c.emit(FxOp { code: 9, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
+            }
+            Card::Unmask => c.emit(FxOp::op(10), 1)?,
+            Card::Fill(front, pal, alpha) => {
+                if !c.has_shape {
+                    return Err("fill requires a shape card first".into());
+                }
+                let ((a, x), (b, y)) = (c.lower(pal, 13)?, c.lower(alpha, 14)?);
+                c.emit(FxOp { code: 11, dst: 0, a, b, x, y, front, pad: 0 }, 2)?;
+                c.has_output = true;
+            }
+            Card::Glow(front, pal, amount) => {
+                if !c.has_shape {
+                    return Err("glow requires a shape card first".into());
+                }
+                let ((a, x), (b, y)) = (c.lower(pal, 13)?, c.lower(amount, 14)?);
+                c.emit(FxOp { code: 12, dst: 0, a, b, x, y, front, pad: 0 }, 2)?;
+                c.has_output = true;
+            }
+            Card::Offset(ox, oy) => {
+                let ((a, x), (b, y)) = (c.lower(ox, 13)?, c.lower(oy, 14)?);
+                c.emit(FxOp { code: 13, dst: 0, a, b, x, y, front: 0, pad: 0 }, 1)?;
+            }
+            Card::Scale(sx, sy) => {
+                let ((a, x), (b, y)) = (c.lower(sx, 13)?, c.lower(sy, 14)?);
+                c.emit(FxOp { code: 14, dst: 0, a, b, x, y, front: 0, pad: 0 }, 1)?;
+            }
+            Card::Repeat(n) => {
+                c.emit(FxOp { code: 15, dst: 0, a: 0, b: 0, x: n as f32, y: 0.0, front: 0, pad: 0 }, 2)?;
+            }
+            Card::Spin(speed) => {
+                let (a, x) = c.lower(speed, 13)?;
+                c.emit(FxOp { code: 16, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
+            }
+            Card::Scroll(sx, sy) => {
+                let ((a, x), (b, y)) = (c.lower(sx, 13)?, c.lower(sy, 14)?);
+                c.emit(FxOp { code: 17, dst: 0, a, b, x, y, front: 0, pad: 0 }, 1)?;
+            }
+            Card::Beam(r) => {
+                let (a, x) = c.lower(r, 13)?;
+                c.emit(FxOp { code: 18, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
                 c.has_shape = true;
             }
             Card::Edge(w) => {
                 if !c.has_shape {
                     return Err("edge requires a shape card first".into());
                 }
-                let v = c.lower(w)?;
-                c.emit([15, v, 0, 0, 0, 0, 0], 1)?;
-            }
-            Card::Fill(pass, intensity, alpha) => {
-                if !c.has_shape {
-                    return Err("fill requires a shape card first".into());
-                }
-                let (a, b) = (c.lower(intensity)?, c.lower(alpha)?);
-                c.emit([11, a, b, 0, 0, 0, pass], 2)?;
-                c.has_output = true;
-            }
-            Card::Glow(pass, base, gain) => {
-                if !c.has_shape {
-                    return Err("glow requires a shape card first".into());
-                }
-                let (a, b) = (c.lower(base)?, c.lower(gain)?);
-                c.emit([12, a, b, 0, 0, 0, pass], 2)?;
-                c.has_output = true;
+                let (a, x) = c.lower(w, 13)?;
+                c.emit(FxOp { code: 19, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
             }
         }
     }
@@ -468,7 +540,6 @@ pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
-/// Reloads all `.fx` slots from `MELEE_CLOSET_HOME` (or built-ins), keeping last valid on error.
 pub fn reload() -> (usize, Vec<String>) {
     ensure_loaded();
     let mut guard = LIVE.write().unwrap_or_else(|e| e.into_inner());
@@ -491,7 +562,6 @@ pub fn reload() -> (usize, Vec<String>) {
     (ok, errs)
 }
 
-/// Validates and activates an unsaved in-memory preview draft without altering `FX1` exports.
 pub fn preview(slot: usize, source: &str) -> Result<ProgramInfo, String> {
     if slot >= PRESETS.len() {
         return Err(format!("invalid preset slot {slot}"));
@@ -504,7 +574,6 @@ pub fn preview(slot: usize, source: &str) -> Result<ProgramInfo, String> {
     Ok(info)
 }
 
-/// Ends a local draft, revealing the exact last valid saved program again.
 pub fn end_preview(slot: usize) {
     let mut guard = LIVE.write().unwrap_or_else(|e| e.into_inner());
     if let Some(entry) = guard.as_mut().and_then(|table| table.get_mut(slot)) {
@@ -514,7 +583,6 @@ pub fn end_preview(slot: usize) {
     }
 }
 
-/// Exports the exact last valid saved source as `FX1:<hex>`, never transient previews.
 pub fn saved_seed(index: usize) -> Option<String> {
     PRESETS.get(index)?;
     ensure_loaded();
@@ -546,7 +614,6 @@ fn encode_text(src: &str) -> String {
     out
 }
 
-/// Encodes validated `.fx` program text into a versioned `FX1:<hex>` share seed.
 pub fn encode_seed(src: &str) -> Result<String, String> {
     from_text(src)?;
     Ok(encode_text(src))
@@ -567,7 +634,6 @@ fn decode_text(seed: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "invalid UTF-8 in seed".into())
 }
 
-/// Decodes and validates a versioned `FX1:<hex>` share seed back to `.fx` text.
 pub fn decode_seed(seed: &str) -> Result<String, String> {
     let text = decode_text(seed)?;
     from_text(&text)?;
@@ -578,25 +644,21 @@ pub(super) fn seed_program(seed: &str) -> Result<Program, String> {
     from_text(&decode_text(seed)?)
 }
 
-/// Flattens all live/previewed programs into a single GPU storage buffer plus `(start_op, len_ops)` ranges.
-pub fn pack_all_ops() -> (Vec<u32>, [(u32, u32); PRESETS.len()]) {
+/// Packs all active programs into the exact `fx_ops` storage buffer expected by the verbatim `cards.wgsl`:
+/// entries `0..PRESETS.len()` are header records `{ code: start, dst: count, .. }`, followed by all ops.
+pub fn pack_all_ops() -> Vec<FxOp> {
     ensure_loaded();
     let guard = LIVE.read().unwrap_or_else(|e| e.into_inner());
-    let mut flat = Vec::new();
-    let mut ranges = [(0u32, 0u32); PRESETS.len()];
+    let mut out = vec![FxOp::op(0); PRESETS.len()];
     if let Some(table) = guard.as_ref() {
         for (i, slot) in table.iter().enumerate() {
             if let Some(p) = slot.active() {
-                let start = (flat.len() / 7) as u32;
-                for op in &p.ops {
-                    flat.extend_from_slice(op);
-                }
-                ranges[i] = (start, p.ops.len() as u32);
+                let start = out.len() as u32;
+                let count = p.ops.len() as u32;
+                out[i] = FxOp { code: start, dst: count, a: 0, b: 0, x: 0.0, y: 0.0, front: 0, pad: 0 };
+                out.extend_from_slice(&p.ops);
             }
         }
     }
-    if flat.is_empty() {
-        flat.resize(7, 0);
-    }
-    (flat, ranges)
+    out
 }

@@ -47,7 +47,7 @@ fn check_generation() -> Result<(), String> {
             let signals = program.used_signals();
             check!(signals.len() >= 3 && signals.contains(&"glow"), "{name}/{seed}: too few signal links");
             for front in [0, 1] {
-                let has_fill = program.ops.iter().any(|op| op[0] == 11 && op[6] == front);
+                let has_fill = program.ops.iter().any(|op| op.code == 11 && op.front == front);
                 check!(
                     has_fill == (front == 0 || *family == Drawing::Shine),
                     "{name}/{seed}: fill on wrong render pass"
@@ -56,7 +56,7 @@ fn check_generation() -> Result<(), String> {
             let share = encode_seed(&src)?;
             check!(decode_seed(&share)? == src, "{name}/{seed}: FX1 lost source bytes");
             check!(seed_program(&share)?.ops == program.ops, "{name}/{seed}: FX1 changed bytecode");
-            layouts.insert(program.ops.iter().map(|op| op[0]).collect::<Vec<_>>());
+            layouts.insert(program.ops.iter().map(|op| op.code).collect::<Vec<_>>());
             unique.insert(src);
         }
         check!(layouts.len() >= 3 && unique.len() >= 240, "{name}: seed diversity regressed");

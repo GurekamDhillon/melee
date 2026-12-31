@@ -3468,12 +3468,13 @@ impl Renderer {
                 break;
             }
             let c = draws[end].copy.as_deref().unwrap();
+            let (ew, eh) = (self.base.0 as f32, self.base.1 as f32); // copy rectangles are in logical EFB pixels
+            let wx = crate::interp::copy_factor(draws, end, self.fx_widen);
+            let r = [0.5 + (c.src[0] as f32 / ew - 0.5) * wx, c.src[1] as f32 / eh, c.src[2] as f32 / ew * wx, c.src[3] as f32 / eh];
             // a Z-format copy (GXSetTexCopyDst GX_TF_Z*/GX_CTF_Z*) reads the depth target, as the hardware copies the
             // EFB's z buffer for those formats (gm_1832's costume snapshots: GX_TF_Z24X8 next to the colour copy)
             if let (Some(t), Some(mode), Some((pipe, bgl))) = (self.efb_copies.get(&c.dest), zcopy_mode(c.fmt), self.zcopy_pipe.as_ref()) {
                 let zview = self.depth.create_view(&wgpu::TextureViewDescriptor { aspect: wgpu::TextureAspect::DepthOnly, ..Default::default() });
-                let (ew, eh) = (self.base.0 as f32, self.base.1 as f32); // copy rectangles are in logical EFB pixels
-                let r = [c.src[0] as f32 / ew, c.src[1] as f32 / eh, c.src[2] as f32 / ew, c.src[3] as f32 / eh];
                 let mut pc = [0u8; 32];
                 for (k, v) in r.iter().enumerate() {
                     pc[k * 4..k * 4 + 4].copy_from_slice(&v.to_le_bytes());
@@ -3513,8 +3514,6 @@ impl Renderer {
                 }
                 pass.draw(0..3, 0..1);
             } else if let (Some(t), Some(mode), Some((pipe, bgl, smp))) = (self.efb_copies.get(&c.dest), copy_mode(c.fmt), self.copy_pipe.as_ref()) {
-                let (ew, eh) = (self.base.0 as f32, self.base.1 as f32); // copy rectangles are in logical EFB pixels
-                let r = [c.src[0] as f32 / ew, c.src[1] as f32 / eh, c.src[2] as f32 / ew, c.src[3] as f32 / eh];
                 let mut pc = [0u8; 32];
                 for (k, v) in r.iter().enumerate() {
                     pc[k * 4..k * 4 + 4].copy_from_slice(&v.to_le_bytes());

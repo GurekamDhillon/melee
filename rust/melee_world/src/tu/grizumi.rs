@@ -834,6 +834,11 @@ pub unsafe fn grIzumi_801CCD98() -> *mut HSD_GObj {
     gobj
 }
 
+/// TARGET_PC: how much wider than its authored aspect the present draws the match (view.rs `present_widen`; None: 1).
+/// The mirror's camera and its texture projection take it, so the reflection reaches the edges of a widescreen picture
+/// (the renderer does not widen render-to-texture draws). Drawing only.
+pub static mut REFLECT_WIDEN: Option<fn() -> f32> = None;
+
 pub unsafe extern "C" fn grIzumi_801CCEA0(gobj: *mut HSD_GObj, _renderpass: isize) {
     melee_core::ct!("grIzumi_801CCEA0");
     melee_core::referee_native!(grIzumi_801CCEA0, [R(gobj, "HSD_GObj"), I(_renderpass)], v, grIzumi_801CCEA0(gobj, _renderpass)); // referee: entry hook (gen_entry_hooks.py)
@@ -854,7 +859,7 @@ pub unsafe extern "C" fn grIzumi_801CCEA0(gobj: *mut HSD_GObj, _renderpass: isiz
                 ext::HSD_CObjSetNear(dst, ext::HSD_CObjGetNear(src));
                 ext::HSD_CObjSetFar(dst, ext::HSD_CObjGetFar(src));
                 ext::HSD_CObjSetFov(dst, ext::HSD_CObjGetFov(src));
-                ext::HSD_CObjSetAspect(dst, ext::HSD_CObjGetAuthoredAspect(src));
+                ext::HSD_CObjSetAspect(dst, ext::HSD_CObjGetAuthoredAspect(src) * REFLECT_WIDEN.map_or(1.0, |f| f()));
                 ext::HSD_CObjGetEyePosition(src, &mut vec);
                 vec.y = -vec.y;
                 ext::HSD_CObjSetEyePosition(dst, &mut vec);

@@ -204,6 +204,12 @@ pub fn projection_scale_bits() -> i32 {
     projection_scale(f32::from_bits(s), true).to_bits() as i32
 }
 
+/// What the presenter's widening multiplies a match camera's aspect by (`interp::Widen`'s inverse; 1: not widened).
+pub fn present_widen() -> f32 {
+    let a = aspect();
+    projection_scale(a, renderer_widen() && a > MIN_ASPECT)
+}
+
 /// `gw_View_AspectBits`.
 pub fn aspect_bits() -> i32 {
     let s = sim_bits();
@@ -219,6 +225,7 @@ pub fn install() {
         melee_runtime::tu::cobj::ext::hook::View_ProjectionScaleBits = Some(projection_scale_bits);
         melee_runtime::tu::sislib::ext::hook::View_AspectBits = Some(aspect_bits);
         melee_world::tu::ifmagnify::ext::hook::View_AspectBits = Some(aspect_bits);
+        melee_world::tu::grizumi::REFLECT_WIDEN = Some(present_widen);
     }
 }
 
@@ -272,9 +279,11 @@ mod tests {
         set_camera_mode(false);
         assert_eq!(local_sim_view(), 0);
         assert!((aspect() - 16.0 / 9.0).abs() < 1e-6 && renderer_widen());
+        assert!((present_widen() - 320.0 / 219.0).abs() < 1e-6);
         // ... unless the session's cameras are wide (a camera-mode host): no double widening
         set_sim_view(wide);
         assert!(!renderer_widen() && (aspect() - 16.0 / 9.0).abs() < 1e-6);
+        assert_eq!(present_widen(), 1.0);
         assert_eq!(parse_sim_view(&encode_sim_view(wide)), Some(wide));
         assert_eq!(parse_sim_view("4:3"), Some(0));
         assert_eq!(parse_sim_view("wide:3f800000"), None);

@@ -306,9 +306,9 @@ fn full_viewport(d: &DrawCmd) -> bool {
     w >= 600.0 && h >= 440.0
 }
 
-/// Where a perspective draw's vertices land, as an NDC box (decoding only direct or indexed f32 / s16 positions of a
-/// small draw); None when it cannot tell.
-fn ndc_box(d: &DrawCmd, p: &[[f32; 4]; 4]) -> Option<[f32; 4]> {
+/// Where a perspective draw's vertices land in NDC (decoding only direct or indexed f32 / s16 positions of a small
+/// draw); None when it cannot tell.
+fn ndc_points(d: &DrawCmd, p: &[[f32; 4]; 4]) -> Option<([[f32; 2]; 64], usize)> {
     use crate::consts::*;
     if d.vtx_count == 0 || d.vtx_count > 64 || d.palette.is_some() {
         return None;
@@ -336,7 +336,7 @@ fn ndc_box(d: &DrawCmd, p: &[[f32; 4]; 4]) -> Option<[f32; 4]> {
         return None;
     }
     let m = mtx_at(&d.uniform, base(d) + 64 + slot * 48);
-    let mut bx = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    let mut pts = [[0.0; 2]; 64];
     let direct = pos.attr_type as u32 == GX_DIRECT;
     let le = !direct && pos.le;
     for v in 0..d.vtx_count as usize {
@@ -376,9 +376,25 @@ fn ndc_box(d: &DrawCmd, p: &[[f32; 4]; 4]) -> Option<[f32; 4]> {
         }
         let cx = (p[0][0] * e[0] + p[0][1] * e[1] + p[0][2] * e[2] + p[0][3]) / cw;
         let cy = (p[1][0] * e[0] + p[1][1] * e[1] + p[1][2] * e[2] + p[1][3]) / cw;
-        bx = [bx[0].min(cx), bx[1].min(cy), bx[2].max(cx), bx[3].max(cy)];
+        pts[v] = [cx, cy];
     }
-    Some(bx)
+    Some((pts, d.vtx_count as usize))
+}
+
+/// Whether the points' convex hull holds all four corners of the 4:3 frustum. Their bounding box is not enough: the
+/// cardboard strip behind the tear in Yoshi's Story's sky runs diagonally across the whole screen.
+fn covers_screen(pts: &[[f32; 2]]) -> bool {
+    [[-0.995, -0.995], [0.995, -0.995], [-0.995, 0.995], [0.995, 0.995f32]].iter().all(|c| {
+        // inside: the directions to the points leave no gap of half a turn
+        let mut a = [0.0; 64];
+        for (a, q) in a.iter_mut().zip(pts) {
+            *a = (q[1] - c[1]).atan2(q[0] - c[0]);
+        }
+        let a = &mut a[..pts.len()];
+        a.sort_by(f32::total_cmp);
+        let wrap = a.first().zip(a.last()).map_or(f32::INFINITY, |(f, l)| f + std::f32::consts::TAU - l);
+        a.windows(2).map(|w| w[1] - w[0]).fold(wrap, f32::max) < std::f32::consts::PI
+    })
 }
 
 /// Per draw: whether the widening applies.
@@ -394,12 +410,16 @@ fn widen_class(d: &DrawCmd) -> bool {
         return false;
     }
     // a backdrop plane that covers the whole 4:3 frustum keeps covering the screen
-    if let Some(b) = ndc_box(d, &p) {
-        if b[0] <= -0.995 && b[2] >= 0.995 && b[1] <= -0.995 && b[3] >= 0.995 {
-            return false;
-        }
-    }
-    true
+    !ndc_points(d, &p).is_some_and(|(pts, n)| covers_screen(&pts[..n]))
+}
+
+/// The x factor of the picture the copy `draws[i]` reads: a copy that does not clear grabs the finished picture (Pokemon
+/// Stadium's screen, lbRefract_80022560, the snapshots) in authored coordinates, which the widening moved toward the
+/// middle. A render-to-texture pass, which its copy clears, is never widened.
+pub(crate) fn copy_factor(draws: &[DrawCmd], i: usize, factor: f32) -> f32 {
+    let clears = |d: &DrawCmd| d.copy.as_deref().is_some_and(|c| c.clear);
+    let widened = factor != 1.0 && !clears(&draws[i]) && draws[..i].iter().rev().take_while(|d| !clears(d)).any(widen_class);
+    if widened { factor } else { 1.0 }
 }
 
 // ---------------------------------------------------------------- the solver
@@ -815,6 +835,15 @@ mod tests {
         assert!(!view_cut(&a, &b));
         let c = srt([1.0; 3], [0.1, 0.3, 0.0], [500.0, 0.0, -110.0], None);
         assert!(view_cut(&a, &c));
+    }
+
+    #[test]
+    fn only_a_covering_plane_is_a_backdrop() {
+        assert!(covers_screen(&[[-1.2, -1.0], [1.2, -1.1], [1.1, 1.3], [-1.0, 1.0]]));
+        // a diagonal strip whose bounding box covers the screen
+        assert!(!covers_screen(&[[-1.2, -1.2], [-1.0, -1.3], [1.2, 1.2], [1.0, 1.3]]));
+        assert!(!covers_screen(&[[-1.0, -0.5], [1.0, -0.5], [1.0, 1.0], [-1.0, 1.0]]));
+        assert!(!covers_screen(&[]));
     }
 
     #[test]

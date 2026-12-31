@@ -1,8 +1,10 @@
 //! Which looks the parts of the fighters wear: what each port chose for each fighter, kept in `<mods>/.looks/parts.json`,
-//! and what the next match gets of it (`melee_engine::part_looks`). The files are read by stage_looks.rs's worker.
+//! and what the next match gets of it (`melee_engine::part_looks`). The files are read by stage_looks.rs's worker. The
+//! costume's own pieces are the [`Closet`]'s.
 use crate::cosmetics_import::Json;
 use crate::live_mods::{self, Disc, Kind};
 use crate::nucleus::{catalog::{q, FIGHTERS}, install::{has, list_files, meta}, installed::pending, parts};
+use crate::wardrobe::{self, Closet, Mixes};
 use melee_data::modreg::ModSet;
 use melee_engine::part_looks::{self, PartLook};
 use melee_modes::tu::looks::{Of, Own, Part, Wearer, PARTICLES};
@@ -40,6 +42,7 @@ type Place = (usize, usize, Part);
 
 #[derive(Default)]
 pub struct Parts {
+    pub closet: Closet,
     have: Vec<Have>,
     picks: BTreeMap<Place, String>,
     /// The picks are to be written; the looks they name are to be read.
@@ -76,7 +79,7 @@ fn engine_part(p: Part) -> Option<part_looks::Part> {
     match p {
         Part::Item(slot) => Some(part_looks::Part::Item(slot)),
         Part::Trail => Some(part_looks::Part::Trail),
-        Part::Bank => None,
+        Part::Wear(_) | Part::Bank => None,
     }
 }
 
@@ -126,17 +129,17 @@ fn file(mods: &Path) -> PathBuf {
     mods.join(".looks").join("parts.json")
 }
 
-/// The picks on the disk: `"1 Fx 0": "nucleus-7-looks/Fx-0-70.dat"`.
-pub fn load(mods: &Path) -> BTreeMap<Place, String> {
+/// The picks on the disk: `"1 Fx 0": "nucleus-7-looks/Fx-0-70.dat"`. And the wardrobe's mixes.
+pub fn load(mods: &Path) -> (BTreeMap<Place, String>, Mixes) {
     let text = melee_core::inlimits::read_capped(&file(mods), 1 << 20).unwrap_or_default();
-    let Ok(Json::Obj(all)) = Json::parse(&String::from_utf8_lossy(&text)) else { return BTreeMap::new() };
+    let Ok(Json::Obj(all)) = Json::parse(&String::from_utf8_lossy(&text)) else { return Default::default() };
     let place = |k: &str| {
         let mut w = k.split(' ');
         let port = w.next()?.parse::<usize>().ok()?.checked_sub(1).filter(|p| *p < 4)?;
         let fighter = crate::nucleus::catalog::fighter_by_pl(w.next()?)?;
         Some((port, fighter, match w.next()? { "trail" => Part::Trail, slot => Part::Item(slot.parse().ok()?) }))
     };
-    all.iter().filter_map(|(k, v)| Some((place(k)?, v.str()?.to_string()))).collect()
+    (all.iter().filter_map(|(k, v)| Some((place(k)?, v.str()?.to_string()))).collect(), wardrobe::kept(&all))
 }
 
 pub fn write(mods: &Path, text: &str) -> std::io::Result<()> {
@@ -178,7 +181,8 @@ impl Parts {
             let part = if let Part::Item(slot) = part { slot.to_string() } else { "trail".into() };
             format!("{}: {}", q(&format!("{} {} {part}", port + 1, FIGHTERS[*fighter].pl)), q(id))
         };
-        let text = std::mem::take(&mut self.save).then(|| format!("{{\n{}\n}}\n", self.picks.iter().map(line).collect::<Vec<_>>().join(",\n")));
+        let save = std::mem::take(&mut self.save) | std::mem::take(&mut self.closet.save);
+        let text = save.then(|| format!("{{\n{}\n}}\n", self.picks.iter().map(line).chain(self.closet.lines()).collect::<Vec<_>>().join(",\n")));
         self.looks.retain(|id, _| self.picks.values().any(|p| p == id));
         let mut new: Vec<_> = self.worn().filter(|(_, id)| !self.looks.contains_key(*id)).map(|((_, f, part), id)| (*f, *part, id.clone())).collect();
         new.sort();
@@ -196,7 +200,14 @@ impl Parts {
         self.put = None;
     }
 
-    /// The rows of the effects page for a fighter in a port.
+    /// The wardrobe page of a port's door is open: see [`Closet::dress`].
+    pub fn dress(&mut self, port: usize, ck: i32, costume: u8) {
+        if self.closet.dress(port, ck, costume) {
+            self.rows.clear();
+        }
+    }
+
+    /// The rows of the wardrobe page for a fighter in a port: the slots, then what isn't in the costume.
     pub fn rows(&mut self, fighter: usize, port: usize) -> Arc<Vec<Wearer>> {
         if fighter >= FIGHTERS.len() {
             return Arc::default();
@@ -221,7 +232,8 @@ impl Parts {
         };
         // Zelda can become Sheik
         let both = [Some(fighter), crate::nucleus::catalog::costume_partner(fighter)];
-        let mut rows: Vec<Wearer> = both.into_iter().flatten().flat_map(|f| parts::parts_of(f).into_iter().map(move |p| (f, p))).map(|(f, p)| row(f, p, parts::part_name(f, engine_part(p).unwrap()))).collect();
+        let mut rows = self.closet.rows(port, fighter);
+        rows.extend(both.into_iter().flatten().flat_map(|f| parts::parts_of(f).into_iter().map(move |p| (f, p))).map(|(f, p)| row(f, p, parts::part_name(f, engine_part(p).unwrap()))));
         if bank(fighter).is_some() {
             rows.push(row(fighter, Part::Bank, "Effects file".into()));
         }
@@ -233,6 +245,10 @@ impl Parts {
     /// Look `id` on or off, "" the disc's. An effects file is a mod of its own: what is to be turned on and off for it.
     pub fn choose(&mut self, port: usize, fighter: usize, part: Part, id: &str, on: bool) -> Vec<(String, bool)> {
         self.rows.clear();
+        if let Part::Wear(slot) = part {
+            self.closet.choose(port, slot, id, on);
+            return Vec::new();
+        }
         let on = on && !id.is_empty();
         if part == Part::Bank {
             let mut off = Vec::new();
@@ -313,8 +329,9 @@ mod tests {
     }
     /// The parts of a folder, with every look read.
     fn parts_in(t: &Tmp) -> Parts {
-        let mut p = Parts::default();
-        p.found(have(&t.0, &ModSet::load(&t.0, false)), load(&t.0), std::iter::empty());
+        let (mut p, (picks, mixes)) = (Parts::default(), load(&t.0));
+        p.closet.found(Default::default(), mixes);
+        p.found(have(&t.0, &ModSet::load(&t.0, false)), picks, std::iter::empty());
         read_all(&mut p, t);
         p
     }
@@ -325,10 +342,17 @@ mod tests {
         }
         p.done(ids.into_iter().map(|l| (l.2, look())).collect());
     }
+    /// The rows below the wardrobe's.
+    fn rows(p: &mut Parts, fighter: usize, port: usize) -> Vec<Wearer> {
+        let all = p.rows(fighter, port);
+        let slots = all.iter().take_while(|w| matches!(w.of, Of::Part(_, Part::Wear(_)))).count();
+        assert_eq!(slots, p.closet.rows(port, fighter).len());
+        all[slots..].to_vec()
+    }
     /// The look of each part that has one, by the part's name.
     fn worn(p: &mut Parts, fighter: usize, port: usize) -> Vec<(String, String)> {
         let on = |w: &Wearer| w.looks[1..].iter().find(|l| l.on).map(|l| (w.name.clone(), l.name.clone()));
-        p.rows(fighter, port).iter().filter_map(on).collect()
+        rows(p, fighter, port).iter().filter_map(on).collect()
     }
     fn two_posts(tag: &str) -> Tmp {
         let t = Tmp::new(tag);
@@ -341,13 +365,13 @@ mod tests {
         t
     }
     fn of(p: &mut Parts, fighter: usize, at: usize) -> Vec<String> {
-        p.rows(fighter, 0)[at].looks.iter().map(|l| l.name.clone()).collect()
+        rows(p, fighter, 0)[at].looks.iter().map(|l| l.name.clone()).collect()
     }
 
     #[test]
     fn a_fighter_has_a_row_for_each_part() {
         let mut p = parts_in(&two_posts("parts-rows"));
-        let names = |p: &mut Parts, f| p.rows(f, 0).iter().map(|w| w.name.clone()).collect::<Vec<_>>();
+        let names = |p: &mut Parts, f| rows(p, f, 0).iter().map(|w| w.name.clone()).collect::<Vec<_>>();
         assert_eq!(names(&mut p, FOX), ["Laser", "Blaster", "Illusion", "Effects file"]);
         assert_eq!(names(&mut p, MARTH), ["Sword trail", "Effects file"]);
         // Zelda with Sheik's, and one effects file
@@ -356,12 +380,13 @@ mod tests {
         assert!(names(&mut p, FIGHTERS.len()).is_empty());
         // two files of one post say which
         assert_eq!((of(&mut p, FOX, 0), of(&mut p, FOX, 1)), (vec!["Default".into(), "Blue PlFx".into(), "Red PlFx".into()], vec!["Default".into(), "Desert Eagle".into(), "Neon".into()]));
-        assert_eq!(p.rows(FOX, 0)[1].looks[2].author, "Ann");
+        assert_eq!(rows(&mut p, FOX, 0)[1].looks[2].author, "Ann");
     }
 
     #[test]
     fn each_port_keeps_its_own_and_two_posts_mix() {
-        let t = two_posts("parts-ports");
+        let (t, mix) = (two_posts("parts-ports"), r#""1 Fx mix": "on kings - - - -""#);
+        t.put(".looks/parts.json", &format!("{{{mix}}}"));
         let mut p = parts_in(&t);
         p.choose(0, FOX, LASER, "nucleus-1-looks/Fx-0-70.dat", true);
         p.choose(1, FOX, LASER, "nucleus-1-looks/Fx-0-71.dat", true);
@@ -374,10 +399,11 @@ mod tests {
             assert_eq!((worn(p, FOX, 0), worn(p, FOX, 1), worn(p, FOX, 2)), (vec![laser("Red")], vec![laser("Blue"), ("Blaster".into(), "Desert Eagle".into())], vec![]));
             assert_eq!(p.wanted(Who::All).iter().map(|(at, l)| (*at, l.len())).collect::<Vec<_>>(), [((0, FOX), 1), ((1, FOX), 2), ((1, MARTH), 1)]);
         }
-        assert!(p.rows(FOX, 0)[1].looks[0].on && !p.rows(FOX, 0)[0].looks[0].on);
+        assert!(rows(&mut p, FOX, 0)[1].looks[0].on && !rows(&mut p, FOX, 0)[0].looks[0].on);
         p.choose(0, FOX, LASER, "", true);
         p.choose(1, FOX, LASER, "nucleus-1-looks/Fx-0-71.dat", false);
         assert_eq!((worn(&mut p, FOX, 0).len(), worn(&mut p, FOX, 1).len()), (0, 1));
+        assert_eq!(parts_in(&t).closet.lines().collect::<Vec<_>>(), [mix], "the wardrobe's are in the same file");
     }
 
     #[test]
@@ -391,7 +417,7 @@ mod tests {
         t.put("enabled.txt", "nucleus-1-looks");
         std::fs::remove_file(t.0.join("nucleus-1-looks/looks/Fx-0-70.dat")).unwrap();
         let mut p = parts_in(&t);
-        assert!(worn(&mut p, FOX, 0).is_empty() && p.rows(FOX, 0)[0].looks[0].on && p.wanted(Who::All).is_empty());
+        assert!(worn(&mut p, FOX, 0).is_empty() && rows(&mut p, FOX, 0)[0].looks[0].on && p.wanted(Who::All).is_empty());
         // turned on again, it is worn again
         t.put("enabled.txt", "nucleus-1-looks\nnucleus-2-looks");
         assert_eq!(worn(&mut parts_in(&t), FOX, 0), [("Blaster".to_string(), "Desert Eagle".to_string())]);
@@ -440,7 +466,7 @@ mod tests {
         t.put("nucleus-3-fx/files/EfMsData.dat", "x");
         t.put("enabled.txt", "nucleus-1-fx");
         let mut p = parts_in(&t);
-        let on = |p: &mut Parts, f| p.rows(f, 3).last().unwrap().looks.iter().map(|l| l.on).collect::<Vec<_>>();
+        let on = |p: &mut Parts, f| rows(p, f, 3).last().unwrap().looks.iter().map(|l| l.on).collect::<Vec<_>>();
         assert_eq!((on(&mut p, FOX), on(&mut p, 22), on(&mut p, MARTH)), (vec![false, true, false], vec![false, true, false], vec![true, false]));
         let id = |n| format!("nucleus-{n}-fx");
         assert_eq!(p.choose(0, 22, Part::Bank, &id(2), true), [(id(2), true)]);

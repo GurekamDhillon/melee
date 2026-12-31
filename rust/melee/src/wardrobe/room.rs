@@ -1,8 +1,8 @@
 //! Offline Collection room Toy Box & FX Workshop across all 26 Melee fighters.
-use super::{costume_partner, Costume, Have, Mix, Shelf, Slot, FIGHTERS, TABLE};
+use super::{costume_partner, Closet, Costume, Have, Job, Made, Mix, Shelf, Slot, FIGHTERS, TABLE};
 use crate::setflow::paint::{measure, Canvas, Font, TextStyle};
 use melee_engine::figure::Action;
-use melee_gx::GxColor;
+use melee_gx::{readback::Captured, GxColor};
 use melee_modes::tu::{
     gmscdata, hsd, mncharsel,
     mnevent::ext::{HSD_JObjAnimAll, HSD_JObjReqAnimAll},
@@ -36,6 +36,11 @@ pub unsafe fn install() {
     let scene = gmscdata::scenes.iter_mut().find(|s| s.kind as u32 == GS_TOY_COLLECTION as u32).expect("scene table");
     scene.on_enter = Some(enter);
     scene.on_frame = None;
+    // the effects are in matches from the start, not only after a visit
+    match SaveStore::read() {
+        Ok(store) => effects(&store),
+        Err(e) => eprintln!("Toy Box: {e}"),
+    }
 }
 
 /// Back to the Melee.rs page the room was entered from. The scene's end runs the Collection state's exit
@@ -224,18 +229,16 @@ enum Demo {
 
 struct SaveStore {
     active_ck: usize,
-    active_card: usize,
     customs: Vec<Vec<(String, Tune)>>,
-    mixes: HashMap<(usize, usize), [String; COMPARTMENTS]>,
+    worn: HashMap<usize, [String; COMPARTMENTS]>,
 }
 
 impl Default for SaveStore {
     fn default() -> Self {
         Self {
             active_ck: 20,
-            active_card: 0,
             customs: vec![Vec::new(); 26 * 4],
-            mixes: HashMap::new(),
+            worn: HashMap::new(),
         }
     }
 }
@@ -253,63 +256,33 @@ impl SaveStore {
         };
         let mut lines = text.lines();
         let Some(first) = lines.next() else { return Ok(Self::default()) };
-        if let Some(rest) = first.strip_prefix("ToyBox2 ") {
-            let mut hdr = rest.split_whitespace();
-            let active_ck = hdr.next().and_then(|s| s.parse().ok()).filter(|&c| c < 26).ok_or("Invalid fighter in save")?;
-            let active_card = hdr.next().and_then(|s| s.parse().ok()).filter(|&c| c < 3).ok_or("Invalid card in save")?;
-            let mut st = Self { active_ck, active_card, ..Self::default() };
-            for line in lines.filter(|l| !l.trim().is_empty()) {
-                if let Some(p) = line.strip_prefix("preset\t") {
-                    let cols: Vec<&str> = p.splitn(4, '\t').collect();
-                    if let [ck_s, sl_s, t_s, name] = cols[..] {
-                        if let (Some(ck), Some(sl), Some(t)) =
-                            (ck_s.parse::<usize>().ok().filter(|&x| x < 26), sl_s.parse::<usize>().ok().filter(|&x| x < 4), decode_tune(t_s))
-                        {
-                            st.customs[ck * 4 + sl].push((name.to_string(), t));
-                        }
+        let rest = first.strip_prefix("ToyBox2 ").ok_or("Unrecognized Toy Box save")?;
+        let active_ck = rest.split_whitespace().next().and_then(|s| s.parse().ok()).filter(|&c| c < 26).ok_or("Invalid fighter in save")?;
+        let mut st = Self { active_ck, ..Self::default() };
+        for line in lines.filter(|l| !l.trim().is_empty()) {
+            if let Some(p) = line.strip_prefix("preset\t") {
+                let cols: Vec<&str> = p.splitn(4, '\t').collect();
+                if let [ck_s, sl_s, t_s, name] = cols[..] {
+                    if let (Some(ck), Some(sl), Some(t)) =
+                        (ck_s.parse::<usize>().ok().filter(|&x| x < 26), sl_s.parse::<usize>().ok().filter(|&x| x < 4), decode_tune(t_s))
+                    {
+                        st.customs[ck * 4 + sl].push((name.to_string(), t));
                     }
-                } else if let Some(m) = line.strip_prefix("mix\t") {
-                    let mut cols = m.split('\t');
-                    let Some(ck) = cols.next().and_then(|s| s.parse::<usize>().ok()).filter(|&x| x < 26) else { continue };
-                    let Some(card) = cols.next().and_then(|s| s.parse::<usize>().ok()).filter(|&x| x < 3) else { continue };
-                    let arr: [String; COMPARTMENTS] = std::array::from_fn(|_| cols.next().unwrap_or("").to_string());
-                    st.mixes.insert((ck, card), arr);
+                }
+            } else if let Some(m) = line.strip_prefix("mix\t") {
+                let mut cols = m.split('\t');
+                let Some(ck) = cols.next().and_then(|s| s.parse::<usize>().ok()).filter(|&x| x < 26) else { continue };
+                // the column was which of three mixes it is
+                if cols.next() == Some("0") {
+                    st.worn.insert(ck, std::array::from_fn(|_| cols.next().unwrap_or("").to_string()));
                 }
             }
-            return Ok(st);
         }
-        // Legacy Falco1 save compatibility (8 columns: 5 outfit + Laser, Shine, Fire).
-        if let Some(rest) = first.strip_prefix("Falco1 ") {
-            let active_card = rest.trim().parse::<usize>().ok().filter(|&c| c < 3).unwrap_or(0);
-            let mut st = Self { active_ck: 20, active_card, ..Self::default() };
-            for card in 0..3 {
-                let Some(row) = lines.next() else { break };
-                if row.trim().is_empty() {
-                    continue;
-                }
-                let cols: Vec<&str> = row.split('\t').collect();
-                if cols.len() >= 8 {
-                    let arr = [
-                        cols[0].to_string(),
-                        cols[1].to_string(),
-                        cols[2].to_string(),
-                        cols[3].to_string(),
-                        cols[4].to_string(),
-                        cols[5].to_string(),
-                        String::new(),
-                        cols[7].to_string(),
-                        cols[6].to_string(),
-                    ];
-                    st.mixes.insert((20, card), arr);
-                }
-            }
-            return Ok(st);
-        }
-        Err("Unrecognized Toy Box save".into())
+        Ok(st)
     }
 
     fn write(&self) -> Result<(), String> {
-        let mut out = format!("ToyBox2 {} {}\n", self.active_ck, self.active_card);
+        let mut out = format!("ToyBox2 {} 0\n", self.active_ck);
         for ck in 0..26 {
             for sl in 0..4 {
                 for (name, tune) in &self.customs[ck * 4 + sl] {
@@ -317,12 +290,12 @@ impl SaveStore {
                 }
             }
         }
-        let mut keys: Vec<_> = self.mixes.keys().copied().collect();
+        let mut keys: Vec<_> = self.worn.keys().copied().collect();
         keys.sort_unstable();
-        for (ck, card) in keys {
-            let row = &self.mixes[&(ck, card)];
+        for ck in keys {
+            let row = &self.worn[&ck];
             if row.iter().any(|s| !s.is_empty()) {
-                out.push_str(&format!("mix\t{ck}\t{card}\t{}\n", row.join("\t")));
+                out.push_str(&format!("mix\t{ck}\t0\t{}\n", row.join("\t")));
             }
         }
         crate::nucleus::queue::write_atomic(&card_file(), out.as_bytes()).map_err(|e| e.to_string())
@@ -346,10 +319,6 @@ fn piece_file(dir: &Path, fk: usize, line_key: &str) -> PathBuf {
     }
 }
 
-pub fn workshop_fighter() -> Result<usize, String> {
-    Ok(SaveStore::read()?.active_ck)
-}
-
 fn resolve_move_token(move_slot: usize, token: &str) -> Option<[GxColor; 3]> {
     if token.is_empty() {
         return None;
@@ -360,139 +329,73 @@ fn resolve_move_token(move_slot: usize, token: &str) -> Option<[GxColor; 3]> {
     STARTER_MOVES[move_slot].iter().find(|(name, _)| *name == token).map(|(_, t)| tune_gx(*t))
 }
 
-fn build_fighter_costume(
-    disc: &mut melee_engine::gcm::Gcm,
-    dir: &Path,
-    fk: usize,
-    line_keys: &[String; 5],
-) -> Result<Option<(String, Vec<u8>)>, String> {
-    let mut pieces: [Option<Have>; 5] = std::array::from_fn(|_| None);
-    for (i, part) in pieces.iter_mut().enumerate() {
-        let k = line_keys[i].as_str();
-        if k.is_empty() {
-            continue;
-        }
-        let file = piece_file(dir, fk, k);
-        if !file.is_file() {
-            continue;
-        }
-        if let Some(outfit) =
-            TABLE.outfits.iter().rfind(|o| o.fighter == fk && TABLE.lines[o.line].key == k && o.slots.iter().any(|s| *s as usize == i))
-        {
-            *part = Some(Have { outfit, file });
-        }
-    }
-    if pieces.iter().all(Option::is_none) {
-        return Ok(None);
-    }
-    let dat = Shelf::default().costume(dir, fk, &Costume::Pieces(pieces), 0, &mut |name| disc.read_vanilla(name).ok())?;
-    Ok(Some((format!("Pl{}Nr.dat", FIGHTERS[fk].pl), dat)))
-}
-
-/// Hand the active card to the game's own wardrobe: each worn piece becomes an installed skin, and each fighter's mix is
-/// port 1's kept one (`parts.json`). The character select then puts it on by itself, offline and online, and tells an
-/// online opponent of it.
-fn publish(store: &SaveStore, dir: &Path) -> Result<(), String> {
-    use crate::cosmetics_import::Json;
+/// The worn pieces as a skin of their own, as the select's wardrobe saves one: it is listed there with its portrait and stock
+/// icon, and has a zip for Slippi. The pieces are installed too, for the select's wardrobe page.
+fn make_skin(s: &Room, portrait: Option<Captured>) -> Result<String, String> {
     let mods = crate::skin_store::player_mods_dir().ok_or("no mods folder (MELEE_MODS_DIR)")?;
-    let file = mods.join(".looks").join("parts.json");
-    let text = std::fs::read_to_string(&file).unwrap_or_default();
-    let mut all: Vec<(String, String)> = match Json::parse(&text) {
-        Ok(Json::Obj(o)) => o.into_iter().filter_map(|(k, v)| Some((k, v.str()?.to_string()))).collect(),
-        _ => Vec::new(),
-    };
-    for ck in 0..26 {
-        let fk = CK_TO_FK[ck];
-        let Some(row) = store.mixes.get(&(ck, store.active_card)) else { continue };
-        let mut words = Vec::new();
-        for key in &row[..5] {
-            let line = TABLE.lines.iter().position(|l| l.key == key);
-            let src = line.and_then(|line| crate::wardrobe::source(line, fk));
-            let installed = src.is_some_and(|src| install_piece(&mods, dir, fk, key, src));
-            words.push(if installed { key.as_str() } else { "-" });
-        }
-        let name = format!("1 {} mix", FIGHTERS[fk].pl);
-        all.retain(|x| x.0 != name);
-        if words.iter().any(|w| *w != "-") {
-            all.push((name, format!("on {}", words.join(" "))));
+    let row = snapshot_current_worn(s);
+    let mix: Mix = std::array::from_fn(|i| TABLE.lines.iter().position(|l| l.key == row[i]));
+    let mut closet = Closet::default();
+    for fk in std::iter::once(s.fk).chain(costume_partner(s.fk)) {
+        for (line, key) in mix.iter().filter_map(|l| *l).map(|l| (l, TABLE.lines[l].key)) {
+            let file = piece_file(&s.dir, fk, key);
+            let Some(outfit) = TABLE.outfits.iter().rfind(|o| (o.line, o.fighter) == (line, fk)).filter(|_| file.is_file()) else { continue };
+            closet.have.push(Have { outfit, file });
         }
     }
-    let q = crate::nucleus::catalog::q;
-    let out = format!("{{{}}}", all.iter().map(|(k, v)| format!("{}: {}", q(k), q(v))).collect::<Vec<_>>().join(", "));
-    crate::part_choice::write(&mods, &out).map_err(|e| e.to_string())?;
+    for h in closet.have.iter().filter(|h| h.outfit.fighter == s.fk) {
+        if let Some(src) = super::source(h.outfit.line, s.fk) {
+            install_piece(&mods, &s.dir, s.fk, h.outfit.line, src);
+        }
+    }
+    let mix = closet.held(s.fk, &mix);
+    if mix == Mix::default() {
+        return Err("Wear a piece first".into());
+    }
+    let job = Job { port: 0, made: Made { port: 0, fighter: s.fk, mix }, bodies: closet.pieces(s.fk, &mix), portrait };
+    let _sys = melee_engine::arena::SysScope::enter();
+    let disc = &mut melee_engine::host::Host::get().disc;
+    let skin = Shelf::default().make(&mods, &job, &mut |name| disc.read_vanilla(name).ok());
     crate::stage_looks::changed(&mods);
-    Ok(())
+    skin.map(|(_, says)| says.unwrap_or_default())
 }
 
-fn install_piece(mods: &Path, dir: &Path, fk: usize, key: &str, src: melee_engine::skins_host::SkinSource) -> bool {
+fn install_piece(mods: &Path, dir: &Path, fk: usize, line: usize, src: melee_engine::skins_host::SkinSource) {
     if mods.join(crate::skin_store::mod_id(&src)).join("mod.json").is_file() {
-        return true;
+        return;
     }
+    let key = TABLE.lines[line].key;
     let made = (|| -> Result<(), String> {
         let read = |fk| std::fs::read(piece_file(dir, fk, key)).map_err(|e| e.to_string());
         let partner = match src.partner {
             Some(_) => Some(read(costume_partner(fk).ok_or("no partner")?)?),
             None => None,
         };
-        let prov = crate::skin_store::Provenance { title: key.to_string(), ..Default::default() };
+        let prov = crate::skin_store::Provenance { title: format!("{} {}", TABLE.lines[line].name, FIGHTERS[fk].label), ..Default::default() };
         crate::skin_store::write_mod(mods, &src, &prov, &read(fk)?, partner.as_deref(), None, None, &|_| Ok(()))?;
         Ok(())
     })();
-    made.map_err(|e| eprintln!("Toy Box: {key} for {}: {e}", FIGHTERS[fk].pl)).is_ok()
+    if let Err(e) = made {
+        eprintln!("Toy Box: {key} for {}: {e}", FIGHTERS[fk].pl);
+    }
 }
 
-/// Put every saved mix of the active card into the game for player 1: costumes (default colour) and move effects.
-/// Run at boot and on every save; the next match loads what is here.
-pub fn wear(disc: &mut melee_engine::gcm::Gcm, dir: &Path, swap: bool) -> Result<(), String> {
-    use melee_engine::swaps;
-    let store = SaveStore::read()?;
-    if swap {
-        disc.ensure_overlay();
-        swaps::in_use();
-    } else if let Err(e) = publish(&store, dir) {
-        eprintln!("Toy Box: the outfits were not handed to the character select: {e}");
-    }
+/// The saved move effects, into the game.
+fn effects(store: &SaveStore) {
     for ck in 0..26 {
-        let fk = CK_TO_FK[ck];
-        let row = store.mixes.get(&(ck, store.active_card)).cloned().unwrap_or_else(|| std::array::from_fn(|_| String::new()));
-        let outfit_keys: [String; 5] = std::array::from_fn(|i| row[i].clone());
-        let mut parts = vec![(fk, outfit_keys.clone())];
-        if let Some(pfk) = costume_partner(fk) {
-            // Zelda and Sheik have a card each: the partner of one does not clear the other's own
-            if row.iter().any(|s| !s.is_empty()) {
-                parts.push((pfk, std::array::from_fn(|i| {
-                    if !outfit_keys[i].is_empty() && TABLE.fighters[pfk].slots.contains(&Slot::ALL[i]) {
-                        outfit_keys[i].clone()
-                    } else {
-                        outfit_keys[Slot::Body as usize].clone()
-                    }
-                })));
-            }
-        }
-        for (part, keys) in parts.into_iter().filter(|_| swap) {
-            let name = format!("Pl{}Nr.dat", FIGHTERS[part].pl);
-            let file = match build_fighter_costume(disc, dir, part, &keys) {
-                Ok(made) => made.map(|(_, bytes)| swaps::ModFile { mod_id: "toybox".into(), sha256: melee_data::sysfiles::sha256(&bytes), bytes: bytes.into() }),
-                Err(e) => {
-                    eprintln!("Toy Box: {name}: {e}");
-                    None
-                }
-            };
-            // a partner with nothing of its own leaves what its own card set
-            if part != fk && file.is_none() {
-                continue;
-            }
-            if file.is_some() {
-                eprintln!("Toy Box: {name} wears {keys:?}");
-            }
-            swaps::set(&name, file, false)?;
-        }
+        let Some(row) = store.worn.get(&ck) else { continue };
         let moves: [Option<[GxColor; 3]>; 4] = std::array::from_fn(|m| resolve_move_token(m, &row[SLOT_MOVES + m]));
         let styles = if matches!(ck, 2 | 20) { [moves[0], moves[3], moves[2]] } else { [None; 3] };
         let auras = std::array::from_fn(|m| if is_native_spacie(ck, m) { None } else { moves[m] });
-        melee_engine::own_fx::toy_box(fk, styles, auras);
+        melee_engine::own_fx::toy_box(CK_TO_FK[ck], styles, auras);
     }
-    Ok(())
+}
+
+/// A new skin's portrait is being taken: its stand, the frames left to wait, and whether the picture was asked for.
+struct Shoot {
+    stand: Box<mnfigure::Stand>,
+    frames: u8,
+    asked: bool,
 }
 
 struct Actions {
@@ -507,11 +410,11 @@ struct Room {
     fk: usize,
     fighter_scale: f32,
     fighter_y: f32,
-    card: usize,
     notice: u8,
+    saving: Option<Shoot>,
     bench: Bench,
     editor: Option<editor::Editor>,
-    roster_worn: HashMap<(usize, usize), [String; COMPARTMENTS]>,
+    roster_worn: HashMap<usize, [String; COMPARTMENTS]>,
     dir: PathBuf,
     disc: HashMap<String, Vec<u8>>,
     shelf: Shelf,
@@ -554,14 +457,12 @@ struct Room {
     slot: usize,
     cursors: [usize; COMPARTMENTS],
     worn: [Option<usize>; COMPARTMENTS],
-    browse: bool,
     angle: f32,
     zoom: f32,
     pan: (f32, f32),
     eye: [f32; 3],
     pulse: f32,
     frame: f32,
-    focus: f32,
     bench_focus: f32,
     held: ((i32, i32), u32), // the main stick, as [`modal::stick_step`] keeps it
 }
@@ -877,7 +778,7 @@ unsafe fn apply_saved_tokens(s: &mut Room, tokens: &[String; COMPARTMENTS]) {
 }
 
 unsafe fn switch_fighter(s: &mut Room, next_ck: usize) {
-    s.roster_worn.insert((s.ck, s.card), snapshot_current_worn(s));
+    s.roster_worn.insert(s.ck, snapshot_current_worn(s));
     for it in s.compartments.iter().flatten() {
         if let Kind::Piece { figure, .. } = &it.kind {
             s.retired_figs.push((8, figure.clone()));
@@ -908,7 +809,7 @@ unsafe fn switch_fighter(s: &mut Room, next_ck: usize) {
     if s.compartments[s.slot].is_empty() {
         s.slot = (0..COMPARTMENTS).find(|&i| !s.compartments[i].is_empty()).unwrap_or(SLOT_MOVES);
     }
-    if let Some(tokens) = s.roster_worn.get(&(s.ck, s.card)).cloned() {
+    if let Some(tokens) = s.roster_worn.get(&s.ck).cloned() {
         apply_saved_tokens(s, &tokens);
     } else {
         start_demo(s, None);
@@ -922,34 +823,17 @@ unsafe fn switch_fighter(s: &mut Room, next_ck: usize) {
     refresh_move_tabs(s);
     refresh_tag(s);
     refresh_crt(s);
+    autosave(s);
 }
 
-fn save_current(s: &mut Room) -> Result<(), String> {
-    s.roster_worn.insert((s.ck, s.card), snapshot_current_worn(s));
-    let mut store = SaveStore::read().unwrap_or_default();
-    store.active_ck = s.ck;
-    store.active_card = s.card;
-    store.customs = s.bench.customs.clone();
-    for (&k, v) in &s.roster_worn {
-        store.mixes.insert(k, v.clone());
+/// What the fighters wear is kept as it changes: there is nothing to lose by leaving.
+fn autosave(s: &mut Room) {
+    s.roster_worn.insert(s.ck, snapshot_current_worn(s));
+    let store = SaveStore { active_ck: s.ck, customs: s.bench.customs.clone(), worn: s.roster_worn.clone() };
+    if let Err(e) = store.write() {
+        eprintln!("Toy Box: not saved: {e}");
     }
-    store.write()?;
-    let _s = melee_engine::arena::SysScope::enter();
-    wear(&mut melee_engine::host::Host::get().disc, &home().join("pieces"), false)
-}
-
-unsafe fn recall_card(s: &mut Room, next_card: usize) -> Result<(), String> {
-    s.roster_worn.insert((s.ck, s.card), snapshot_current_worn(s));
-    s.card = next_card % 3;
-    let tokens = s.roster_worn.get(&(s.ck, s.card)).cloned().unwrap_or_else(|| std::array::from_fn(|_| String::new()));
-    apply_saved_tokens(s, &tokens);
-    let bslot = s.bench.slot;
-    let cur_item = s.worn[SLOT_MOVES + bslot].and_then(|idx| s.compartments[SLOT_MOVES + bslot].get(idx)).cloned();
-    s.bench.sync_from_slot(s.ck, bslot, cur_item.as_ref());
-    sync_tray(s);
-    refresh_tag(s);
-    refresh_crt(s);
-    Ok(())
+    effects(&store);
 }
 
 unsafe extern "C" fn enter(_: *mut c_void) {
@@ -1026,11 +910,11 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         fk,
         fighter_scale,
         fighter_y,
-        card: store.active_card,
         notice: 0,
+        saving: None,
         bench,
         editor: None,
-        roster_worn: store.mixes,
+        roster_worn: store.worn,
         dir,
         disc,
         shelf,
@@ -1072,21 +956,19 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         slot: 0,
         cursors: [0; COMPARTMENTS],
         worn: [None; COMPARTMENTS],
-        browse: false,
         angle: 0.52,
         zoom: 0.,
         pan: (0., 0.),
         eye: [3.7, 14.4, 40.],
         pulse: 0.,
         frame: 0.,
-        focus: 0.,
         bench_focus: 0.,
         held: ((0, 0), 0),
     });
     if state.compartments[state.slot].is_empty() {
         state.slot = (0..COMPARTMENTS).find(|&i| !state.compartments[i].is_empty()).unwrap_or(SLOT_MOVES);
     }
-    if let Some(tokens) = state.roster_worn.get(&(ck, state.card)).cloned() {
+    if let Some(tokens) = state.roster_worn.get(&ck).cloned() {
         apply_saved_tokens(&mut state, &tokens);
     }
     let cur_m0 = state.worn[SLOT_MOVES].and_then(|idx| state.compartments[SLOT_MOVES].get(idx)).cloned();
@@ -1101,6 +983,9 @@ unsafe extern "C" fn enter(_: *mut c_void) {
 
 unsafe extern "C" fn free(p: *mut c_void) {
     let mut s = Box::from_raw(p.cast::<Room>());
+    if let Some(mut shoot) = s.saving.take() {
+        shoot.stand.free();
+    }
     for (_, tree) in s.tray_models.drain(..) {
         jobj::HSD_JObjRemoveAll_ptr(tree);
     }
@@ -1159,12 +1044,10 @@ fn refresh_tag(s: &mut Room) {
     let items = &s.compartments[s.slot];
     let cursor = s.cursors[s.slot].min(items.len().saturating_sub(1));
     let piece_name = items.get(cursor).map_or("Empty", |it| it.name.as_str());
-    let label = if s.browse {
-        piece_name.to_string()
-    } else if s.slot >= SLOT_MOVES {
-        format!("{} • {} ({})", CAST_NAMES[s.ck], CAST_MOVES[s.ck][s.slot - SLOT_MOVES], piece_name)
+    let label = if s.slot >= SLOT_MOVES {
+        format!("{} • {}", CAST_MOVES[s.ck][s.slot - SLOT_MOVES], piece_name)
     } else {
-        format!("{} #{} • {}", CAST_NAMES[s.ck], s.card + 1, piece_name)
+        piece_name.to_string()
     };
     let worn = s.worn[s.slot] == Some(cursor) && !items.is_empty();
     let pages = items.len().div_ceil(9).max(1);
@@ -1286,6 +1169,7 @@ unsafe fn equip(s: &mut Room, choice: Option<usize>) {
         }
     }
     refresh_tag(s);
+    autosave(s);
 }
 
 unsafe extern "C" fn step(g: *mut HSD_GObj) {
@@ -1317,14 +1201,38 @@ unsafe extern "C" fn step(g: *mut HSD_GObj) {
         }
     }
     if let Some(pad) = controller::HSD_PadCopyStatus.into_iter().find(|p| p.err == 0) {
-        controls(s, pad);
+        if s.saving.is_none() {
+            controls(s, pad);
+        }
     }
+    shoot(s);
     modal::repaint(s);
     if s.bench.editing && s.demo.is_none() {
         let d = move_demo_for(s, s.bench.slot);
         start_demo(s, Some(d));
     }
     animate(s);
+}
+
+/// The portrait of a skin that is being saved: the fighter is drawn on a stand of its own, and the skin is made once the
+/// picture is back, or without one if it does not come.
+unsafe fn shoot(s: &mut Room) {
+    let Some(shoot) = &mut s.saving else { return };
+    shoot.stand.step();
+    if let Some(at) = shoot.stand.drawn().filter(|_| !shoot.asked) {
+        crate::stage_looks::shoot(at);
+        shoot.asked = true;
+    }
+    shoot.frames -= 1;
+    let picture = crate::stage_looks::shot();
+    if picture.is_none() && shoot.frames > 0 {
+        return;
+    }
+    if let Some(mut shoot) = s.saving.take() {
+        shoot.stand.free();
+    }
+    let result = make_skin(s, picture);
+    modal::note(s, result);
 }
 
 fn step_cursor(total: usize, cursor: usize, left: bool, right: bool, up: bool, down: bool) -> usize {
@@ -1434,6 +1342,7 @@ unsafe fn workshop_controls(s: &mut Room, press: i32, dx: i32, dy: i32) {
         s.cursors[tray_slot] = idx;
         s.worn[tray_slot] = Some(idx);
         s.bench.status = Some((85, format!("Minted '{cname}' to Toy Box!")));
+        autosave(s);
         sync_tray(s);
         refresh_tag(s);
         refresh_crt(s);
@@ -1443,7 +1352,6 @@ unsafe fn workshop_controls(s: &mut Room, press: i32, dx: i32, dy: i32) {
 }
 
 unsafe fn open_workshop(s: &mut Room) {
-    s.browse = false;
     s.bench.editing = true;
     s.zoom = 0.;
     s.pan = (0., 0.);
@@ -1523,41 +1431,29 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
         refresh_tag(s);
     }
 
-    if s.browse && press & HSD_PAD_B != 0 {
-        hsd::sfxBack();
-        s.browse = false;
-        refresh_tag(s);
-    } else if s.browse {
-        let total = s.compartments[s.slot].len();
-        let mut next = s.cursors[s.slot];
-        if left || right || up || down {
-            next = step_cursor(total, next, left, right, up, down);
-        }
+    let total = s.compartments[s.slot].len();
+    if left || right || up || down {
+        let next = step_cursor(total, s.cursors[s.slot], left, right, up, down);
         if next != s.cursors[s.slot] {
             hsd::sfxMove();
             s.cursors[s.slot] = next;
             sync_tray(s);
             refresh_tag(s);
         }
-        if press & HSD_PAD_A != 0 && total > 0 {
-            mncharsel::ext::lbAudioAx_800237A8(0xB8, 0x7F, 0x40);
-            let cur = s.cursors[s.slot];
-            s.putting_back = s.worn[s.slot] == Some(cur);
-            if s.slot < SLOT_MOVES {
-                s.burst_y = [9.8, 7.6, 7.0, 4.0, 1.9][s.slot];
-            }
-            s.trip = TRIP + if s.putting_back { 13 } else { 5 };
-            s.zoom = 0.;
-            s.pan = (0., 0.);
-            s.browse = false;
+    }
+    if press & HSD_PAD_A != 0 && total > 0 {
+        mncharsel::ext::lbAudioAx_800237A8(0xB8, 0x7F, 0x40);
+        let cur = s.cursors[s.slot];
+        s.putting_back = s.worn[s.slot] == Some(cur);
+        if s.slot < SLOT_MOVES {
+            s.burst_y = [9.8, 7.6, 7.0, 4.0, 1.9][s.slot];
         }
-    } else if press & HSD_PAD_A != 0 {
-        hsd::sfxForward();
-        s.browse = true;
-        refresh_tag(s);
+        s.trip = TRIP + if s.putting_back { 13 } else { 5 };
+        s.zoom = 0.;
+        s.pan = (0., 0.);
     }
 
-    if !s.browse && s.trip == 0 {
+    if s.trip == 0 {
         if press & HSD_PAD_Z != 0 {
             s.zoom = 0.;
             s.pan = (0., 0.);
@@ -1599,9 +1495,8 @@ fn item_arc(s: &Room, idx: usize) -> ([f32; 3], f32, f32, f32) {
         u
     };
     let e = ease(travel);
-    let t = ease(s.focus);
     let pop = s.tray_pop * s.tray_pop * 0.38;
-    let stand_a = if chosen { item.angle + 0.28 * t * (0.5 * s.pulse).sin() } else { item.angle };
+    let stand_a = if chosen { item.angle + 0.28 * (0.5 * s.pulse).sin() } else { item.angle };
     let (sa0, ca0) = stand_a.sin_cos();
     let ds = item.scale;
     let is_blaster = s.slot == SLOT_MOVES && blaster_idx(s.ck).is_some();
@@ -1618,7 +1513,7 @@ fn item_arc(s: &Room, idx: usize) -> ([f32; 3], f32, f32, f32) {
     let stand_x = spot[0] - ds * (cx * ca0 + cz * sa0);
     let stand_y = spot[1] + perch - ds * ymin + pop;
     let stand_z = spot[2] - if s.slot >= SLOT_MOVES && !is_blaster { 0.12 } else { 0.35 } - ds * (-cx * sa0 + cz * ca0);
-    let lift = if chosen { (0.32 + 0.1 * s.pulse.sin()) * t } else { 0. };
+    let lift = if chosen { 0.32 + 0.1 * s.pulse.sin() } else { 0. };
     let (dest_y, dest_z, dest_scale) = if is_blaster {
         (6.4, 2.2, 0.66)
     } else if is_flame {
@@ -1732,23 +1627,18 @@ unsafe fn animate(s: &mut Room) {
         }
     }
 
-    s.focus = (s.focus + if s.browse { 1. / 18. } else { -1. / 18. }).clamp(0., 1.);
     s.bench_focus = (s.bench_focus + if s.bench.editing { 1. / 16. } else { -1. / 16. }).clamp(0., 1.);
     s.tray_pop = (s.tray_pop - 1. / 9.).max(0.);
-    let tb = ease(s.focus);
     let wb = ease(s.bench_focus);
     s.pulse = (s.pulse + 0.13) % (2. * std::f32::consts::TAU);
 
-    let base_x = mix(HOME + 6.9 * (1. - s.zoom) + s.pan.0, 4.2, tb);
-    let base_y = mix(6.6 + 3.6 * s.zoom + s.pan.1, 4.6, tb);
-    let base_z = mix(40.5 - 20. * s.zoom, 36.5, tb);
-    let x = mix(base_x, -11.9, wb);
-    let y = mix(base_y, 5.4, wb);
-    let z = mix(base_z, 29.2, wb);
-    let eye_dx = mix(mix(3.2, 1.0, tb), -0.4, wb);
-    let eye_dy = mix(mix(7.6 - 5.6 * s.zoom, 14.0, tb), 3.4, wb);
+    let x = mix(HOME + 6.9 * (1. - s.zoom) + s.pan.0, -11.9, wb);
+    let y = mix(6.6 + 3.6 * s.zoom + s.pan.1, 5.4, wb);
+    let z = mix(40.5 - 20. * s.zoom, 29.2, wb);
+    let eye_dx = mix(3.2, -0.4, wb);
+    let eye_dy = mix(7.6 - 5.6 * s.zoom, 3.4, wb);
     s.eye = [x + eye_dx, y + eye_dy, z];
-    cobj_world::HSD_CObjSetInterest(s.cam, &mut Vec3 { x, y, z: mix(mix(1.0, 0.0, tb), 0.8, wb) });
+    cobj_world::HSD_CObjSetInterest(s.cam, &mut Vec3 { x, y, z: mix(1.0, 0.8, wb) });
     cobj_world::HSD_CObjSetEyePosition(s.cam, &mut Vec3 { x: s.eye[0], y: s.eye[1], z: s.eye[2] });
 
     let is_blaster = s.slot == SLOT_MOVES && blaster_idx(s.ck).is_some();
@@ -1779,7 +1669,7 @@ unsafe fn animate(s: &mut Room) {
             pose(hand, wx + 1.15, wy_grip, wz + 2.7, 0.32, 0.);
             hsd::HSD_JObjSetRotationZ(hand, 2.6);
         }
-        hsd::HSD_JObjSetRotationX(hand, -0.4 * tb);
+        hsd::HSD_JObjSetRotationX(hand, 0.);
     }
 }
 
@@ -1812,7 +1702,7 @@ unsafe extern "C" fn draw(g: *mut HSD_GObj, _: isize) {
             }
         }
         toy_box(s);
-        if !s.tray_span.is_empty() && (s.browse || s.trip != 0 && (!s.putting_back || s.trip <= TRIP)) {
+        if !s.tray_span.is_empty() && !s.bench.editing && (s.trip == 0 || !s.putting_back || s.trip <= TRIP) {
             for i in 0..3 {
                 jobj::HSD_JObjDispAll(s.gloves[(s.trip != 0) as usize], null(), gobj::HSD_GObj_80390EB8(i), 0);
             }
@@ -2263,7 +2153,7 @@ unsafe fn toy_box(s: &Room) {
     for idx in s.tray_span.clone() {
         let [x, y, z] = SPOTS[idx % 9];
         floor(x, y - 0.43, z, 2.1, 2.1, shadow);
-        if s.browse && cursor == idx {
+        if cursor == idx {
             let rr = 2.28 + 0.08 * s.pulse.sin();
             floor(x, y + 0.05, z, rr, rr, [490., 819., 650., 979.]);
         }

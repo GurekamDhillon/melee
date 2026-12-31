@@ -100,7 +100,7 @@ impl UbReader<'_> {
         Ok(b)
     }
     fn take(&mut self, n: usize) -> Result<&[u8], String> {
-        let s = self.d.get(self.p..self.p + n).ok_or("UBJSON: unexpected end")?;
+        let s = self.d.get(self.p..self.p.checked_add(n).ok_or("UBJSON: length overflow")?).ok_or("UBJSON: unexpected end")?;
         self.p += n;
         Ok(s)
     }
@@ -150,7 +150,12 @@ impl UbReader<'_> {
                 }
                 if self.d.get(self.p) == Some(&b'#') {
                     self.p += 1;
-                    count = Some(self.len()?);
+                    let n = self.len()?;
+                    // Optimized, zero-byte values can otherwise expand a tiny metadata field without bound.
+                    if n > self.d.len() {
+                        return Err("UBJSON: container count exceeds input size".into());
+                    }
+                    count = Some(n);
                 }
                 let (mut arr, mut o) = (Vec::new(), Vec::new());
                 let mut i = 0;
@@ -220,6 +225,18 @@ pub fn raw_of(d: &[u8]) -> Option<&[u8]> {
         return None;
     }
     d.get(s..s + n)
+}
+
+/// A finished .slp's top-level metadata, without walking its event stream.
+pub fn metadata_of(d: &[u8]) -> Option<Ub> {
+    let end = HEAD.len() + 4 + raw_of(d)?.len();
+    let tail = d.get(end..)?.strip_prefix(b"U\x08metadata")?;
+    if tail.len() > 512 * 1024 {
+        return None;
+    }
+    let mut r = UbReader { d: tail, p: 0 };
+    let value = r.value(0).ok()?;
+    (tail.get(r.p..) == Some(b"}")).then_some(value)
 }
 
 pub fn split(d: &[u8]) -> Result<File<'_>, String> {

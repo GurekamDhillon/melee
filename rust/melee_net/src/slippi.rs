@@ -470,7 +470,7 @@ pub const FEAT_DECLARE: u32 = 1 << 1;
 pub const FEAT_HOVER_MIRROR: u32 = 1 << 2;
 /// What this build implements: the bracket procedure's strikes and declarations (scratch/bracket-strikes-plan.md G10).
 /// Not the hover mirror (G9, not built).
-pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE | FEAT_SKINS;
+pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE | FEAT_SKINS | FEAT_WORKSHOP;
 /// The features this process announces: [`OUR_FEATURES`], or `MELEE_NP_TEST_FEATURES` (tests only: `0` makes our build
 /// act as one without the bracket flow, the plan's fallback pair; a number or `0x` hex; builds without real-net only).
 pub fn our_features() -> u32 {
@@ -503,7 +503,11 @@ pub const FEAT_VOICE: u32 = 1 << 5;
 pub const FEAT_CHAT: u32 = 1 << 4;
 /// The skin exchange ([`MSG_OUR_SKINS`]): this side sends and takes 0xDF.
 pub const FEAT_SKINS: u32 = 1 << 6;
-const FEATURE_NAMES: [(u32, &str); 7] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror"), (FEAT_EARLY_INPUTS, "early inputs"), (FEAT_CHAT, "chat"), (FEAT_VOICE, "voice"), (FEAT_SKINS, "skins")];
+/// Workshop FX1 payloads extend skins version 2. Version 1 is sent to peers without this bit.
+pub const FEAT_WORKSHOP: u32 = 1 << 7;
+/// Five 8 KiB sources in FX1 hex, with versioning and palettes.
+pub const MAX_WORKSHOP_BYTES: usize = 84 * 1024;
+const FEATURE_NAMES: [(u32, &str); 8] = [(FEAT_STRIKES, "strikes"), (FEAT_DECLARE, "declare"), (FEAT_HOVER_MIRROR, "hover mirror"), (FEAT_EARLY_INPUTS, "early inputs"), (FEAT_CHAT, "chat"), (FEAT_VOICE, "voice"), (FEAT_SKINS, "skins"), (FEAT_WORKSHOP, "workshop")];
 
 /// A skin's identity on the wire (amendment A1): Nucleus mod and file ids (u32), the SHA-256, and the partner pair.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -516,21 +520,27 @@ pub struct SkinWireId {
 }
 
 /// The 0xDF message: `0xDF 'G' 'D' 'M' 'S' u8 version u8 port u8 character u8 colour u8 has [u32 mod u32 file
-/// [32] sha u8 has_partner [u32 partner_file [32] partner_sha]]` (big-endian; plan Task 9 with amendment A1). `colour`
-/// is the retail colour the skin stands in for (what the Slippi wire carries). A reader of version >= 1 takes this
-/// prefix and skips what follows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// [32] sha u8 has_partner [u32 partner_file [32] partner_sha]] [5 x u32 mix]` (big-endian; plan Task 9 with amendment
+/// A1). `colour` is the retail colour the skin stands in for (what the Slippi wire carries). A reader of version >= 1
+/// takes the part it knows and skips what follows. Version 2 always writes the mix, then the Workshop byte count
+/// (u32) and its UTF-8 record.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkinsMsg {
     pub version: u8,
     pub port: u8,
     pub character: u8,
     pub colour: u8,
     pub skin: Option<SkinWireId>,
+    /// Pieces of our own outfits: the Nucleus post in each slot of the wardrobe, 0 for the fighter's own. No mix: all 0.
+    pub mix: [u32; 5],
+    pub fx: Option<String>,
 }
 
 impl SkinsMsg {
     pub fn encode(&self) -> Vec<u8> {
-        let mut w = PacketW::default().u8(MSG_OUR_SKINS).bytes(OUR_SKINS_TAG).u8(self.version.max(1)).u8(self.port).u8(self.character).u8(self.colour);
+        let fx = self.fx.as_deref().filter(|s| s.len() <= MAX_WORKSHOP_BYTES);
+        let version = if fx.is_some() { 2 } else { self.version.max(1) };
+        let mut w = PacketW::default().u8(MSG_OUR_SKINS).bytes(OUR_SKINS_TAG).u8(version).u8(self.port).u8(self.character).u8(self.colour);
         match &self.skin {
             None => w = w.u8(0),
             Some(s) => {
@@ -540,6 +550,12 @@ impl SkinsMsg {
                     Some((f, h)) => w.u8(1).u32(f).bytes(&h),
                 };
             }
+        }
+        if fx.is_some() || self.mix != [0; 5] {
+            w = self.mix.into_iter().fold(w, PacketW::u32);
+        }
+        if let Some(fx) = fx {
+            w = w.u32(fx.len() as u32).bytes(fx.as_bytes());
         }
         w.0
     }
@@ -569,7 +585,17 @@ impl SkinsMsg {
             }
             _ => return None,
         };
-        Some(SkinsMsg { version, port, character, colour, skin })
+        let mix: Option<Vec<u32>> = (0..5).map(|_| r.u32()).collect();
+        // Malformed FX leave the legacy part usable, including for an older reader.
+        let fx = if version == 2 && mix.is_some() {
+            r.u32().filter(|&n| (1..=MAX_WORKSHOP_BYTES).contains(&(n as usize)))
+                .and_then(|n| (r.b.len() - r.o == n as usize).then(|| &r.b[r.o..]))
+                .and_then(|b| std::str::from_utf8(b).ok())
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        Some(SkinsMsg { version, port, character, colour, skin, mix: mix.and_then(|m| m.try_into().ok()).unwrap_or_default(), fx })
     }
 }
 
@@ -764,6 +790,8 @@ pub struct Client {
     /// The peer's latest valid skin message (0xDF) before the match launched; and whether the match has launched (later
     /// ones are ignored until the next game's select).
     peer_skins: Option<SkinsMsg>,
+    own_workshop: Option<String>,
+    next_workshop: Option<SkinsMsg>,
     skins_closed: bool,
 }
 
@@ -839,6 +867,8 @@ impl Client {
             voice_offer: false,
             chat_inbox: VecDeque::new(),
             peer_skins: None,
+            own_workshop: None,
+            next_workshop: None,
             skins_closed: false,
         };
         c.started_at_us = c.now_us();
@@ -989,6 +1019,9 @@ impl Client {
             }
             None => w.u8(0),
         }
+        if let Some(fx) = &self.own_workshop {
+            w.bytes(fx.as_bytes());
+        }
         w.0
     }
 
@@ -1108,6 +1141,11 @@ impl Client {
                 peer_skins = Some(SkinsMsg::decode(&r.bytes()?)?);
             }
         }
+        let own_workshop = if r.done() {
+            None
+        } else {
+            String::from_utf8(r.bytes()?).ok().filter(|s| s.len() <= MAX_WORKSHOP_BYTES)
+        };
         if !r.done() {
             return None;
         }
@@ -1147,6 +1185,8 @@ impl Client {
             voice_offer,
             chat_inbox,
             peer_skins,
+            own_workshop,
+            next_workshop: None,
             skins_closed,
         })
     }
@@ -1365,17 +1405,37 @@ impl Client {
     /// while the link is up and before the match launched. False when held back (a stock or Melee Unlocked peer never
     /// gets one).
     pub fn send_our_skins(&mut self, m: &SkinsMsg) -> bool {
-        if our_features() & FEAT_SKINS == 0 || !self.peer_is_ours(FEAT_SKINS) || self.remote.active.is_none() || self.skins_closed {
+        if self.skins_closed {
             return false;
         }
-        self.send(&m.encode());
+        // The local side uses its frozen selection with legacy peers as well.
+        self.own_workshop.clone_from(&m.fx);
+        if our_features() & FEAT_SKINS == 0 || !self.peer_is_ours(FEAT_SKINS) || self.remote.active.is_none() {
+            return false;
+        }
+        let packet = if m.fx.is_some() && !self.workshop_peer() {
+            let mut legacy = m.clone();
+            legacy.fx = None;
+            legacy.encode()
+        } else {
+            m.encode()
+        };
+        self.send(&packet);
         true
+    }
+
+    fn workshop_peer(&self) -> bool {
+        our_features() & FEAT_WORKSHOP != 0 && self.peer_is_ours(FEAT_WORKSHOP)
+    }
+
+    pub fn own_workshop(&self) -> Option<&str> {
+        self.own_workshop.as_deref()
     }
 
     /// The peer's latest valid skin message before the match launched (None: none came, or a stock / Melee Unlocked
     /// peer).
     pub fn peer_skins(&self) -> Option<SkinsMsg> {
-        self.peer_skins
+        self.peer_skins.clone()
     }
 
     /// The match launched: 0xDF messages are ignored until the next game's select ([`Client::end_game`]).
@@ -1394,6 +1454,7 @@ impl Client {
         self.has_game_started = false;
         self.in_game = true;
         self.next_selections = None;
+        self.next_workshop = None;
         self.local_queue.clear();
         let now = self.now_us();
         self.remote.last_timing = Timing { frame: 0, time_us: now };
@@ -1414,6 +1475,7 @@ impl Client {
         // the next game's select: a fresh skin exchange
         self.skins_closed = false;
         self.peer_skins = None;
+        self.own_workshop = None;
         if let Some(s) = self.next_selections.take() {
             self.accept_selections(s);
         }
@@ -1428,6 +1490,13 @@ impl Client {
             self.disconnect(REASON_BAD_SELECTIONS);
             self.notes.push_back(Note::Disconnected { reason: REASON_BAD_SELECTIONS });
             return;
+        }
+        if s.is_character_selected {
+            if let Some(m) = self.next_workshop.take() {
+                if (m.port, m.character, m.colour) == (s.player_idx, s.character_id, s.character_color) {
+                    self.peer_skins = Some(m);
+                }
+            }
         }
         self.remote.selections = Some(s);
         self.has_game_started = false;
@@ -1822,12 +1891,23 @@ impl Client {
                 self.chat_inbox.push_back(b[1..].to_vec());
             }
             MSG_OUR_SKINS => {
-                // the latest valid one before the match launched wins; a late, garbled or foreign one (another port, not
-                // the match's peer, a peer that never announced skins) is ignored like an unknown id
+                // The running match already froze its presentation. A Workshop packet on this link can be held
+                // alongside a peer's early lock-in for the next game.
                 match SkinsMsg::decode(b) {
-                    Some(m) if !self.skins_closed && m.port == self.remote.port && self.remote.links.contains(&peer) && self.peer_is_ours(FEAT_SKINS) && our_features() & FEAT_SKINS != 0 => {
-                        if self.peer_skins != Some(m) {
-                            eprintln!("slippi: the peer's skin message: port {} {}", m.port + 1, if m.skin.is_some() { "shows a Nucleus skin" } else { "shows a retail costume" });
+                    Some(mut m) if m.port == self.remote.port && self.remote.links.contains(&peer) && self.peer_is_ours(FEAT_SKINS) && our_features() & FEAT_SKINS != 0 => {
+                        if !self.workshop_peer() {
+                            m.fx = None;
+                        }
+                        if self.skins_closed {
+                            if self.in_game && self.remote.active == Some(peer) {
+                                self.next_workshop = m.fx.is_some().then_some(m);
+                            }
+                            return;
+                        }
+                        self.next_workshop = None;
+                        if self.peer_skins.as_ref() != Some(&m) {
+                            let shows = if m.skin.is_some() { "a Nucleus skin" } else if m.mix != [0; 5] { "a mix" } else { "a retail costume" };
+                            eprintln!("slippi: the peer's skin message: port {} shows {shows}", m.port + 1);
                         }
                         self.peer_skins = Some(m);
                     }
@@ -1921,7 +2001,7 @@ mod tests {
         assert!(h.has(FEAT_STRIKES) && h.has(FEAT_HOVER_MIRROR) && !h.has(FEAT_DECLARE) && h.has(0));
         assert_eq!(h.describe(), "protocol v1, features strikes, hover mirror");
         assert_eq!(OurHello::decode(&OurHello::encode(0, 0)).unwrap().describe(), "protocol v1, features none");
-        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features strikes, declare, skins");
+        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features strikes, declare, skins, workshop");
         // a later version with unknown bits and appended fields: the prefix is read, the rest skipped
         let h = OurHello::decode(&[0xDE, b'G', b'D', b'M', b'H', 7, 0, 0x80, 0, 0x02, 0x02, 9, 9, 9]).unwrap();
         assert_eq!((h.version, h.port, h.features), (7, 0, 0x8000_0202));
@@ -2039,15 +2119,17 @@ mod tests {
             character: 14,
             colour: 2,
             skin: Some(SkinWireId { nucleus_mod: 12816, nucleus_file: 7000 + n as u32, sha256: [n; 32], partner: partner.then_some((8000, [n ^ 0xFF; 32])) }),
+            mix: [0; 5],
+            fx: None,
         }
     }
 
     #[test]
     fn skins_msg_roundtrip_and_prefix_tolerant() {
-        for m in [skins_msg(1, 3, false), skins_msg(0, 4, true), SkinsMsg { version: 1, port: 2, character: 0, colour: 0, skin: None }] {
+        for m in [skins_msg(1, 3, false), skins_msg(0, 4, true), SkinsMsg { version: 1, port: 2, character: 0, colour: 0, skin: None, mix: [0; 5], fx: None }] {
             let b = m.encode();
             assert_eq!(b[0], MSG_OUR_SKINS);
-            assert_eq!(SkinsMsg::decode(&b), Some(m));
+            assert_eq!(SkinsMsg::decode(&b), Some(m.clone()));
             // a later version appends: the prefix still reads
             let mut v2 = b.clone();
             v2[5] = 2;
@@ -2067,6 +2149,22 @@ mod tests {
         let mut v0 = b.clone();
         v0[5] = 0;
         assert_eq!(SkinsMsg::decode(&v0), None);
+    }
+
+    #[test]
+    fn a_mix_goes_behind_the_skins_message() {
+        for skin in [None, skins_msg(1, 3, true).skin] {
+            let plain = SkinsMsg { skin, ..skins_msg(1, 3, true) };
+            let m = SkinsMsg { mix: [17732, 0, 0, 0xFFFF_FFFF, 0], ..plain.clone() };
+            let b = m.encode();
+            assert_eq!(SkinsMsg::decode(&b), Some(m));
+            // an older version reads the part before it, which is the whole message without a mix
+            let known = plain.encode().len();
+            assert_eq!((&b[..known], b.len()), (&plain.encode()[..], known + 20));
+            for n in known..b.len() {
+                assert_eq!(SkinsMsg::decode(&b[..n]), Some(plain.clone()), "cut off at {n}");
+            }
+        }
     }
 
     #[test]

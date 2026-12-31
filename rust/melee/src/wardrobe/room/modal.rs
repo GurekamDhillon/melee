@@ -1,6 +1,6 @@
 //! The room's menus and button prompts. The main stick moves a cursor, L/R are the tabs, A and B confirm and back
-//! out, and X (the move), Y (the fighter and its mixes) and Start (saving and leaving) each open one modal, which B
-//! or its own button closes. The C-stick and D-pad stay with the camera and Z resets it.
+//! out, and X (the move), Y (the fighters) and Start (saving and leaving) each open one modal, which B or its own
+//! button closes. The C-stick and D-pad stay with the camera and Z resets it.
 
 use super::*;
 
@@ -25,7 +25,6 @@ impl Menu {
 pub(super) struct Open {
     menu: Menu,
     at: usize,
-    confirm: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -34,42 +33,36 @@ enum Entry {
     Workshop,
     Cards,
     Vanilla,
-    Fighter,
-    Mix(usize),
+    Fighter(usize),
     Save,
-    SaveExit,
     Exit,
     Reload,
-    Keep,
-    Discard,
 }
 
-/// Where the Start modal's "Exit without saving" sits, for the cursor to return to from its confirmation.
-const EXIT_AT: usize = 2;
+/// The fighters stand in a grid this wide.
+const ACROSS: usize = 4;
 
 /// What an open modal was painted from: it is repainted when this changes.
-pub(super) type Shown = Option<(Open, usize, usize, usize)>;
+pub(super) type Shown = Option<(Open, usize, usize)>;
 
 /// What a modal offers on this screen. With nothing, its button does nothing and its prompt is hidden.
 fn entries(s: &Room, open: Open) -> Vec<Entry> {
     use Entry::*;
     match open.menu {
-        _ if open.confirm => vec![Keep, Discard],
         Menu::Item if s.bench.editing => vec![Cards, Vanilla],
         Menu::Item if s.slot >= SLOT_MOVES => vec![Preview, Workshop],
         Menu::Item => vec![],
-        Menu::Fighter => vec![Fighter, Mix(0), Mix(1), Mix(2)],
-        Menu::Room => vec![Save, SaveExit, Exit, Reload],
+        Menu::Fighter => (0..CAST_NAMES.len()).map(Fighter).collect(),
+        Menu::Room => vec![Save, Exit, Reload],
     }
 }
 
 fn first(menu: Menu) -> Open {
-    Open { menu, at: 0, confirm: false }
+    Open { menu, at: 0 }
 }
 
 fn title(s: &Room, open: Open) -> &'static str {
     match open.menu {
-        _ if open.confirm => "Lose your changes?",
         Menu::Item if s.bench.editing => "Effect",
         Menu::Item => "Move",
         Menu::Fighter => "Fighter",
@@ -77,42 +70,21 @@ fn title(s: &Room, open: Open) -> &'static str {
     }
 }
 
-fn label(s: &Room, entry: Entry) -> String {
+fn label(entry: Entry) -> &'static str {
     match entry {
-        Entry::Preview => "Preview".into(),
-        Entry::Workshop => "Effects workshop".into(),
-        Entry::Cards => "Edit cards".into(),
-        Entry::Vanilla => "Reset to vanilla".into(),
-        Entry::Fighter => format!("<   {}   >", CAST_NAMES[s.ck]),
-        Entry::Mix(i) => {
-            let row = if i == s.card { Some(snapshot_current_worn(s)) } else { s.roster_worn.get(&(s.ck, i)).cloned() };
-            let parts = row.map_or(0, |r| r.iter().filter(|t| !t.is_empty()).count());
-            let note = if i == s.card { " (on)" } else { "" };
-            if parts == 0 { format!("Mix {}: empty{note}", i + 1) } else { format!("Mix {}: {parts} worn{note}", i + 1) }
-        }
-        Entry::Save => "Save".into(),
-        Entry::SaveExit => "Save and exit".into(),
-        Entry::Exit => "Exit without saving".into(),
-        Entry::Reload => "Reload .fx files".into(),
-        Entry::Keep => "No".into(),
-        Entry::Discard => "Yes, exit".into(),
+        Entry::Preview => "Preview",
+        Entry::Workshop => "Effects workshop",
+        Entry::Cards => "Edit cards",
+        Entry::Vanilla => "Reset to vanilla",
+        Entry::Fighter(ck) => CAST_NAMES[ck],
+        Entry::Save => "Save as skin",
+        Entry::Exit => "Back to menu",
+        Entry::Reload => "Reload .fx files",
     }
 }
 
-fn unsaved(s: &Room) -> bool {
-    let Ok(store) = SaveStore::read() else { return true };
-    let now = snapshot_current_worn(s);
-    let differs = |key: (usize, usize), row: &[String; COMPARTMENTS]| match store.mixes.get(&key) {
-        Some(saved) => saved != row,
-        None => row.iter().any(|t| !t.is_empty()),
-    };
-    store.customs != s.bench.customs
-        || differs((s.ck, s.card), &now)
-        || s.roster_worn.iter().any(|(&key, row)| key != (s.ck, s.card) && differs(key, row))
-}
-
 /// Says how something went, where the player is looking: the workshop's screen, or the box's tag.
-fn note(s: &mut Room, result: Result<String, String>) -> bool {
+pub(super) fn note(s: &mut Room, result: Result<String, String>) {
     let ok = result.is_ok();
     let text = match result {
         Ok(text) => {
@@ -122,7 +94,7 @@ fn note(s: &mut Room, result: Result<String, String>) -> bool {
         Err(e) => {
             eprintln!("Toy Box: {e}");
             unsafe { hsd::sfxBack() };
-            "That did not work".into()
+            e
         }
     };
     if s.bench.editing {
@@ -130,26 +102,11 @@ fn note(s: &mut Room, result: Result<String, String>) -> bool {
         refresh_crt(s);
     } else {
         replace_tag(s, paint_tag(&text, ok, false, None));
-        s.notice = 85;
-    }
-    ok
-}
-
-fn save(s: &mut Room) -> bool {
-    let result = save_current(s).map(|()| format!("{} Mix {} saved", CAST_NAMES[s.ck], s.card + 1));
-    note(s, result)
-}
-
-unsafe fn change_fighter(s: &mut Room, by: i32) {
-    hsd::sfxMove();
-    switch_fighter(s, (s.ck as i32 + by).rem_euclid(26) as usize);
-    if s.bench.editing {
-        let demo = move_demo_for(s, s.bench.slot);
-        start_demo(s, Some(demo));
+        s.notice = 150;
     }
 }
 
-unsafe fn run(s: &mut Room, open: Open, entry: Entry) {
+unsafe fn run(s: &mut Room, entry: Entry) {
     s.open = None;
     match entry {
         Entry::Preview => {
@@ -167,36 +124,31 @@ unsafe fn run(s: &mut Room, open: Open, entry: Entry) {
         }
         Entry::Vanilla => {
             s.worn[SLOT_MOVES + s.bench.slot] = None;
+            autosave(s);
             refresh_tag(s);
             note(s, Ok("Reset to vanilla Melee".into()));
         }
-        Entry::Fighter => {
-            change_fighter(s, 1);
-            s.open = Some(open);
-        }
-        Entry::Mix(i) => {
-            let result = recall_card(s, i).map(|()| format!("{} Mix {} loaded", CAST_NAMES[s.ck], i + 1));
-            note(s, result);
-        }
-        Entry::Save => {
-            save(s);
-        }
-        Entry::SaveExit => {
-            if save(s) {
-                leave();
+        Entry::Fighter(ck) => {
+            hsd::sfxForward();
+            switch_fighter(s, ck);
+            if s.bench.editing {
+                let demo = move_demo_for(s, s.bench.slot);
+                start_demo(s, Some(demo));
             }
         }
-        Entry::Exit if unsaved(s) => {
+        Entry::Save => {
             hsd::sfxForward();
-            s.open = Some(Open { at: 0, confirm: true, ..open });
+            let shot = TABLE.shot(s.fk, &Mix::default(), None).expect("a fighter of the room has a wardrobe");
+            let mut stand = mnfigure::Stand::new(shot);
+            stand.show(&s.current);
+            let _ = crate::stage_looks::shot();
+            s.saving = Some(Shoot { stand, frames: 90, asked: false });
+            replace_tag(s, paint_tag("Saving…", false, false, None));
         }
-        Entry::Exit | Entry::Discard => {
+        Entry::Exit => {
             hsd::sfxBack();
+            autosave(s);
             leave();
-        }
-        Entry::Keep => {
-            hsd::sfxBack();
-            s.open = Some(Open { at: EXIT_AT, confirm: false, ..open });
         }
         Entry::Reload => {
             let (ok, errs) = melee_gx::own_fx::cards::reload();
@@ -215,54 +167,46 @@ unsafe fn run(s: &mut Room, open: Open, entry: Entry) {
 pub(super) unsafe fn controls(s: &mut Room, press: i32, dx: i32, dy: i32) -> bool {
     let Some(mut open) = s.open else {
         // B with nothing to back out of asks for the way out
-        let at_table = !s.browse && !s.bench.editing;
+        let at_table = !s.bench.editing;
         let menu = [Menu::Item, Menu::Fighter, Menu::Room].into_iter().find(|m| press & m.button() != 0);
         let Some(menu) = menu.or((at_table && press & HSD_PAD_B != 0).then_some(Menu::Room)) else { return false };
         if !entries(s, first(menu)).is_empty() {
             hsd::sfxForward();
-            s.open = Some(first(menu));
+            let at = if menu == Menu::Fighter { s.ck } else { 0 };
+            s.open = Some(Open { menu, at });
         }
         return true;
     };
     let list = entries(s, open);
-    if press & HSD_PAD_B != 0 {
-        hsd::sfxBack();
-        s.open = open.confirm.then_some(Open { at: EXIT_AT, confirm: false, ..open });
-    } else if press & open.menu.button() != 0 && !open.confirm {
+    let across = if open.menu == Menu::Fighter { ACROSS } else { 1 };
+    let step = dx * (across > 1) as i32 - dy * across as i32;
+    if press & HSD_PAD_B != 0 || press & open.menu.button() != 0 {
         hsd::sfxBack();
         s.open = None;
-    } else if dy != 0 {
+    } else if step != 0 {
         hsd::sfxMove();
-        open.at = (open.at as i32 - dy).rem_euclid(list.len() as i32) as usize;
+        open.at = (open.at as i32 + step).rem_euclid(list.len() as i32) as usize;
         s.open = Some(open);
-    } else if dx != 0 && list[open.at] == Entry::Fighter {
-        change_fighter(s, dx);
     } else if press & HSD_PAD_A != 0 {
-        run(s, open, list[open.at]);
+        run(s, list[open.at]);
     }
     true
 }
 
 /// The bar of prompts for the screen as it is. The card editor prints its own.
 fn prompts(s: &Room) -> String {
-    if let Some(open) = s.open {
-        return if open.confirm { "A Select     B Cancel" } else { "A Select     B Close" }.into();
+    if s.open.is_some() {
+        return "A Select     B Close".into();
     }
     if s.editor.is_some() {
         return String::new();
     }
-    let mut bar: Vec<&str> = if s.bench.editing {
-        vec!["A Mint", "B Back"]
-    } else if s.browse {
-        vec!["A Wear", "B Back"]
-    } else {
-        vec!["A Open box", "B Menu"]
-    };
+    let mut bar: Vec<&str> = if s.bench.editing { vec!["A Mint", "B Back"] } else { vec!["A Wear", "L/R Slot"] };
     if !entries(s, first(Menu::Item)).is_empty() {
         bar.push(if s.bench.editing { "X Effect" } else { "X Move" });
     }
     bar.push("Y Fighter");
-    if !s.browse && !s.bench.editing {
+    if !s.bench.editing {
         bar.push("Z Reset view");
     }
     bar.push("START Menu");
@@ -297,16 +241,22 @@ fn paint_panel(s: &Room, open: Open) -> Box<[u8]> {
     let mut c = Canvas::new(PANEL.0, PANEL.1, 1.);
     let mut font = Font::new();
     let list = entries(s, open);
-    let height = 96. + 60. * list.len() as f32;
+    let across = if open.menu == Menu::Fighter { ACROSS } else { 1 };
+    let (row, size) = if across > 1 { (42., 24.) } else { (60., 30.) };
+    let height = 86. + row * list.len().div_ceil(across) as f32;
     let top = (PANEL.1 - height) / 2.;
     c.round_box(16., top, PANEL.0 - 32., height, 22., 0x1c2233f4, 0xd49a42ff, 6.);
-    centered(&mut c, &mut font, title(s, open), top + 42., 80., 40., 0xffc84eff);
+    centered(&mut c, &mut font, title(s, open), top + 40., 80., 40., 0xffc84eff);
+    let wide = (PANEL.0 - 72.) / across as f32;
     for (i, &entry) in list.iter().enumerate() {
-        let y = top + 80. + 60. * i as f32;
+        let (x, y) = (36. + wide * (i % across) as f32, top + 70. + row * (i / across) as f32);
         let on = i == open.at;
         let (fill, edge) = if on { (0x1d4363ff, 0x66f4f0ff) } else { (0x151c2bff, 0x3b4863ff) };
-        c.round_box(40., y, PANEL.0 - 80., 52., 10., fill, edge, if on { 3. } else { 1.5 });
-        centered(&mut c, &mut font, &label(s, entry), y + 26., 112., 30., if on { 0xffc84eff } else { 0xf4f0dcff });
+        c.round_box(x + 4., y, wide - 8., row - 8., 10., fill, edge, if on { 3. } else { 1.5 });
+        let mut style = TextStyle { bold: 1.3, ..TextStyle::plain(size, if on { 0xffc84eff } else { 0xf4f0dcff }) };
+        style.size *= ((wide - 24.) / measure(&mut font, label(entry), &style)).min(1.);
+        let w = measure(&mut font, label(entry), &style);
+        c.text(&mut font, label(entry), x + (wide - w) / 2., y + (row - 8.) / 2. - style.size * 0.52, &style);
     }
     texture(c)
 }
@@ -318,7 +268,7 @@ pub(super) fn repaint(s: &mut Room) {
         let next = if text.is_empty() { Box::default() } else { paint_bar(&text) };
         retire_tex(&mut s.retired_tags, std::mem::replace(&mut s.bar, (text, next)).1);
     }
-    let shown = s.open.map(|open| (open, s.ck, s.card, s.slot));
+    let shown = s.open.map(|open| (open, s.ck, s.slot));
     if shown != s.panel.0 {
         let next = s.open.map_or_else(Box::default, |open| paint_panel(s, open));
         retire_tex(&mut s.retired_tags, std::mem::replace(&mut s.panel, (shown, next)).1);

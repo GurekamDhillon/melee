@@ -16,6 +16,7 @@ static MAIL: melee_engine::arena::SysStatic<Mailbox> = melee_engine::arena::SysS
 pub fn init() {
     unsafe {
         melee_modes::tu::skins_view::ROWS = Some(installed);
+        melee_modes::tu::skins_view::MIXES = Some(crate::stage_looks::mixes);
         // the lists' texts share the selects' small text heap
         melee_runtime::tu::sislib::HSD_SISLIB_POOL_SCALE *= 2;
     }
@@ -30,6 +31,12 @@ pub fn init() {
         stages: crate::stage_looks::list,
         parts: crate::stage_looks::parts,
         turn: crate::stage_looks::turn_look,
+        dress: crate::stage_looks::dress,
+        keep: crate::stage_looks::keep,
+        left: crate::stage_looks::left,
+        change: crate::stage_looks::change,
+        pose: crate::stage_looks::pose,
+        chose: crate::stage_looks::chose,
     });
 }
 

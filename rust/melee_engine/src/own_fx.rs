@@ -6,7 +6,7 @@ use crate::{gxbridge, part_looks};
 use core::cell::Cell;
 use core::ffi::c_void;
 use melee_fighter::tu::{ftdevice, ftmaterial};
-use melee_gx::own_fx::{quad, Drawing, Quad, CORNERS};
+use melee_gx::own_fx::{cards, compile_seed, quad, Drawing, MatchPrograms, PortPrograms, Quad, CORNERS, PRESET_COUNT};
 use melee_gx::GxColor;
 use melee_items::tu::item::ext::it_804D6D38;
 use melee_items::tu::itdraw;
@@ -29,27 +29,223 @@ struct Set {
     fire_bird: Option<[GxColor; 3]>,
 }
 
-/// Set by [`toy_box_enable`]: own drawings replace the disc's.
+/// Somebody has an effect of their own: until then the draw hooks do nothing.
 static FX_ENABLED: AtomicBool = AtomicBool::new(false);
-/// By fighter kind; None until [`toy_box_enable`].
+/// By fighter kind; None until the Toy Box gave one.
 static TOY_BOX: Mutex<Option<[Option<Set>; 33]>> = Mutex::new(None);
 
 fn table() -> std::sync::MutexGuard<'static, Option<[Option<Set>; 33]>> {
     TOY_BOX.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Only offline Toy Box runs call this, before the engine boots.
-pub fn toy_box_enable() {
-    table().get_or_insert([None; 33]);
-    FX_ENABLED.store(true, Ordering::Relaxed);
+const SLOT_FAMILIES: [Drawing; 7] = [Drawing::Laser, Drawing::Shine, Drawing::FireBird, Drawing::Aura, Drawing::Aura, Drawing::Aura, Drawing::Aura];
+const MAX_SEED_BYTES: usize = 4 + 2 * 8192;
+
+type Palette = Option<[GxColor; 3]>;
+
+impl Set {
+    fn slots(self) -> [Palette; 7] {
+        let [n, s, u, d] = self.auras;
+        [self.laser, self.shine, self.fire_bird, n, s, u, d]
+    }
+
+    fn from_slots([laser, shine, fire_bird, n, s, u, d]: [Palette; 7]) -> Self {
+        Self { laser, shine, fire_bird, auras: [n, s, u, d] }
+    }
 }
 
-/// What player 1's fighter of `kind` brings from now on.
-pub fn toy_box(kind: usize, styles: [Option<[GxColor; 3]>; 3], auras: [Option<[GxColor; 3]>; 4]) {
+struct PortFx {
+    kind: usize,
+    set: Set,
+    payload: String,
+}
+
+struct MatchFx {
+    ports: [Option<PortFx>; 4],
+    programs: [PortPrograms; 4],
+    gpu: MatchPrograms,
+    pending_local: Option<(u8, usize)>,
+}
+
+// Match/replay presentation lives outside the rollback state, like the local Workshop table.
+static MATCH_FX: Mutex<Option<MatchFx>> = Mutex::new(None);
+
+fn match_fx() -> std::sync::MutexGuard<'static, Option<MatchFx>> {
+    MATCH_FX.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn fighter_kind(ck: u8) -> Option<usize> {
+    let rows = &raw const melee_fighter::tu::player::ftMapping_list;
+    ((ck as usize) < unsafe { (*rows).len() }).then(|| unsafe { (*rows)[ck as usize].internal_id as usize })
+        .filter(|&kind| kind < 33)
+}
+
+fn preset(family: Drawing, colors: [GxColor; 3]) -> Option<usize> {
+    cards::PRESETS.iter().position(|p| p.1 == family && p.2 == colors[0].a >> 4)
+}
+
+/// One versioned record per port: fighter kind, seven palettes, five fixed FX1 slots.
+/// A dash means stock colors and an empty seed slot means the first style for a card palette.
+fn encode_port(kind: usize, set: Set, seeds: &[Option<&str>; PRESET_COUNT]) -> String {
+    use std::fmt::Write;
+    let mut out = format!("1:{kind}:");
+    for (i, colors) in set.slots().into_iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        if let Some(colors) = colors {
+            for c in colors {
+                write!(out, "{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a).unwrap();
+            }
+        } else {
+            out.push('-');
+        }
+    }
+    out.push(':');
+    for (i, seed) in seeds.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(seed.unwrap_or(""));
+    }
+    out
+}
+
+fn decode_port(payload: &str) -> Option<(PortFx, PortPrograms)> {
+    let mut fields = payload.splitn(4, ':');
+    if fields.next()? != "1" {
+        return None;
+    }
+    let kind = fields.next()?.parse::<usize>().ok().filter(|&kind| kind < 33)?;
+    let mut colors = fields.next()?.split(',');
+    let mut slots = [None; 7];
+    for slot in &mut slots {
+        let next = colors.next()?;
+        if next != "-" {
+            let hex = next.as_bytes();
+            if hex.len() != 24 {
+                return None;
+            }
+            let mut rgba = [0; 12];
+            for (pair, byte) in hex.chunks_exact(2).zip(&mut rgba) {
+                *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+            }
+            *slot = Some(std::array::from_fn(|i| GxColor::new(rgba[4*i], rgba[4*i+1], rgba[4*i+2], rgba[4*i+3])));
+        }
+    }
+    if colors.next().is_some() {
+        return None;
+    }
+    let mut encoded = fields.next()?.split(',');
+    let mut seeds = [None; PRESET_COUNT];
+    for seed in &mut seeds {
+        let value = encoded.next().unwrap_or_default();
+        *seed = (value.len() <= MAX_SEED_BYTES && value.starts_with("FX1:") && value[4..].bytes().all(|b| b.is_ascii_hexdigit())).then_some(value);
+    }
+    if encoded.next().is_some() {
+        return None;
+    }
+    let programs = std::array::from_fn(|i| {
+        let used = slots.iter().zip(SLOT_FAMILIES).any(|(slot, family)| slot.is_some_and(|p| preset(family, p) == Some(i)));
+        used.then(|| compile_seed(seeds[i]?).ok()).flatten()
+    });
+    for (i, program) in programs.iter().enumerate() {
+        if program.is_none() {
+            seeds[i] = None;
+        }
+    }
+    for (slot, family) in slots.iter_mut().zip(SLOT_FAMILIES) {
+        if let Some(colors) = slot {
+            if preset(family, *colors).is_some_and(|i| programs[i].is_none()) {
+                colors[0].a &= 15;
+            }
+        }
+    }
+    let set = Set::from_slots(slots);
+    Some((PortFx { kind, set, payload: encode_port(kind, set, &seeds) }, programs))
+}
+
+fn local_payload(kind: usize, set: Set) -> String {
+    let slots = set.slots();
+    let seeds: [Option<String>; PRESET_COUNT] = std::array::from_fn(|i| {
+        slots.iter().zip(SLOT_FAMILIES).any(|(slot, family)| slot.is_some_and(|p| preset(family, p) == Some(i)))
+            .then(|| cards::saved_seed(i)).flatten()
+    });
+    encode_port(kind, set, &seeds.each_ref().map(|s| s.as_deref()))
+}
+
+/// Freeze the equipped effects and saved FX1 programs when the player locks in.
+pub fn saved_effects(ck: u8) -> Option<String> {
+    let kind = fighter_kind(ck)?;
+    let set = (*table().as_ref()?.get(kind)?)?;
+    Some(local_payload(kind, set))
+}
+
+/// Install a match or replay's presentation. On a fresh game process the Workshop may load after the link.
+pub fn begin_match(payloads: [Option<&str>; 4], local: Option<(u8, u8)>) {
+    let _sys = SysScope::enter();
+    let mut ports = [const { None }; 4];
+    let mut programs = std::array::from_fn(|_| std::array::from_fn(|_| None));
+    for (i, payload) in payloads.into_iter().enumerate() {
+        if let Some((port, code)) = payload.and_then(decode_port) {
+            ports[i] = Some(port);
+            programs[i] = code;
+        }
+    }
+    let pending_local = local.and_then(|(port, ck)| {
+        let i = port as usize;
+        if i >= 4 || ports[i].is_some() {
+            return None;
+        }
+        let kind = fighter_kind(ck)?;
+        if let Some(set) = table().as_ref().and_then(|t| t[kind]) {
+            let (fx, code) = decode_port(&local_payload(kind, set)).unwrap();
+            ports[i] = Some(fx);
+            programs[i] = code;
+            None
+        } else {
+            Some((port, kind))
+        }
+    });
+    FX_ENABLED.fetch_or(ports.iter().any(Option::is_some), Ordering::Relaxed);
+    let gpu = MatchPrograms::new(&programs);
+    *match_fx() = Some(MatchFx { ports, programs, gpu, pending_local });
+}
+
+pub fn clear_match() {
+    let _sys = SysScope::enter();
+    *match_fx() = None;
+}
+
+/// The saved presentation actually used by this port, for a per-game replay.
+pub fn recorded_effects(port: u8, ck: u8) -> Option<String> {
+    let kind = fighter_kind(ck)?;
+    if let Some(m) = match_fx().as_ref() {
+        return m.ports.get(port as usize)?.as_ref().filter(|fx| fx.kind == kind).map(|fx| fx.payload.clone());
+    }
+    (port == 0).then(|| saved_effects(ck)).flatten()
+}
+
+/// What the local player's fighter of this kind brings from now on.
+pub fn toy_box(kind: usize, styles: [Palette; 3], auras: [Palette; 4]) {
     let [laser, shine, fire_bird] = styles;
     let any = styles.iter().chain(&auras).any(Option::is_some);
-    if let Some(slot) = table().as_mut().and_then(|t| t.get_mut(kind)) {
-        *slot = any.then_some(Set { auras, laser, shine, fire_bird });
+    let set = any.then_some(Set { auras, laser, shine, fire_bird });
+    if let Some(slot) = table().get_or_insert([None; 33]).get_mut(kind) {
+        *slot = set;
+    }
+    FX_ENABLED.fetch_or(any, Ordering::Relaxed);
+    let _sys = SysScope::enter();
+    if let Some(m) = match_fx().as_mut() {
+        if let Some((port, _)) = m.pending_local.filter(|&(_, k)| k == kind) {
+            if let Some(set) = set {
+                let (fx, code) = decode_port(&local_payload(kind, set)).unwrap();
+                m.ports[port as usize] = Some(fx);
+                m.programs[port as usize] = code;
+                m.gpu = MatchPrograms::new(&m.programs);
+            }
+            m.pending_local = None;
+        }
     }
 }
 
@@ -58,10 +254,15 @@ unsafe fn set_of_any(g: *mut HSD_GObj) -> Option<(Set, *mut Fighter)> {
         return None;
     }
     let fp = (*g).user_data as *mut Fighter;
-    if (*fp).player_idx != 0 {
-        return None;
-    }
-    let set = (*table().as_ref()?.get((*fp).kind as usize)?)?;
+    let (port, kind) = ((*fp).player_idx, (*fp).kind as usize);
+    let set = if let Some(m) = match_fx().as_ref() {
+        m.ports.get(port as usize)?.as_ref().filter(|p| p.kind == kind)?.set
+    } else {
+        if port != 0 {
+            return None;
+        }
+        (*table().as_ref()?.get(kind)?)?
+    };
     Some((set, fp))
 }
 
@@ -111,7 +312,7 @@ fn special_draw(g: *mut HSD_GObj) {
         let ext = 18.5 * s;
         let at = CORNERS.map(|c| ([p[0] + ext * (c[0] - 0.5), p[1] + ext * (c[1] - 0.5), p[2]], c));
         let q = Quad { drawing: Drawing::Aura, colors, age: f.cur_anim_frame.max(0.0) as u16, state: slot as u16, front: false, at };
-        draw(q, &back, &floor(&view, f), at);
+        draw(q, f.player_idx, &back, &floor(&view, f), at);
     }
 }
 
@@ -204,9 +405,18 @@ fn over_floor(f: &Floor, mut at: Corners) -> impl Iterator<Item = Corners> + '_ 
     })
 }
 
-fn draw(q: Quad, back: &Mtx, floor: &Floor, at: Corners) {
+fn draw_quad(q: &Quad, port: u8) {
+    let shim = gxbridge::shim();
+    if let Some(m) = match_fx().as_ref() {
+        m.gpu.quad(shim, q, port);
+    } else {
+        quad(shim, q);
+    }
+}
+
+fn draw(q: Quad, port: u8, back: &Mtx, floor: &Floor, at: Corners) {
     for at in over_floor(floor, at) {
-        quad(gxbridge::shim(), &Quad { at: at.map(|(p, xyk)| (through(back, p), xyk)), ..q });
+        draw_quad(&Quad { at: at.map(|(p, xyk)| (through(back, p), xyk)), ..q }, port);
     }
     displayfunc_native::ext::HSD_StateInvalidate(-1);
 }
@@ -222,7 +432,7 @@ unsafe fn shine(colors: [GxColor; 3], fp: *mut Fighter, n: usize, model: *mut HS
         let at = CORNERS.map(|c| ([k * (m[0][3] + e * (c[0] * 2.0 - 1.0)), k * (m[1][3] + e * (c[1] * 2.0 - 1.0)), k * m[2][3]], c));
         let state = if n == SHINE_HIT { age + 1 } else { 0 };
         let floor = if front { FLOATS } else { floor(&view, fp) };
-        draw(Quad { drawing: Drawing::Shine, colors, age: if first { age } else { age + 2 }, state, front, at }, &back, &floor, at);
+        draw(Quad { drawing: Drawing::Shine, colors, age: if first { age } else { age + 2 }, state, front, at }, (*fp).player_idx, &back, &floor, at);
     }
 }
 
@@ -248,14 +458,14 @@ unsafe fn fire_bird(colors: [GxColor; 3], fp: *mut Fighter, n: usize, model: *mu
         let (u, v) = (FLAME_AHEAD + c[1] * (FLAME_BACK[flight as usize] - FLAME_AHEAD), FLAME_SIDE * (c[0] * 2.0 - 1.0));
         ([k * (p[0] + u * x + v * y), k * (p[1] + u * y - v * x), k * p[2]], c)
     });
-    draw(Quad { drawing: Drawing::FireBird, colors, age, state: flight as u16, front: false, at }, &back, &floor(&view, fp), at);
+    draw(Quad { drawing: Drawing::FireBird, colors, age, state: flight as u16, front: false, at }, (*fp).player_idx, &back, &floor(&view, fp), at);
 }
 
 const LASER_TAIL: f32 = -11.15;
 const LASER_H: f32 = 0.58;
 const LASER_MARGIN: f32 = 3.0;
 
-unsafe fn laser(colors: [GxColor; 3], item: *const Item, model: *mut HSD_JObj, view: &Mtx) {
+unsafe fn laser(colors: [GxColor; 3], port: u8, item: *const Item, model: *mut HSD_JObj, view: &Mtx) {
     let Some((m, back)) = place(view, model) else { return };
     let (tail, tip) = (through(&m, [0.0, 0.0, LASER_TAIL]), through(&m, [0.0; 3]));
     let size = |v: [f32; 3]| v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
@@ -269,7 +479,7 @@ unsafe fn laser(colors: [GxColor; 3], item: *const Item, model: *mut HSD_JObj, v
         (through(&back, core::array::from_fn(|i| p[i] + x * edge / len * flight[i] + y * up[i])), c)
     });
     let state = (0.5 * len / h * 256.0) as u16;
-    quad(gxbridge::shim(), &Quad { drawing: Drawing::Laser, colors, age: (*item).xD44_lifeTimer.max(0.0) as u16, state, front: false, at });
+    draw_quad(&Quad { drawing: Drawing::Laser, colors, age: (*item).xD44_lifeTimer.max(0.0) as u16, state, front: false, at }, port);
     displayfunc_native::ext::HSD_StateInvalidate(-1);
 }
 
@@ -277,7 +487,7 @@ unsafe fn disc_laser(kind: ItemKind) -> *mut Article {
     *it_804D6D38.add((kind - It_Kind_Kuriboh) as usize)
 }
 
-unsafe fn shot(model: *mut HSD_JObj) -> Option<([GxColor; 3], *const Item)> {
+unsafe fn shot(model: *mut HSD_JObj) -> Option<([GxColor; 3], u8, *const Item)> {
     let g = gobj_native::HSD_GObj_804D7814;
     if g.is_null() || (*g).classifier != HSD_GOBJ_CLASS_ITEM as u16 || (*g).hsd_obj as *mut HSD_JObj != model {
         return None;
@@ -287,10 +497,11 @@ unsafe fn shot(model: *mut HSD_JObj) -> Option<([GxColor; 3], *const Item)> {
     if ![It_Kind_Fox_Laser, It_Kind_Falco_Laser].contains(&kind) || (*item).xC4_article_data != disc_laser(kind) {
         return None;
     }
-    Some((set_of_fighter((*item).mex_original_owner)?.0.laser?, item))
+    let (set, fp) = set_of_fighter((*item).mex_original_owner)?;
+    Some((set.laser?, (*fp).player_idx, item))
 }
 
-unsafe fn article_fx(model: *mut HSD_JObj) -> Option<([GxColor; 3], usize, bool, *const Item)> {
+unsafe fn article_fx(model: *mut HSD_JObj) -> Option<([GxColor; 3], u8, usize, bool, *const Item)> {
     let g = gobj_native::HSD_GObj_804D7814;
     if g.is_null() || (*g).classifier != HSD_GOBJ_CLASS_ITEM as u16 || (*g).hsd_obj as *mut HSD_JObj != model {
         return None;
@@ -298,8 +509,8 @@ unsafe fn article_fx(model: *mut HSD_JObj) -> Option<([GxColor; 3], usize, bool,
     let item = (*g).user_data as *const Item;
     let (slot, halo) = article_slot((*item).kind)?;
     let owner = if !(*item).mex_original_owner.is_null() { (*item).mex_original_owner } else { (*item).owner };
-    let (set, _) = set_of_any(owner)?;
-    Some((set.auras[slot]?, slot, halo, item))
+    let (set, fp) = set_of_any(owner)?;
+    Some((set.auras[slot]?, (*fp).player_idx, slot, halo, item))
 }
 
 unsafe fn seen() -> bool {
@@ -348,16 +559,16 @@ fn item(model: *mut HSD_JObj, view: *mut c_void, pass: u32, mode: u32) {
     unsafe {
         let original = || jobj::HSD_JObjDispAll(model, view as *const Mtx, pass, mode);
         if seen() {
-            if let Some((color, item)) = shot(model) {
+            if let Some((color, port, item)) = shot(model) {
                 unseen(original);
                 if (*model).flags & pass << 18 != 0 {
                     let _sys = SysScope::enter();
                     let view = if view.is_null() { &raw const (*cobj::HSD_CObjGetCurrent()).view_mtx } else { view as *const Mtx };
-                    laser(color, item, model, &*view);
+                    laser(color, port, item, model, &*view);
                 }
                 return;
             }
-            if let Some((colors, slot, halo, item)) = article_fx(model) {
+            if let Some((colors, port, slot, halo, item)) = article_fx(model) {
                 in_color(GxColor::new(colors[1].r, colors[1].g, colors[1].b, 255), original);
                 if halo && pass == gobj::HSD_GObj_80390EB8(2) {
                     let _sys = SysScope::enter();
@@ -367,7 +578,7 @@ fn item(model: *mut HSD_JObj, view: *mut c_void, pass: u32, mode: u32) {
                         let p = [m[0][3], m[1][3], m[2][3]];
                         let at = CORNERS.map(|c| ([p[0] + ext * (c[0] - 0.5), p[1] + ext * (c[1] - 0.5), p[2]], c));
                         let age = (*item).xD44_lifeTimer.max(0.0) as u16;
-                        draw(Quad { drawing: Drawing::Aura, colors, age, state: slot as u16, front: false, at }, &back, &FLOATS, at);
+                        draw(Quad { drawing: Drawing::Aura, colors, age, state: slot as u16, front: false, at }, port, &back, &FLOATS, at);
                     }
                 }
                 return;

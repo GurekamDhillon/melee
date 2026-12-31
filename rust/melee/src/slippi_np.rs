@@ -677,11 +677,7 @@ fn establish_inner(args: &[String], t0: Instant, max_s: u64) -> Result<Linked, L
         if cl.status == Status::Connected && !sent_sel && hello_or_waited {
             sent_sel = true;
             let own = crate::skin_exchange::own_from_env();
-            if cl.peer_is_ours(melee_net::slippi::FEAT_SKINS) && melee_net::slippi::our_features() & melee_net::slippi::FEAT_SKINS != 0 {
-                crate::skin_exchange::send_ours(&mut cl, local_port, mine.character_id, mine.character_color, own.as_ref());
-            } else {
-                eprintln!("skins: no skin message: the peer does not announce skins (a stock, Melee Unlocked or older peer)");
-            }
+            crate::skin_exchange::send_ours(&mut cl, local_port, mine.character_id, mine.character_color, own.as_ref());
             cl.set_match_selections(mine);
             eprintln!("melee: {tag}: connected after {:.2}s", t0.elapsed().as_secs_f32());
         }
@@ -718,6 +714,10 @@ pub fn slippi_netplay(args: &[String]) -> ExitCode {
         }
     };
     let tag = if decider { "decider" } else { "guest" };
+    let mine = by_port[local_port as usize & 1];
+    let theirs = by_port[remote_port as usize & 1];
+    crate::skin_exchange::at_effects_launch(&cl, (local_port, mine.character_id), (remote_port, theirs.character_id, theirs.character_color), cl.peer_skins().as_ref());
+    cl.close_skins();
     melee_core::slippi_online::enable(rng_offset);
     if std::env::var_os("MELEE_SLIPPI_NO_ONLINE_CODES").is_none() {
         online_codes(by_port.iter().map(|s| s.alt_stage_mode).max().unwrap_or(0));

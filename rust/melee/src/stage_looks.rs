@@ -7,11 +7,15 @@ use crate::live_mods::{self, Disc, Kind};
 use crate::part_choice::{self, Parts, Who};
 use crate::nucleus::{catalog::{q, STAGE_NAMES}, install, installed, queue::write_atomic};
 use crate::stage_check;
+use crate::wardrobe::{self, Door, Shelf};
 use melee_data::modreg::{skin_file_retail, Mod, ModSet, RETAIL};
-use melee_engine::{arena::{SysScope, SysStatic}, asset, gcm::Gcm, swaps, swaps::ModFile};
-use melee_modes::tu::looks::{Of, Own, Part, Wearer};
+use melee_engine::{arena::{SysScope, SysStatic}, asset, figure::Loaded, gcm::Gcm, skins_host::{self, SkinSource}, swaps, swaps::ModFile};
+use melee_modes::tu::looks::{Change, Of, Own, Part, Wearer};
+use melee_gx::{readback::{Captured, Ring}, render::Renderer};
+use melee_modes::tu::{mnfigure::Figure, wardrobe::Slot};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
@@ -205,8 +209,23 @@ static GAME: SysStatic<Option<Arc<Game>>> = SysStatic::new(|| None);
 static STRICT: AtomicBool = AtomicBool::new(true);
 /// The title's demo matches use no turn.
 static DEMO: AtomicBool = AtomicBool::new(false);
-/// The lists' ticks on their way to [`tick`]: the game thread's alone.
-static TICKS: SysStatic<Vec<(usize, Of, String, bool)>> = SysStatic::new(Vec::new);
+/// What the lists did, on its way to [`tick`]: the game thread's alone.
+static TICKS: SysStatic<Vec<Tick>> = SysStatic::new(Vec::new);
+enum Tick {
+    /// In a port, a look on or off.
+    Turn(usize, Of, String, bool),
+    /// See [`keep`], [`left`], [`chose`] and [`pose`].
+    Keep(usize),
+    Left(usize),
+    Chose(usize, Door),
+    Posed(Captured),
+}
+/// The pictures of fighters in doors that become portraits: by port, where the renderer draws them; and those it is sending back. The
+/// game thread's alone.
+static POSES: SysStatic<(Vec<(usize, u64)>, Option<Ring>)> = SysStatic::new(Default::default);
+/// No door: the Toy Box's own picture.
+const SHOT_PORT: usize = 4;
+static SHOT: SysStatic<Option<Captured>> = SysStatic::new(|| None);
 /// How often the mods folder was read: the mod page reads it again then.
 static SCANS: AtomicU64 = AtomicU64::new(0);
 
@@ -279,7 +298,8 @@ impl Game {
         let set = self.set();
         let rows = set.order.iter().map(|&i| &set.mods[i]).filter(|m| owned(m)).fold(0, |r, m| r | m.skin_mask);
         let songs = live_mods::on(&set, Kind::Song).flat_map(live_mods::files).collect();
-        let (parts, picks) = (part_choice::have(&self.mods, &set), part_choice::load(&self.mods));
+        let (parts, (picks, mixes)) = (part_choice::have(&self.mods, &set), part_choice::load(&self.mods));
+        let clothes = wardrobe::installed(&self.mods, &set);
         let (banks, menus) = (live_mods::read_all(&set, Kind::Bank, disc), live_mods::read_all(&set, Kind::Menu, disc));
         if rows != 0 || !banks.is_empty() {
             swaps::in_use();
@@ -288,6 +308,7 @@ impl Game {
         (s.rows, s.songs, s.banks, s.menus, s.menus_put) = (rows, songs, banks, menus, None);
         s.list_due |= s.list.is_some();
         let State { parts: known, ticks, .. } = &mut *s;
+        known.closet.found(clothes, mixes);
         known.found(parts, picks, ticks.iter().map(|t| (t.1.as_str(), t.2)));
         SCANS.fetch_add(1, Relaxed);
     }
@@ -352,7 +373,7 @@ impl Game {
     }
 
     fn work(&self, disc: Disc) {
-        let mut turns = HashMap::<usize, Turn>::new();
+        let (mut turns, mut shelf) = (HashMap::<usize, Turn>::new(), Shelf::default());
         let stamp = || std::fs::metadata(self.mods.join("enabled.txt")).and_then(|m| m.modified()).ok();
         let mut seen = stamp();
         loop {
@@ -375,9 +396,18 @@ impl Game {
             } else if let Some((row, id, on)) = s.ticks.pop_front() {
                 drop(s);
                 self.turn(row, id, on);
-            } else if s.parts.due {
+            } else if s.parts.due || s.parts.closet.save {
                 drop(s);
                 self.read_parts(disc);
+            } else if let Some((port, bodies)) = s.parts.closet.show() {
+                drop(s);
+                let figure = shelf.figure(&self.mods, &bodies, disc);
+                self.lock().parts.closet.shown(port, figure);
+            } else if let Some(job) = s.parts.closet.make() {
+                // before the stages' looks: with a new skin the folder is read again, and they are too
+                drop(s);
+                let skin = shelf.make(&self.mods, &job, disc);
+                self.lock().parts.closet.finish(job, skin);
             } else if let Some(&ask) = s.asks.front() {
                 drop(s);
                 let (id, files) = self.pick(ask, &mut turns, disc);
@@ -396,6 +426,9 @@ impl Game {
                 // a tick that came meanwhile is not in it
                 if s.ticks.is_empty() { s.list = Some(all) } else { s.list_due = true }
             } else {
+                if s.parts.closet.shut() {
+                    shelf = Shelf::default();
+                }
                 // the launcher and other games write enabled.txt too
                 let idle = self.cv.wait_timeout(s, Duration::from_secs(1)).is_ok_and(|(_, t)| t.timed_out());
                 if idle && stamp() != seen {
@@ -566,7 +599,137 @@ pub fn parts(fighter: u8, port: usize) -> Option<Arc<Vec<Wearer>>> {
 /// A look of a stage, or of a part in a port, on or off; "" is the disc's.
 pub fn turn_look(port: usize, of: Of, id: &str, on: bool) {
     let _h = SysScope::enter();
-    TICKS.with(|t| t.push((port, of, id.to_string(), on)));
+    TICKS.with(|t| t.push(Tick::Turn(port, of, id.to_string(), on)));
+}
+
+/// Every frame while the wardrobe page of a port is open, before [`parts`]: what its door wears, and the line on the row under
+/// the cursor of a slot's list. A new figure for the door, or what there is to say, comes once.
+pub fn dress(port: usize, ck: i32, costume: u8, tries: Option<(Slot, &str)>) -> Option<Result<Rc<Figure>, String>> {
+    let _h = SysScope::enter();
+    let g = game()?;
+    let mut s = g.s.try_lock().ok()?;
+    s.parts.dress(port, ck, costume);
+    let closet = &mut s.parts.closet;
+    closet.try_on(port, tries);
+    if closet.wants(port) {
+        g.cv.notify_all();
+    }
+    closet.news(port).map(|n| n.map(Loaded::figure))
+}
+
+/// What the fighter in a port's door wears becomes a skin of its own. [`dress`] says so.
+pub fn keep(port: usize) {
+    let _h = SysScope::enter();
+    TICKS.with(|t| t.push(Tick::Keep(port)));
+}
+
+/// The page was left: what was changed becomes a skin, see [`change`].
+pub fn left(port: usize) {
+    let _h = SysScope::enter();
+    TICKS.with(|t| t.push(Tick::Left(port)));
+}
+
+/// The player gave the door this costume.
+pub fn chose(port: usize, ck: i32, costume: u8) {
+    let _h = SysScope::enter();
+    TICKS.with(|t| t.extend(Door::of(ck, costume).map(|d| Tick::Chose(port, d))));
+}
+
+/// What became of the page that a port left.
+pub fn change(port: usize) -> Change {
+    let _h = SysScope::enter();
+    let Some(g) = game() else { return Change::None };
+    // it may have been left just now
+    let Some(mut s) = g.s.try_lock().ok().filter(|_| TICKS.with(|t| t.is_empty())) else { return Change::Busy };
+    s.parts.closet.change(port, &crate::cosmetics_convert::rows, skins_host::pending_skins() > 0)
+}
+
+/// Every frame while a skin is to be made of what the fighter in the door wears. `at`: where the picture of it is, once it stands still;
+/// the new skin gets that for its portrait. The last figure, if it comes only now.
+pub fn pose(port: usize, at: Option<u64>) -> Option<Rc<Figure>> {
+    let _h = SysScope::enter();
+    let g = game()?;
+    let mut s = g.s.try_lock().ok()?;
+    let closet = &mut s.parts.closet;
+    let new = closet.figure(port);
+    if let Some(at) = at.filter(|_| new.is_none() && closet.pose(port)) {
+        POSES.with(|p| p.0.push((port, at)));
+    }
+    new.map(Loaded::figure)
+}
+
+/// The Toy Box's picture: where the renderer draws it, and then the picture itself.
+pub fn shoot(at: u64) {
+    POSES.with(|p| p.0.push((SHOT_PORT, at)));
+}
+
+pub fn shot() -> Option<Captured> {
+    SHOT.with(Option::take)
+}
+
+/// After every present.
+pub fn portraits(r: &Renderer) {
+    POSES.with(|(asked, ring)| {
+        if asked.is_empty() && ring.is_none() {
+            return;
+        }
+        // two for each door: one that waits for a free buffer here would wait for ever
+        let back = ring.get_or_insert_with(|| Ring::new(8));
+        let mut came = Vec::new();
+        for (port, at) in asked.drain(..) {
+            came.extend(r.readback_copy(back, at, port as u32).unwrap_or_default());
+        }
+        came.extend(r.readback_collect(back, false).unwrap_or_default());
+        if back.in_flight() == 0 {
+            *ring = None;
+        }
+        let (mine, doors): (Vec<_>, Vec<_>) = came.into_iter().partition(|p| p.tag == SHOT_PORT as u32);
+        SHOT.with(|s| mine.into_iter().for_each(|p| *s = Some(p)));
+        TICKS.with(|t| t.extend(doors.into_iter().map(Tick::Posed)));
+    });
+}
+
+/// Which mixes stand in for a colour on a port's door, or have no place there: `skins_view::MIXES`. It waits for the worker, which
+/// has the lock only for moments: without its answer another port's mix would be listed.
+pub fn mixes(port: usize, ck: i32) -> Vec<(u8, u8)> {
+    match (game(), usize::try_from(skins_host::ck_to_fk(ck))) {
+        (Some(g), Ok(fighter)) => g.lock().parts.closet.picks(port, fighter, &crate::cosmetics_convert::rows(ck)),
+        _ => Vec::new(),
+    }
+}
+
+/// What a skin is a mix of, by the posts of its pieces; all 0: it is none.
+pub fn posts(skin: &SkinSource) -> [u32; 5] {
+    let _h = SysScope::enter();
+    match game() {
+        Some(g) => g.lock().parts.closet.posts(skin),
+        None => [0; 5],
+    }
+}
+
+/// An online match comes: the mix of the other player, who has `port` in it (from 0), is put together. The outfits it lacks here.
+pub fn theirs(port: u8, ck: u8, posts: [u32; 5]) -> Vec<SkinSource> {
+    let _h = SysScope::enter();
+    let Some(g) = game() else { return Vec::new() };
+    let lacks = g.lock().parts.closet.meet(port as usize + 1, ck as i32, posts);
+    g.cv.notify_all();
+    lacks
+}
+
+/// Every tick until that match's scene: their mix is still on its way. Once it is here, their port wears it.
+pub fn waits_for_theirs() -> bool {
+    let _ = skins_host::drain_pending();
+    let _h = SysScope::enter();
+    let Some(g) = game() else { return false };
+    let Ok(s) = g.s.try_lock() else { return true };
+    let Some((ck, made)) = s.parts.closet.theirs else { return false };
+    let Some(costume) = s.parts.closet.costume(&made, crate::cosmetics_convert::rows(ck), skins_host::pending_skins() > 0) else { return true };
+    if let Some(c) = costume {
+        let mut ports: [Option<SkinSource>; 4] = std::array::from_fn(|i| skins_host::PortOverride(i as i32));
+        ports[made.port - 1] = skins_host::OwnSourceCK(ck, c as i32);
+        skins_host::set_port_override(ports);
+    }
+    false
 }
 
 /// Changes when the mods folder was read again.
@@ -636,8 +799,14 @@ pub fn tick() {
     let _h = SysScope::enter();
     let new: Vec<_> = match g.s.try_lock() {
         Ok(mut s) => {
-            for (port, of, id, on) in TICKS.with(std::mem::take) {
-                s.tick(port, of, id, on);
+            for t in TICKS.with(std::mem::take) {
+                match t {
+                    Tick::Turn(port, of, id, on) => s.tick(port, of, id, on),
+                    Tick::Keep(port) => s.parts.closet.keep(port),
+                    Tick::Left(port) => s.parts.closet.leave(port),
+                    Tick::Chose(port, door) => s.parts.closet.chose(port, &door),
+                    Tick::Posed(picture) => s.parts.closet.posed(picture.tag as usize, picture),
+                }
                 g.cv.notify_all();
             }
             s.ready.iter_mut().filter_map(|r| (!std::mem::replace(&mut r.hinted, true)).then(|| (r.ask, r.files.clone()))).collect()
@@ -1099,6 +1268,39 @@ mod tests {
         // removed on the mod page: gone from the list, and its post can be installed again
         installed::mark_removed(&t.0, &[b.clone()]).unwrap();
         assert_eq!(looks().len(), 2);
+    }
+
+    /// A page that is left with a change: it is written down, and its skin is made. Here it can't be, so the port has the old mix.
+    #[test]
+    fn a_mix_goes_through_the_worker() {
+        use melee_modes::tu::wardrobe::TABLE;
+        let t = Tmp::new("stage-wardrobe");
+        t.put(".looks/parts.json", r#"{"1 Fc mix": "off kings - - - -"}"#);
+        let old = part_choice::load(&t.0).1;
+        let falco = TABLE.outfits.iter().find(|o| o.fighter == 22).unwrap();
+        // the folder says it has the outfit, but its file is gone
+        let source = format!(r#"{{"nucleus_mod":1,"nucleus_file":1,"sha256":"{}"}}"#, skins_host::hex32(&falco.sha256));
+        t.put("skins-nucleus-1/mod.json", &format!(r#"{{"kind":"skin","skin":{{"costumes":[{{"source":{source}}}]}}}}"#));
+        let g = Arc::new(game_of(&t));
+        let mut s = g.lock();
+        s.parts.dress(0, 20, 0);
+        s.tick(0, Of::Part(22, Part::Wear(Slot::Head)), TABLE.lines[falco.line].key.into(), true);
+        s.parts.closet.leave(0);
+        drop(s);
+        std::fs::remove_file(t.0.join(".looks/parts.json")).unwrap();
+        let w = g.clone();
+        let work = std::thread::spawn(move || w.work(&mut |_| None));
+        let written = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            g.lock().parts.closet.shut() && part_choice::load(&t.0).1 == old
+        });
+        let mut s = g.lock();
+        s.parts.dress(0, 20, 0);
+        assert!(!old.is_empty() && written && s.parts.closet.news(0).is_some_and(|n| n.is_err()));
+        s.quit = true;
+        drop(s);
+        g.cv.notify_all();
+        work.join().unwrap();
     }
 
     #[test]

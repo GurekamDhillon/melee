@@ -51,7 +51,7 @@ const BESIDE: Vec3 = Vec3 { x: 7.0, y: 0.0, z: -1.5 };
 /// A figure with its camera, its lights and the picture they make, for one door. The box keeps its address: the engine clears `gobj`
 /// when it destroys the object, and [`pass`] finds the rest by it.
 #[repr(C)]
-pub(super) struct Stand {
+pub struct Stand {
     gobj: *mut HSD_GObj,
     cam: *mut HSD_CObj,
     /// Ambient, then a lamp that moves with the camera.

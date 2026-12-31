@@ -1,12 +1,15 @@
 //! port: the looks lists of the character select: A on a portrait opens the list of that door's skins above
-//! the door (`mnlooks.rs` draws it, `looks.rs` decides), with pages for its effects and the stages. The door's portrait previews the row
-//! under the cursor.
-use super::super::looks::{self, Act, Door, Have, Of, Page, Press, Preview, Room, Tab, Wearer};
+//! the door (`mnlooks.rs` draws it, `looks.rs` decides), with pages for its wardrobe and the stages. The door's portrait previews the
+//! row under the cursor; on the wardrobe's page the fighter itself stands there (`mnfigure.rs`).
+use super::super::looks::{self, Act, Change, Door, Have, Of, Page, Press, Preview, Room, Tab, Wearer};
 use super::super::menu_parts::desc_at;
+use super::super::mnfigure::{Figure, Stand};
 use super::super::mnlooks::{Head, Place, Reader};
 use super::super::nucleus_page::{self, Feed, Net, PageQuery};
+use super::super::wardrobe::{Shot, Slot, TABLE};
 use super::super::{skins_view, slippi_css};
 use super::*;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// An open list, of the port that opened it.
@@ -28,6 +31,10 @@ struct Open {
     pic: Option<Picture>,
     /// The site's picture still to come.
     want: u32,
+    /// The wardrobe's page is open.
+    dressing: bool,
+    /// So many frames, at the most, are left to photograph what is being saved. No press counts until then.
+    saving: u32,
 }
 
 /// An install a door waits for: its fighter, the post, how many costumes there were and what it wore.
@@ -47,12 +54,16 @@ struct Shared {
     stages: Arc<Vec<Wearer>>,
 }
 
+/// More than the wardrobe waits for a portrait.
+const SAVING: u32 = 90;
 /// A list stands in front of the doors, so the camera sees it this much larger.
 const NEARER: f32 = 0.989;
 
 // Plain statics: every list is closed before a match, so no rollback finds anything here.
 static mut LISTS: [Option<Open>; 4] = [const { None }; 4];
 static mut SHARED: Option<Shared> = None;
+/// The fighter in a door: while its wardrobe's page is open, and then until the door wears what was put together there.
+static mut STANDING: [Option<Box<Stand>>; 4] = [const { None }; 4];
 static mut ORDERS: [Option<Ordered>; 4] = [None; 4];
 static mut CANVAS: i32 = -1;
 /// The page each port had open last.
@@ -195,6 +206,8 @@ unsafe fn open(port: usize, d: usize) {
         preview: Preview::Door,
         pic: None,
         want: 0,
+        dressing: false,
+        saving: 0,
     });
     let l = LISTS[port].as_mut().unwrap();
     l.reader.build();
@@ -227,6 +240,7 @@ fn installed() -> Vec<Have> {
 
 unsafe fn close(port: usize, why: &str) {
     let Some(l) = LISTS[port].as_mut() else { return };
+    l.undress();
     // the door shows what it wears again, before the list's picture goes
     mnCharSel_8025DB34(l.door as u8);
     let (gobjs, texts) = l.reader.list.free();
@@ -245,6 +259,7 @@ unsafe fn close(port: usize, why: &str) {
 /// The select ends, with a match, a way back or a reset.
 pub(super) unsafe fn close_all(why: &str) {
     (0..4).for_each(|p| close(p, why));
+    (0..4).for_each(|d| stand_down(d));
 }
 
 pub(super) unsafe fn exit() {
@@ -282,8 +297,84 @@ pub(super) unsafe fn css_frame() {
             busy |= 1 << p; // semantics: allow(below 4)
         }
     }
+    (0..doors()).for_each(|d| standing(d));
     looks::set_busy_ports(busy);
     pictures();
+}
+
+/// The fighter in door `d`, after the lists.
+unsafe fn standing(d: usize) {
+    let list = LISTS.iter().flatten().find(|l| l.door == d);
+    // the page puts the picture in the door itself
+    let mut put = list.is_none_or(|l| l.reader.list.leaving());
+    if !list.is_some_and(|l| l.dressing) {
+        let (Some(h), r) = (nucleus_page::host(), room()) else { return };
+        if r.teams || r.locked {
+            return stand_down(d); // what was put together waits until it can be worn
+        }
+        let is = |ck, costume| fighter_on(d) == Some(ck) && (*door(d)).costume == costume;
+        match (h.change)(d) {
+            Change::Busy => put = false,
+            Change::Coming { ck, was } if is(ck, was) => pose(d, ck, None),
+            Change::Here { ck, was, new } if is(ck, was) => {
+                let (n, picks) = costumes(d as i32);
+                let c = new.unwrap_or_else(|| looks::without(0, n, &picks, &mut |c| free_on(d, c)));
+                if free_on(d, c) {
+                    wear(d, c);
+                }
+                return stand_down(d);
+            }
+            _ => return stand_down(d),
+        }
+    }
+    let Some(s) = STANDING[d].as_mut() else { return };
+    s.step();
+    if put {
+        portrait(d, s.desc());
+    }
+}
+
+/// Who stands in door `d` is `new` from now on, if there is one, and is seen from `at`.
+unsafe fn stand(d: usize, at: Option<Shot>, new: Option<Rc<Figure>>) {
+    let Some(at) = at else { return };
+    if let Some(f) = new {
+        STANDING[d].get_or_insert_with(|| Stand::new(at)).show(&f);
+    }
+    if let Some(s) = STANDING[d].as_mut() {
+        s.look(at);
+    }
+}
+
+/// The same for the portrait of a new skin: the fighter is seen as a whole, and its picture is taken once it stands still. The last figure
+/// can come only now.
+unsafe fn pose(d: usize, ck: i32, new: Option<Rc<Figure>>) {
+    let (Some(h), at) = (nucleus_page::host(), shot(ck, None)) else { return };
+    stand(d, at, new);
+    let last = (h.pose)(d, STANDING[d].as_mut().and_then(|s| s.drawn()));
+    stand(d, at, last);
+}
+
+/// Door `d` has its portrait again.
+unsafe fn stand_down(d: usize) {
+    if let Some(mut s) = STANDING[d].take() {
+        mnCharSel_8025DB34(d as u8); // before the figure's picture goes
+        eprintln!("looks: the fighter left door {}, gobjs {}", d + 1, s.free());
+    }
+}
+
+/// `pic` in place of door `d`'s portrait. Retail's next request puts the door's own back.
+unsafe fn portrait(d: usize, pic: Option<*mut HSD_ImageDesc>) {
+    let Some(pic) = pic else { return };
+    let (mut t, mut area) = (null_mut(), 0);
+    mnCharSel_PcBestTex(skin_portrait_joint(d as i32), &mut t, &mut area, 0);
+    if !t.is_null() {
+        (*t).imagedesc = pic;
+    }
+}
+
+/// From where the fighter in a door is seen. None: one without a wardrobe.
+unsafe fn shot(ck: i32, slot: Option<Slot>) -> Option<Shot> {
+    TABLE.fighters.get(fighter_no(ck) as usize).map(|f| f.shot(slot))
 }
 
 /// New skins in the game, and the site's answer.
@@ -333,12 +424,20 @@ unsafe fn deliver(d: usize, have: &[Have]) {
     let r = room();
     if fighter_on(d) == Some(o.ck) && (*door(d)).costume == o.worn && !r.teams && !r.locked && free_on(d, c) {
         wear(d, c);
+        chose(d, o.ck);
     }
 }
 
 unsafe fn wear(d: usize, c: u8) {
     (*door(d)).costume = c;
     mnCharSel_8025DB34(d as u8);
+}
+
+/// The player gave door `d` what it wears.
+unsafe fn chose(d: usize, ck: i32) {
+    if let Some(h) = nucleus_page::host() {
+        (h.chose)(d, ck, (*door(d)).costume);
+    }
 }
 
 /// A picked skin is worn wherever its colour is. A door can have the bare colour all the same: it came from the last match
@@ -349,8 +448,10 @@ unsafe fn picks_on() {
         return;
     }
     for d in 0..doors() {
-        let Some(ck) = fighter_on(d).filter(|_| kind_of(d) != 3 && AGE >= QUIET[d]) else { continue };
-        if let Some(p) = skins_view::picks(ck).iter().find(|p| p.0 == (*door(d)).costume && free_on(d, p.1)) {
+        // (an open wardrobe goes on with what the door wears)
+        let dressing = LISTS.iter().flatten().any(|l| l.door == d && l.dressing);
+        let Some(ck) = fighter_on(d).filter(|_| kind_of(d) != 3 && AGE >= QUIET[d] && !dressing) else { continue };
+        if let Some(p) = skins_view::picks(d, ck).iter().find(|p| p.0 == (*door(d)).costume && free_on(d, p.1)) {
             wear(d, p.1);
         }
     }
@@ -385,10 +486,11 @@ impl Open {
             self.reader.fold();
             return self.reader.list.gone().then_some("B");
         }
-        if self.reader.list.ready() {
+        if self.reader.list.ready() && self.saving == 0 {
             let turn = (trigger & HSD_PAD_R as u32 != 0) as isize - (trigger & HSD_PAD_L as u32 != 0) as isize;
             let d = self.door;
             if turn != 0 {
+                self.undress();
                 self.tab = self.tab.turn(turn);
                 (TABS[port], self.one) = (self.tab, None);
                 self.fresh();
@@ -406,6 +508,9 @@ impl Open {
             if !b.is_empty() && b != self.broken {
                 (self.broken, self.stale) = (b, true);
             }
+        }
+        if let Some(why) = self.dress() {
+            self.reader.said = why;
         }
         if let Some(parts) = self.new_parts() {
             (self.parts, self.stale) = (parts, true);
@@ -433,15 +538,19 @@ impl Open {
         let host = nucleus_page::host();
         let send = |a| if let Some(h) = host { (h.act)(a) };
         match act {
-            Act::Wear(c) => wear(d, c),
+            Act::Wear(c) => {
+                wear(d, c);
+                chose(d, self.ck);
+            }
             Act::TakeOff => {
-                let worn = (*door(d)).costume;
-                if let (true, Some(drop)) = (skins_view::picks(self.ck).iter().any(|p| p.1 == worn), skins_view::DROP_PICK) {
-                    drop(self.ck, worn);
+                let (worn, (n, mut picks)) = ((*door(d)).costume, costumes(d as i32));
+                if picks.iter().any(|p| p.1 == worn) {
+                    picks.retain(|p| p.1 != worn);
+                    skins_view::drop_pick(self.ck, worn);
                     QUIET[d] = AGE + 60;
                 }
-                let (n, picks) = costumes(d as i32);
                 wear(d, looks::without(skins_view::retail_color(self.ck, worn as i32) as u8, n, &picks, &mut |c| free_on(d, c)));
+                chose(d, self.ck);
             }
             Act::Install(post) => {
                 if self.tab == Tab::Skins {
@@ -469,7 +578,14 @@ impl Open {
                     (h.turn)(d, of, &id, on);
                 }
             }
+            Act::Keep => {
+                if let Some(h) = host {
+                    (h.keep)(d);
+                }
+                (self.saving, self.reader.said) = (SAVING, looks::SAVING.into());
+            }
             Act::Close => {
+                self.undress();
                 self.reader.list.leave();
                 self.show(Preview::Door);
                 hand(port, true);
@@ -480,14 +596,39 @@ impl Open {
 
     /// The page from its first row, or the one that is on.
     unsafe fn fresh(&mut self) {
+        let says = self.dress();
         self.parts = self.new_parts().unwrap_or(self.parts.clone());
         let page = self.page();
         let at = page.start();
         self.reader.open(page, at);
+        self.reader.said = says.unwrap_or_default();
+    }
+
+    /// The wardrobe's page, every frame: the fighter in the door wears what its rows say, and is seen from where the one under the
+    /// cursor shows best. What there is to say.
+    unsafe fn dress(&mut self) -> Option<String> {
+        let host = nucleus_page::host().filter(|_| self.tab == Tab::Wardrobe)?;
+        self.dressing = true;
+        let (d, page, at) = (self.door, &self.reader.page, self.reader.at());
+        let (new, why) = match (host.dress)(d, self.ck, (*door(d)).costume, page.tries(at)) {
+            Some(Err(why)) => (None, Some(why)),
+            new => (new.and_then(Result::ok), None),
+        };
+        let shot = shot(self.ck, page.slot(at));
+        self.saving = if why.is_some() { 0 } else { self.saving.saturating_sub(1) };
+        if self.saving > 0 { pose(d, self.ck, new) } else { stand(d, shot, new) }
+        why
+    }
+
+    /// The wardrobe's page is left: a skin is made of what was changed there, and [`standing`] waits for it.
+    unsafe fn undress(&mut self) {
+        if let (true, Some(h)) = (std::mem::take(&mut self.dressing), nucleus_page::host()) {
+            (h.left)(self.door);
+        }
     }
 
     unsafe fn new_parts(&self) -> Option<Arc<Vec<Wearer>>> {
-        let host = nucleus_page::host().filter(|_| self.tab == Tab::Effects)?;
+        let host = nucleus_page::host().filter(|_| self.tab == Tab::Wardrobe)?;
         // the door is the player's place in the match, whichever pad it has
         (host.parts)(fighter_no(self.ck), self.door).filter(|new| !Arc::ptr_eq(new, &self.parts))
     }
@@ -496,8 +637,12 @@ impl Open {
         let Some(s) = SHARED.as_ref() else { return Page::Skins(Vec::new()) };
         (self.worn, self.stale) = ((*door(self.door)).costume, false);
         match self.tab {
-            Tab::Skins => Page::Skins(looks::looks(fighter_no(self.ck), self.worn, &s.have, &s.feed.rows, &s.feed.states, &self.broken)),
-            Tab::Effects => Page::of(&self.parts, self.one, &s.feed),
+            Tab::Skins => {
+                let (f, picks) = (fighter_no(self.ck), skins_view::picks(self.door, self.ck));
+                let have: Vec<Have> = s.have.iter().filter(|h| h.fighter != f || !picks.contains(&(skins_view::NOWHERE, h.costume))).cloned().collect();
+                Page::Skins(looks::looks(f, self.worn, &have, &s.feed.rows, &s.feed.states, &self.broken))
+            }
+            Tab::Wardrobe => Page::of(&self.parts, self.one, &s.feed),
             Tab::Stages => Page::of(&s.stages, self.one, &s.feed),
         }
     }
@@ -519,11 +664,11 @@ impl Open {
                 }
             }
         }
-        let Some(pic) = self.pic.as_mut() else { return };
-        let (mut t, mut area) = (null_mut(), 0);
-        mnCharSel_PcBestTex(skin_portrait_joint(self.door as i32), &mut t, &mut area, 0);
-        if !t.is_null() {
-            (*t).imagedesc = pic.desc();
-        }
+        let pic = match self.pic.as_mut() {
+            Some(pic) => Some(pic.desc()),
+            None if matches!(p, Preview::Costume(_)) => None,
+            None => STANDING[self.door].as_mut().and_then(|s| s.desc()),
+        };
+        portrait(self.door, pic);
     }
 }

@@ -1392,7 +1392,7 @@ unsafe fn costumes(door_idx: i32) -> (u8, Vec<(u8, u8)>) {
     let ck = (*icon_at(sel as usize)).char_kind;
     match super::skins_view::retail_count(ck as i32) {
         Some(n) if super::looks::shared() => (n as u8, Vec::new()),
-        _ => (ext::gm_GetNumCostumesForCKind(ck), super::skins_view::picks(ck as i32)),
+        _ => (ext::gm_GetNumCostumesForCKind(ck), super::skins_view::picks(door_idx as usize, ck as i32)),
     }
 }
 
@@ -2870,9 +2870,11 @@ pub unsafe extern "C" fn mnCharSel_CursorThink(gobj: *mut HSD_GObj) {
                                             }
                                             if icon_count == MNCS_NUM() {
                                                 mnCharSel_8025FB50(door_i as u8, 0);
+                                                let (n, picks) = costumes(door_i);
                                                 loop {
-                                                    (*door(door_i as usize)).costume = ext::HSD_Randi(costumes(door_i).0 as i32) as u8;
-                                                    if !isDuplicateCostume(door_i) {
+                                                    let c = ext::HSD_Randi(n as i32) as u8;
+                                                    (*door(door_i as usize)).costume = c;
+                                                    if !isDuplicateCostume(door_i) && !picks.contains(&(super::skins_view::NOWHERE, c)) {
                                                         break;
                                                     }
                                                 }

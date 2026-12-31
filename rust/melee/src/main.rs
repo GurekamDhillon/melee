@@ -896,7 +896,7 @@ fn main_inner() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Some("fx-check") => match melee_gx::own_fx::check::run() {
+        Some("fx-check") => match slp_export::check_workshop().and_then(|()| melee_gx::own_fx::check::run()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("FAIL Workshop: {e}");
@@ -1709,5 +1709,6 @@ pub(crate) fn slp_open(path: &str, gdlp: Option<melee_data::gdlp::Identity>) -> 
         slpcheck::arm_match_start(s.seed, s.info.as_ref().filter(|g| g.item_spawn() >= 0).map(|g| g.item_mask()));
         (c.scn, s.seed)
     };
+    crate::slp_export::apply_workshop(&data);
     Ok((pl, scn, seed))
 }

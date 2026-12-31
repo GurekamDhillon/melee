@@ -379,7 +379,9 @@ impl RetailPlay {
             let (mode, n) = g.as_mut()?;
             *n += 1;
             let m = *mode;
-            (!melee_engine::asset::hints_busy() && !crate::stage_looks::reading() || *n >= 30).then(|| (g.take(), m).1)
+            // the other player's mix first: asking puts it on
+            let waits = crate::stage_looks::waits_for_theirs() || melee_engine::asset::hints_busy() || crate::stage_looks::reading();
+            (!waits || *n >= 30).then(|| (g.take(), m).1)
         });
         if let Some(mode) = due {
             if let Some(e) = self.e.as_mut() {

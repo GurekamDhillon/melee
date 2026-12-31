@@ -393,6 +393,7 @@ pub fn at_launch(mods: &Path) {
         let _lock = lock(mods);
         // in this order: an old copy whose new one is gone would come back
         let (tidied, moved) = (super::install::clean_staging(mods), finish_removals(mods));
+        crate::wardrobe::sweep(mods);
         if moved + tidied > 0 {
             eprintln!("mods: {moved} removed (in .removed), {tidied} unfinished install folder(s) cleared");
         }

@@ -1,9 +1,12 @@
 //! port: the in-game Nucleus mod list page: its logic (pure, unit tested). Drawing is in the menu glue, the data comes
 //! from the host ([`Host`]). Nothing here touches the game, the network or the disk.
 
-use super::looks::{Of, Wearer};
+use super::looks::{Change, Of, Wearer};
 use super::menu_parts::Cursor;
+use super::mnfigure::Figure;
+use super::wardrobe::Slot;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 /// Rows on screen.
@@ -260,6 +263,19 @@ pub struct Host {
     pub parts: fn(u8, usize) -> Option<Arc<Vec<Wearer>>>,
     /// A look, by its id, on or off, for a port.
     pub turn: fn(usize, Of, &str, bool),
+    /// Every frame while a port's wardrobe page is open, before `parts`: the character and the costume of its door, and the piece it
+    /// tries on. A new figure for the door, or what there is to say, comes once.
+    pub dress: fn(usize, i32, u8, Option<(Slot, &str)>) -> Option<Result<Rc<Figure>, String>>,
+    /// What the fighter wears there becomes a skin of its own; `dress` says so.
+    pub keep: fn(usize),
+    /// That page was left; and then every frame: what became of it.
+    pub left: fn(usize),
+    pub change: fn(usize) -> Change,
+    /// Every frame while a new skin is coming: where the picture of the fighter in the door is, once it stands still, for the skin's
+    /// portrait. The last figure, if it comes only now.
+    pub pose: fn(usize, Option<u64>) -> Option<Rc<Figure>>,
+    /// The player gave a port's door this costume.
+    pub chose: fn(usize, i32, u8),
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();

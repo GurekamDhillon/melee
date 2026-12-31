@@ -15,6 +15,7 @@
 //!   confirmed frames only;
 //! - other netplay exports from its `.mrpl` playback (`play_net`).
 
+use melee_engine::skins_host::{OwnSourceCK, ShownSourceCK};
 use std::ffi::c_void;
 
 const V: [u8; 4] = [3, 18, 0, 0];
@@ -74,6 +75,8 @@ struct Match {
     session_started: bool,
     /// the metadata `skins` key: (port 1-4, identity) of each port whose shown costume is a shareable sourced skin
     skins: Vec<(u8, melee_engine::skins_host::SkinSource)>,
+    workshop: [Option<String>; 4],
+    mixes: Vec<(u8, [u32; 5])>,
 }
 
 pub struct Exporter {
@@ -335,15 +338,15 @@ fn ub_i64(o: &mut Vec<u8>, v: i64) {
     o.extend_from_slice(&v.to_be_bytes());
 }
 
-/// The ports whose shown costume at Game Start is a shareable sourced skin (the player's own pick, a peer's skin shown
-/// here, an override): (port 1-4, identity).
-fn shown_skins(sm: &melee_types::StartMeleeData) -> Vec<(u8, melee_engine::skins_host::SkinSource)> {
+/// What `of` says of a costume of a character, for the ones the ports show at Game Start (the player's own pick, a peer's
+/// skin shown here, an override): (port 1-4, that).
+fn shown<T>(sm: &melee_types::StartMeleeData, of: impl Fn(i32, i32) -> Option<T>) -> Vec<(u8, T)> {
     sm.players
         .iter()
         .enumerate()
         .take(4)
         .filter(|(_, p)| p.slot_type != 3)
-        .filter_map(|(i, p)| melee_engine::skins_host::ShownSourceCK(p.ckind as i32, p.color as i32).map(|s| (i as u8 + 1, s)))
+        .filter_map(|(i, p)| of(p.ckind as i32, p.color as i32).map(|s| (i as u8 + 1, s)))
         .collect()
 }
 
@@ -375,6 +378,124 @@ pub(crate) fn write_skins_key(o: &mut Vec<u8>, skins: &[(u8, melee_engine::skins
         o.push(b'}');
     }
     o.push(b']');
+}
+
+/// The metadata `mixes` key, for the ports that show a mix of our outfits: arrays of six i32, the port (1-4) and the Nucleus
+/// post of the outfit in each slot of the wardrobe (0: the fighter's own).
+fn write_mixes_key(o: &mut Vec<u8>, mixes: &[(u8, [u32; 5])]) {
+    if mixes.is_empty() {
+        return;
+    }
+    ub_key(o, "mixes");
+    o.push(b'[');
+    for (port, posts) in mixes {
+        o.push(b'[');
+        ub_i32(o, *port as i32);
+        posts.iter().for_each(|p| ub_i32(o, *p as i32));
+        o.push(b']');
+    }
+    o.push(b']');
+}
+
+/// A .slp's metadata `mixes` key as [`write_mixes_key`] writes it, up to the first thing that isn't.
+pub fn mixes_of(slp: &[u8]) -> Vec<(u8, [u32; 5])> {
+    let key = b"U\x05mixes[";
+    let Some(at) = slp.windows(key.len()).rposition(|w| w == key) else { return Vec::new() };
+    let mix = |b: &[u8]| {
+        let (b, end) = b.strip_prefix(b"[")?.split_at(30);
+        let mut n = [0; 6];
+        for (n, b) in n.iter_mut().zip(b.chunks(5)) {
+            *n = u32::from_be_bytes(b.strip_prefix(b"l")?.try_into().ok()?);
+        }
+        let [port, posts @ ..] = n;
+        (end == b"]" && (1..=4).contains(&port)).then_some((port as u8, posts))
+    };
+    slp[at + key.len()..].chunks_exact(32).map_while(mix).collect()
+}
+
+/// FX1 in ordinary UBJSON strings; their content is capped independently for every port.
+fn write_workshop(o: &mut Vec<u8>, ports: &[Option<String>; 4]) {
+    if ports.iter().all(Option::is_none) {
+        return;
+    }
+    ub_key(o, "workshopFx");
+    o.push(b'[');
+    for port in ports {
+        if let Some(fx) = port {
+            o.push(b'S');
+            ub_i32(o, fx.len() as i32);
+            o.extend_from_slice(fx.as_bytes());
+        } else {
+            o.push(b'Z');
+        }
+    }
+    o.push(b']');
+}
+
+fn workshop_of(slp: &[u8]) -> [Option<String>; 4] {
+    use melee_data::slp_conform::{metadata_of, Ub};
+    let mut ports = [const { None }; 4];
+    if let Some(Ub::Obj(keys)) = metadata_of(slp) {
+        if let Some((_, Ub::Arr(entries))) = keys.into_iter().find(|(key, _)| key == "workshopFx") {
+            if entries.len() == ports.len() {
+                for (port, entry) in ports.iter_mut().zip(entries) {
+                    if let Ub::Str(fx) = entry {
+                        if fx.len() <= melee_net::slippi::MAX_WORKSHOP_BYTES {
+                            *port = Some(fx);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ports
+}
+
+pub fn apply_workshop(slp: &[u8]) {
+    let ports = workshop_of(slp);
+    melee_engine::own_fx::begin_match(ports.each_ref().map(|p| p.as_deref()), None);
+}
+
+/// Disc-free integration check for the FX1 wire, the Slippi metadata, and per-port fallback.
+pub fn check_workshop() -> Result<(), String> {
+    use melee_engine::own_fx::{clear_match, recorded_effects};
+    use melee_gx::own_fx::cards::encode_seed;
+    use melee_net::slippi::{SkinsMsg, MAX_WORKSHOP_BYTES};
+
+    let kind = melee_types::Ft_Kind_Fox;
+    let first = format!("1:{kind}:-,234cd43437b2b64544f2a204,-,-,-,-,-");
+    let payload = |seed: &str| format!("{first}:{seed},,,,");
+    let blue = payload(&encode_seed("fx 1\ndisk 0.4\nfill back 1 1")?);
+    // A synthetic comment puts this valid seed above the ENet MTU.
+    let green = payload(&encode_seed(&format!("fx 1\ndisk 0.8\nfill back 1 1\n# {}", "a".repeat(6000)))?);
+    crate::skin_exchange::check_workshop_link(&blue, &green)?;
+    let invalid = payload(&format!("FX1:{}", "61".repeat(8193)));
+    let fallback = format!("{}:,,,,", first.replace("d434", "d404"));
+    let msg = SkinsMsg { version: 2, port: 1, character: 2, colour: 0, skin: None, mix: [7, 0, 0, 0, 0], fx: Some(green.clone()) };
+    let wire = msg.encode();
+    if SkinsMsg::decode(&wire) != Some(msg.clone())
+        || SkinsMsg::decode(&wire[..wire.len() - 1]).is_none_or(|m| m.fx.is_some() || m.mix != msg.mix) {
+        return Err("FX1 must round-trip without changing the legacy skin data".into());
+    }
+
+    let file = |ports| {
+        let mut slp = b"{U\x03raw[$U#l\0\0\0\x01\x35U\x08metadata{".to_vec();
+        write_workshop(&mut slp, &ports);
+        slp.extend_from_slice(b"}}");
+        slp
+    };
+    let normal = file([Some(blue.clone()), Some(green.clone()), Some(invalid), Some("x".repeat(MAX_WORKSHOP_BYTES + 1))]);
+    apply_workshop(&normal);
+    let restored = std::array::from_fn(|i| recorded_effects(i as u8, 2));
+    // A legacy replay opens after the custom one without carrying its ports over.
+    apply_workshop(&file([None, None, None, None]));
+    let clean = (0..4).all(|i| recorded_effects(i, 2).is_none());
+    clear_match();
+    if restored != [Some(blue), Some(green), Some(fallback), None] || !clean {
+        return Err("FX1 replay ports, invalid-program fallback or cleanup did not round-trip".into());
+    }
+    println!("PASS FX1 wire, replay metadata, per-port isolation and fallback");
+    Ok(())
 }
 
 /// A .slp's metadata `skins` key (this port's own), parsed strictly: (port 1-4, identity). Empty for a file without it
@@ -557,8 +678,12 @@ impl Exporter {
             *p = gi[0x61 + 0x24 * i] != 3;
         }
         let timed = gi[0] & 3 == 2;
+        let mix = |ck, color| OwnSourceCK(ck, color).map(|s| crate::stage_looks::posts(&s)).filter(|p| *p != [0; 5]);
+        let workshop = std::array::from_fn(|i| {
+            present[i].then(|| melee_engine::own_fx::recorded_effects(i as u8, sm.players[i].ckind as u8)).flatten()
+        });
         self.ids = ids;
-        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false, skins: shown_skins(sm) });
+        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false, skins: shown(sm, ShownSourceCK), mixes: shown(sm, mix), workshop });
         // a ladder set's game: the local port's skin report (skin_report.rs, amendment A7 §1), queued for the ladder
         // thread; nothing here touches the network
         let set = crate::ladder_client::current_set();
@@ -682,8 +807,10 @@ impl Exporter {
             ub_key(&mut o, "simView");
             ub_str(&mut o, &melee_engine::view::encode_sim_view(v));
         }
-        // the skins shown (skins everywhere Task 7; our own key, Slippi readers skip it): omitted when none
+        // the skins shown (skins everywhere Task 7; our own keys, Slippi readers skip them): omitted when none
         write_skins_key(&mut o, &m.skins);
+        write_workshop(&mut o, &m.workshop);
+        write_mixes_key(&mut o, &m.mixes);
         ub_key(&mut o, "playedOn");
         ub_str(&mut o, &self.played_on);
         o.push(b'}');
@@ -1139,7 +1266,7 @@ pub fn recorded_frames() -> Option<(u32, i32)> {
 #[cfg(test)]
 mod game_number_tests {
     use super::game_number;
-    use super::{skins_of, ub_key, ub_str, write_skins_key};
+    use super::{mixes_of, skins_of, ub_key, ub_str, write_mixes_key, write_skins_key};
 
     // ---- the metadata `skins` key (skins everywhere Task 7) ----
 
@@ -1262,6 +1389,24 @@ mod game_number_tests {
             assert_eq!(std::fs::read_to_string(t.0.join("enabled.txt")).unwrap(), on);
             assert_eq!(t.0.join(&id).exists(), off);
         }
+    }
+
+    #[test]
+    fn mixes_go_in_and_come_out_beside_the_skins() {
+        let mixes = [(1, [17739, 0, 0, 17735, 0]), (4, [0, 17740, 0, 0, 0])];
+        let (mut both, mut none) = (Vec::new(), Vec::new());
+        write_skins_key(&mut both, &[(2, src(3, true))]);
+        write_mixes_key(&mut both, &mixes);
+        write_mixes_key(&mut none, &[]);
+        let (f, _) = file_with(&both);
+        assert_eq!((mixes_of(&f), skins_of(&f)), (mixes.to_vec(), vec![(2, src(3, true))]));
+        assert!(melee_data::slp::parse(&f, false).is_ok_and(|p| p.info.is_some()), "the stock reader takes the file");
+        assert!(none.is_empty() && mixes_of(&file_with(&none).0).is_empty());
+        // damaged: a port that there isn't, and a file that ends in the middle
+        let mut k = Vec::new();
+        write_mixes_key(&mut k, &[mixes[0], (5, [17739; 5]), mixes[1]]);
+        assert_eq!(mixes_of(&file_with(&k).0), mixes[..1]);
+        assert!(mixes_of(&k[..30]).is_empty());
     }
 
     /// The Dec 6 ladder test: a Direct set's second game (index 1) carried game number 1 again.

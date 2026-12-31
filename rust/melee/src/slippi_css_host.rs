@@ -660,9 +660,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             LAST_PICK.with(|p| *p = Some((ck, color)));
             let (wire_color, own) = crate::skin_exchange::at_lock(ck, color);
             crate::skin_exchange::own_to_env(own.as_ref());
-            if cl.peer_is_ours(melee_net::slippi::FEAT_SKINS) {
-                crate::skin_exchange::send_ours(&mut cl, p.local_port, ck, wire_color, own.as_ref());
-            }
+            crate::skin_exchange::send_ours(&mut cl, p.local_port, ck, wire_color, own.as_ref());
             mine_sel = Selections {
                 character_id: ck,
                 character_color: wire_color,

@@ -19,6 +19,10 @@ pub static mut NAME: Option<fn(i32, i32) -> Option<&'static str>> = None;
 pub static mut ONLINE_SAFE: Option<fn(i32, i32) -> bool> = None;
 /// melee cosmetics_convert.rs, by external character: (retail colour, the costume that takes its place).
 pub static mut PICKS: Option<fn(i32) -> Vec<(u8, u8)>> = None;
+/// melee stage_looks.rs, by port and external character: the same of the wardrobe's mixes. Every one is in it.
+pub static mut MIXES: Option<fn(usize, i32) -> Vec<(u8, u8)>> = None;
+/// The colour of a mix that isn't this port's: it takes no place, and no list has it.
+pub const NOWHERE: u8 = 0xFF;
 /// The player took a picked costume off.
 pub static mut DROP_PICK: Option<fn(i32, u8)> = None;
 /// The old skins that could not become slots: (name, reason).
@@ -34,8 +38,23 @@ pub fn generation() -> u64 {
     unsafe { GENERATION }.map_or(0, |f| f())
 }
 
-pub fn picks(ck: i32) -> Vec<(u8, u8)> {
+/// (retail colour, the costume that takes its place on a port's door), and what is [`NOWHERE`].
+pub fn picks(port: usize, ck: i32) -> Vec<(u8, u8)> {
+    let mut picks = unsafe { MIXES }.map_or(Vec::new(), |f| f(port, ck));
+    let taken = picks.iter().any(|p| p.0 == 0);
+    picks.extend(old_picks(ck).into_iter().filter(|p| p.0 != 0 || !taken));
+    picks
+}
+
+fn old_picks(ck: i32) -> Vec<(u8, u8)> {
     unsafe { PICKS }.map_or(Vec::new(), |f| f(ck))
+}
+
+/// The player took `costume` off, which may have been a picked one.
+pub fn drop_pick(ck: i32, costume: u8) {
+    if let Some(drop) = unsafe { DROP_PICK }.filter(|_| old_picks(ck).iter().any(|p| p.1 == costume)) {
+        drop(ck, costume);
+    }
 }
 
 /// The fighter's own (retail) costume count, from the game's table (`lbl_803D51A0[ckind][0]`); None past the cast.

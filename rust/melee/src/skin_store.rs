@@ -10,7 +10,8 @@
 //!   mismatch without a download), then the counted download (`/mods/{m}/download?file={f}`) once per machine, GET only,
 //!   the User-Agent `nucleus::http::user_agent()`. 404 / 410 = removed; 429 / 5xx = busy (no retry loop here: the caller
 //!   tries again later, after `retry_after`); no answer = offline. A download that is a ZIP is searched for the member
-//!   with the hash. `MELEE_NUCLEUS_API` names a loopback fixture for tests (nucleus::http's allow-list).
+//!   with the hash. A file without a download of its own comes out of the post's archive, which stays in the cache
+//!   (`<cache>/posts/<m>.dat`). `MELEE_NUCLEUS_API` names a loopback fixture for tests (nucleus::http's allow-list).
 //! * Partner (the desktop's amendment, Dec 12): a skin may name a partner file (`partner_file` + `partner_sha256`:
 //!   Ice Climbers' Nana, Zelda's Sheik). The two are ONE unit: fetched, verified and installed together, or not at
 //!   all. Popo and Zelda skins without one are refused; a partner on any other fighter is refused.
@@ -49,9 +50,10 @@ pub struct NucleusFile {
     pub csp_url: String,
     /// The stock icon's picture (the post's `stock_url`), "" for none.
     pub stock_url: String,
-    /// The file is in the post's public `files` list. Some posts list only part of their archive there (the GPU box's
-    /// Dec 12 finds: 16054/12127, 16284/12665 and /12669, 16421/13008, 16969/14731); such a file id answers 404 on its
-    /// own download and is taken from the post's archive by its hash ([`Store::fetch`]).
+    /// The file is in the post's public `files` list, with a download of its own. Some posts list only part of their
+    /// archive there (the GPU box's Dec 12 finds: 16054/12127, 16284/12665 and /12669, 16421/13008, 16969/14731), and a
+    /// pack's files (ours: 17732 to 17740) have no address there; such a file id answers 404 on its own download and is
+    /// taken from the post's archive by its hash ([`Store::fetch`]).
     pub listed: bool,
 }
 
@@ -88,6 +90,8 @@ pub struct Store {
     pub cache: PathBuf,
     pub mods: Option<PathBuf>,
     pub cache_mb: u64,
+    /// Asked while something is read from the network: true stops that.
+    pub stop: fn() -> bool,
 }
 
 /// The mods folder (`MELEE_MODS_DIR` / `mods_dir=`), None when unset.
@@ -131,7 +135,7 @@ impl Store {
             None => mods.clone().map_or_else(cache_dir, |m| m.join(".skins").join("cache")),
         };
         let cache_mb = std::env::var("MELEE_SKIN_CACHE_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(500);
-        Store { api: api.trim_end_matches('/').to_string(), cache, mods, cache_mb }
+        Store { api: api.trim_end_matches('/').to_string(), cache, mods, cache_mb, stop: || false }
     }
 
     /// `<cache>/<hex[0..2]>/<hex>.dat`.
@@ -141,7 +145,7 @@ impl Store {
     }
 
     fn get(&self, url: &str, caps: &HttpCaps) -> http::Resp {
-        http::get(url, caps, &mut |_, _| false)
+        http::get(url, caps, &mut |_, _| (self.stop)())
     }
 
     /// `GET {api}/mods/{m}`: file `f`'s record.
@@ -166,7 +170,7 @@ impl Store {
             return Ok(NucleusFile { title: s(post, "title"), author: s(post, "author"), page_url: s(post, "page_url"), listed: false, ..Default::default() });
         };
         Ok(NucleusFile {
-            listed: true,
+            listed: !catalog::zip_only(file),
             title: s(post, "title"),
             author: s(post, "author"),
             page_url: s(post, "page_url"),
@@ -202,17 +206,25 @@ impl Store {
         if info.size.is_some_and(|n| n > HTTP_NUCLEUS_FILE.max_body as u64) {
             return Err(FetchError::TooBig);
         }
-        // a listed file: its own counted download; an unlisted one: the post's archive (one counted download of the
-        // post), the member with the hash taken out of it
-        let url = if info.listed {
-            catalog::download_url(&self.api, m, f)
-        } else {
-            eprintln!("skins: {label}: file {f} is not in post {m}'s public file list: taken from the post's archive");
-            catalog::download_url(&self.api, m, 0)
+        // a listed file: its own counted download; any other: the member with the hash out of the post's archive (one
+        // counted download of the post, kept for its other files)
+        let archive = self.cache.join("posts").join(format!("{m}.dat"));
+        let kept = || pick(melee_core::inlimits::read_capped(&archive, HTTP_NUCLEUS_FILE.max_body).ok()?, sha);
+        let dat = match (!info.listed).then(kept).flatten() {
+            Some(dat) => {
+                touch(&archive);
+                dat
+            }
+            None => {
+                let r = self.get(&catalog::download_url(&self.api, m, if info.listed { f } else { 0 }), &HTTP_NUCLEUS_FILE);
+                status(&r)?;
+                if !info.listed {
+                    eprintln!("skins: {label}: file {f} has no download of its own: taken from the archive of post {m}");
+                    write_atomic(&archive, &r.body).map_err(FetchError::Offline)?;
+                }
+                pick(r.body, sha).ok_or_else(|| FetchError::Mismatch(format!("the download of file {f} does not hash to its sha256")))?
+            }
         };
-        let r = self.get(&url, &HTTP_NUCLEUS_FILE);
-        status(&r)?;
-        let dat = pick(r.body, sha).ok_or_else(|| FetchError::Mismatch(format!("the download of file {f} does not hash to its sha256")))?;
         write_atomic(&p, &dat).map_err(FetchError::Offline)?;
         let prov = format!(
             "{{\"nucleus_mod\": {m}, \"nucleus_file\": {f}, \"title\": {}, \"author\": {}, \"page_url\": {}, \"character\": {}, \"colour\": {}, \"csp_url\": {}, \"stock_url\": {}, \"fetched_at\": {}}}\n",
@@ -265,8 +277,11 @@ impl Store {
             (None, None) => self.info(src.nucleus_mod, src.nucleus_file).map(|i| (i.csp_url, i.stock_url)).unwrap_or_default(),
             _ => (pstr("csp_url"), pstr("stock_url")),
         };
-        let prov = Provenance { title: pstr("title"), author: pstr("author"), page_url: pstr("page_url") };
+        let prov = Provenance { title: pstr("title"), author: pstr("author"), page_url: pstr("page_url"), ..Default::default() };
         let (csp, stock) = (self.art(&urls.0, &src.short(), "portrait"), self.art(&urls.1, &src.short(), "stock icon"));
+        if (self.stop)() {
+            return Err("stopped before it had its pictures".into());
+        }
         let (dir, fk, like) = write_mod(&mods, src, &prov, &dat, partner.as_deref(), csp.as_deref(), stock.as_deref(), &|_| Ok(()))?;
         melee_engine::skins_host::queue_session_skin(melee_engine::skins_host::SkinMod { id: mod_id(src), payload: dir.join("files"), dir });
         Ok((fk, like))
@@ -355,6 +370,8 @@ pub struct Provenance {
     pub title: String,
     pub author: String,
     pub page_url: String,
+    /// What a wardrobe mix is made of (wardrobe/mod.rs), empty for any other skin.
+    pub mix: String,
 }
 
 fn status(r: &http::Resp) -> Result<(), FetchError> {
@@ -477,8 +494,9 @@ pub(crate) fn partner_of(f: usize) -> Option<usize> {
 /// One unit: Popo and Zelda skins need their partner file (Nana / Sheik, the same colour slot), named in `src` and
 /// matching its hash; a partner on any other fighter is refused. `csp` / `stock`: the skin's portrait and stock icon
 /// as the Nucleus media host serves them (PNG); each is fitted and encoded as a `.gxtex` (skin_art.rs) beside the DAT
-/// and named by the costume's `csp` / `stock` keys. A picture that cannot be converted is left out (default art, one
-/// log line); it never fails the install. Returns (mod folder, fk, like).
+/// and named by the costume's `csp` / `stock` keys (a `.gxtex` is taken as it is). A picture that cannot be converted is
+/// left out (default art, one log line); it never fails the install. A wardrobe mix has a folder name of its own.
+/// Returns (mod folder, fk, like).
 pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], partner: Option<&[u8]>, csp: Option<&[u8]>, stock: Option<&[u8]>, gate: crate::nucleus::install::Gate) -> Result<(PathBuf, i32, i32), String> {
     if melee_data::sysfiles::sha256(dat) != src.sha256 {
         return Err(format!("{}: the bytes do not hash to the skin's sha256", src.short()));
@@ -514,10 +532,10 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
         }
         (Some(pf), _, _) => return Err(format!("{}: {} skins come with their {} file (one unit)", src.short(), f.label, catalog::FIGHTERS[pf].label)),
     };
-    let id = mod_id(src);
-    let dir = mods.join(&id);
     // the payload paths are mounted over the disc by path: each skin's own folder, so two skins never collide
     let key = install_key(src);
+    let id = if prov.mix.is_empty() { mod_id(src) } else { crate::wardrobe::folder(src) };
+    let dir = mods.join(&id);
     let rel = format!("skins/{key}/skin.dat");
     let prel = format!("skins/{key}/partner.dat");
     let pjson = pjson.replace("skins/partner.dat", &prel);
@@ -532,7 +550,7 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     let mut art: Vec<(String, Vec<u8>)> = Vec::new();
     for (key, png, size, what) in [("csp", csp, crate::skin_art::CSP_SIZE, "portrait"), ("stock", stock, crate::skin_art::STOCK_SIZE, "stock icon")] {
         let rel = format!("skins/{key_}/{key}.gxtex", key_ = install_key(src));
-        let made = match png.map(|p| crate::skin_art::png_to_gxtex(p, size)) {
+        let made = match png.map(|p| if p.starts_with(b"GXTX") { Ok(p.to_vec()) } else { crate::skin_art::png_to_gxtex(p, size) }) {
             Some(Ok(g)) => Some(g),
             Some(Err(e)) => {
                 eprintln!("skins: {}: the {what} is not carried ({e})", src.short());
@@ -541,7 +559,7 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
             None => None,
         };
         // a reinstall whose picture could not be had this time keeps the one the skin already carries
-        let kept = || std::fs::read(mods.join(mod_id(src)).join("files").join(&rel)).ok().filter(|g| g.len() >= 64 && g.starts_with(b"GXTX"));
+        let kept = || std::fs::read(dir.join("files").join(&rel)).ok().filter(|g| g.len() >= 64 && g.starts_with(b"GXTX"));
         match made.or_else(kept) {
             Some(g) => {
                 cos += &format!(", \"{key}\": {}", catalog::q(&rel));
@@ -557,8 +575,9 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     }
     cos += "}}";
     let target = melee_script::geno::registry::VANILLA.iter().find(|v| v.0 == f.pl).map(|v| v.1).ok_or_else(|| format!("{} is not a skin target", f.label))?;
+    let mix = if prov.mix.is_empty() { String::new() } else { format!(" \"mix\": {},", catalog::q(&prov.mix)) };
     let json = format!(
-        "{{\"kind\": \"skin\", \"name\": {}, \"version\": \"{}\", \"author\": {}, \"homepage\": {},\n \"skin\": {{\"format\": 1, \"target\": {{\"retail\": {}}}, \"costumes\": [{cos}]}}}}\n",
+        "{{\"kind\": \"skin\", \"name\": {}, \"version\": \"{}\", \"author\": {}, \"homepage\": {},{mix}\n \"skin\": {{\"format\": 1, \"target\": {{\"retail\": {}}}, \"costumes\": [{cos}]}}}}\n",
         catalog::q(&name),
         src.short(),
         catalog::q(&prov.author),
@@ -576,6 +595,7 @@ pub fn write_mod(mods: &Path, src: &SkinSource, prov: &Provenance, dat: &[u8], p
     install::enabled_edit(mods, &[id.clone()], &[]).map_err(|e| install::io_reason(&e))?;
     install::put_dir(mods, &id, &files, gate)?;
     drop(lock);
+    crate::stage_looks::changed(mods); // whoever looked before now missed it
     // the same skin from Nucleus and as a local slot (cosmetics_convert.rs), whichever came last: the local one goes at
     // the next launch
     let [site, local] = ["nucleus", "local"].map(|from| format!("skins-{from}-{key}"));
@@ -855,7 +875,7 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("skin_store_{tag}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("mods")).unwrap();
-        Store { api: mock.base.clone(), cache: root.join("cache"), mods: Some(root.join("mods")), cache_mb: 500 }
+        Store { api: mock.base.clone(), cache: root.join("cache"), mods: Some(root.join("mods")), cache_mb: 500, stop: || false }
     }
 
     fn src(m: i64, f: i64, dat: &[u8]) -> SkinSource {
@@ -881,6 +901,7 @@ pub(crate) mod tests {
         assert_eq!((mock.count(&dl(5001, 1)), mock.count("/api/public/v1/mods/5001")), (1, 1));
         let i = st.info(5001, 1).unwrap();
         assert_eq!((i.title.as_str(), i.colour.as_str(), i.size, i.sha256), ("Test Fox", "Green", Some(dat.len() as u64), Some(s.sha256)));
+        assert_eq!(Store { stop: || true, ..st }.info(5001, 1).err(), Some(FetchError::Offline("stopped".into())));
     }
 
     #[test]
@@ -1257,38 +1278,21 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(mods.join(mod_id(&b)).join(format!("files/skins/{}/partner.dat", install_key(&b)))).unwrap(), n2);
     }
 
-    /// A stored-only ZIP (the post's archive in the mock).
-    fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let (mut out, mut cd) = (Vec::new(), Vec::new());
-        for (n, b) in files {
-            let off = out.len() as u32;
-            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-            out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            out.extend_from_slice(&[0, 0]);
-            out.extend_from_slice(n.as_bytes());
-            out.extend_from_slice(b);
-            cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            cd.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            cd.extend_from_slice(&[0; 12]);
-            cd.extend_from_slice(&off.to_le_bytes());
-            cd.extend_from_slice(n.as_bytes());
-        }
-        let at = out.len() as u32;
-        out.extend_from_slice(&cd);
-        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-        out.extend_from_slice(&[0, 0, 0, 0]);
-        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-        out.extend_from_slice(&(cd.len() as u32).to_le_bytes());
-        out.extend_from_slice(&at.to_le_bytes());
-        out.extend_from_slice(&[0, 0]);
-        out
+    #[test]
+    fn a_wardrobe_mix_has_a_folder_of_its_own() {
+        let mock = Mock::start();
+        let mods = store("mix", &mock).mods.unwrap();
+        let fox = costume("Gr", 24);
+        let s = SkinSource::local(melee_data::sysfiles::sha256(&fox), None);
+        let p = Provenance { mix: "1 Fx - - kings - -".into(), ..Provenance::default() };
+        let icon = [&b"GXTX"[..], &[7; 60]].concat();
+        let (dir, ..) = write_mod(&mods, &s, &p, &fox, None, None, Some(&icon), &|_| Ok(())).unwrap();
+        let key = install_key(&s);
+        assert_eq!(dir, mods.join(format!("skins-mix-{key}")));
+        assert_eq!(std::fs::read(dir.join(format!("files/skins/{key}/stock.gxtex"))).unwrap(), icon, "as it is");
+        assert_eq!(costume_sources(&dir), [Some(s)]);
+        let j = std::fs::read_to_string(dir.join("mod.json")).unwrap();
+        assert!(j.contains(r#""mix": "1 Fx - - kings - -""#), "{j}");
     }
 
     /// The GPU box's Dec 12 find: post 16284 (the real API answer, trimmed: tests/fixtures/nucleus) lists files 12663
@@ -1302,7 +1306,7 @@ pub(crate) mod tests {
         // a synthetic stand-in for the archive member (no real skin file in the repo)
         let falco = costume_of("Falco", "", 30);
         let other = costume_of("Falco", "Bu", 31);
-        mock.route("/api/public/v1/mods/16284/download", 200, &zip(&[("Falco/PlFcBu_Agent.dat", &other), ("Falco/PlFcNr_Agent.dat", &falco)]));
+        mock.route("/api/public/v1/mods/16284/download", 200, &crate::cosmetics_import::zip(&[("Falco/PlFcBu_Agent.dat", &other), ("Falco/PlFcNr_Agent.dat", &falco)]));
         mock.route(&dl(16284, 12663), 200, &other);
         let i = st.info(16284, 12665).unwrap();
         assert!(!i.listed && i.title == "Agent Spacies", "{i:?}");
@@ -1315,6 +1319,15 @@ pub(crate) mod tests {
         // found before any download
         assert!(matches!(st.fetch(&src(16284, 12663, &other)), Err(FetchError::Mismatch(_))));
         assert_eq!(mock.count(&dl(16284, 12663)), 0);
+        // a pack lists its files without an address of their own: one download of it gives them all, a pair too
+        let (popo, nana, marth) = (costume_of("Popo", "", 32), costume_of("Nana", "", 33), costume_of("Mars", "", 34));
+        let files = [1, 2, 3].map(|f| format!(r#"{{"id":{f},"filename":"A/{f}.dat","download_url":null,"file_url":null,"sha256":null,"csp_url":"a/{f}.png"}}"#));
+        mock.route("/api/public/v1/mods/17733", 200, format!(r#"{{"data":{{"id":17733,"title":"Static Hearts","files":[{}]}}}}"#, files.join(",")).as_bytes());
+        mock.route("/api/public/v1/mods/17733/download", 200, &crate::cosmetics_import::zip(&[("A/1.dat", &popo), ("A/2.dat", &nana), ("B/3.dat", &marth)]));
+        let got = st.fetch(&ic_src(17733, &popo, &nana)).unwrap();
+        let more = st.fetch(&src(17733, 3, &marth)).unwrap();
+        assert_eq!([got.dat, got.partner.unwrap(), more.dat].map(|p| std::fs::read(p).unwrap()), [popo, nana, marth]);
+        assert_eq!((mock.count("/api/public/v1/mods/17733/download"), st.info(17733, 1).unwrap().csp_url.as_str()), (1, "a/1.png"));
         // every fixture post parses, and the ids the box saw fail are the unlisted ones
         for (m, f, listed) in [(16054, 12127, false), (16054, 12125, true), (16054, 12122, true), (16284, 12669, false), (16421, 13008, false), (16969, 14731, false), (17331, 15902, true)] {
             let body = match m {

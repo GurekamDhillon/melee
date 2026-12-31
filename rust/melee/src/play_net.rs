@@ -2859,9 +2859,10 @@ impl NetDriver {
         // the skin exchange (skin_exchange.rs): the local player's own skin and the peer's, as the presentation
         // override for the scene launch; the exchange closes here
         {
+            let mine = l.by_port[l.local_port as usize & 1];
             let theirs = l.by_port[l.remote_port as usize & 1];
-            let mods = arg(args, "--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::mods_dir);
-            crate::skin_exchange::at_match_launch(&mut l.cl, l.local_port, (l.remote_port, theirs.character_id, theirs.character_color), crate::skin_exchange::own_from_env(), mods.as_deref());
+            let mods = arg(args, "--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::player_mods_dir);
+            crate::skin_exchange::at_match_launch(&mut l.cl, (l.local_port, mine.character_id), (l.remote_port, theirs.character_id, theirs.character_color), crate::skin_exchange::own_from_env(), mods.as_deref());
         }
         let scn = melee_engine::scenario::Scenario::parse(&format!("mode=vs;at=match;{}", l.scene))?;
         // the room-format scene (the HUD / replay meta only; the boot takes `scn`)

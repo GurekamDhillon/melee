@@ -98,7 +98,7 @@ const PLAIN: HSD_PEDesc = HSD_PEDesc {
     alpha_comp1: 7,
 };
 static SEE_THROUGH: HSD_PEDesc = HSD_PEDesc { flags: PLAIN.flags & !8, r#type: 1, alpha_comp0: 4, alpha_comp1: 4, ..PLAIN };
-static NO_DEPTH: HSD_PEDesc = HSD_PEDesc { flags: PLAIN.flags & !0x28, r#type: 1, alpha_comp0: 4, alpha_comp1: 4, ..PLAIN };
+static NO_DEPTH: HSD_PEDesc = HSD_PEDesc { flags: PLAIN.flags & !0x20, r#type: 1, alpha_comp0: 4, alpha_comp1: 4, ..PLAIN };
 static OPAQUE: HSD_PEDesc = PLAIN;
 
 /// Gives every material below `joint` and beside it these settings; how many joints there are.

@@ -111,11 +111,12 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
     let get = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
     let path = get("--skins").or_else(|| get("--skin-map"));
     let data = melee_data::slp::read_replay(replay).ok();
-    let meta = match (&path, from_metadata, &data) {
-        (None, true, Some(d)) => crate::slp_export::skins_of(d),
-        _ => Vec::new(),
+    let (meta, mixes) = match (&path, from_metadata, &data) {
+        (None, true, Some(d)) => (crate::slp_export::skins_of(d), crate::slp_export::mixes_of(d)),
+        _ => Default::default(),
     };
-    if path.is_none() && meta.is_empty() {
+    let mods = get("--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::player_mods_dir);
+    if path.is_none() && (mods.is_none() || meta.is_empty() && mixes.is_empty()) {
         return None;
     }
     let fetch = fetch && path.is_some();
@@ -145,7 +146,7 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
         let store = crate::skin_store::Store::from_env(Some(mods.clone()));
         let mut ids = Vec::new();
         let explicit = get("--enable").is_some();
-        let ov = resolve(&map, players, fetch, &mut |src, fetch| {
+        let mut ov = resolve(&map, players, fetch, &mut |src, fetch| {
             let id = crate::skin_store::mod_id(src);
             if !mods.join(&id).join("mod.json").is_file() {
                 if !fetch {
@@ -159,6 +160,18 @@ pub fn apply_args_or_metadata(args: &[String], replay: &str, fetch: bool, from_m
             ids.push(id);
             Ok(())
         });
+        let mut disc = crate::stage_looks::disc_of(crate::iso_path(args).ok().as_deref());
+        for (port, posts) in mixes {
+            let (i, port) = (port as usize - 1, port as usize);
+            let Some((ck, _)) = players[i] else { continue };
+            match crate::wardrobe::replayed(&mods, port, ck as i32, posts, &mut disc) {
+                Ok(src) => {
+                    ids.push(crate::wardrobe::folder(&src));
+                    ov[i] = Some(src);
+                }
+                Err(e) => eprintln!("skins: p{port} stays retail: {e}"),
+            }
+        }
         for (i, o) in ov.iter().enumerate() {
             if let Some(s) = o {
                 eprintln!("skins: p{} map {}", i + 1, s.short());

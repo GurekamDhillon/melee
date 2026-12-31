@@ -3,7 +3,8 @@
 //! [`super::skins_view`].
 use super::gm_1A36::{PAD_STICK_DOWN, PAD_STICK_LEFT, PAD_STICK_RIGHT, PAD_STICK_UP};
 use super::nucleus_page::{self, Feed, Net, Status};
-use melee_types::{HSD_PAD_A, HSD_PAD_B, HSD_PAD_DPADDOWN, HSD_PAD_DPADLEFT, HSD_PAD_DPADRIGHT, HSD_PAD_DPADUP};
+use super::wardrobe::{Slot, TABLE};
+use melee_types::{HSD_PAD_A, HSD_PAD_B, HSD_PAD_DPADDOWN, HSD_PAD_DPADLEFT, HSD_PAD_DPADRIGHT, HSD_PAD_DPADUP, HSD_PAD_X};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock};
@@ -101,11 +102,14 @@ pub struct Look {
     pub pic: u32,
 }
 
-/// The skins of `fighter`: the installed ones by name, a pack's by colour; then the posts that bring more, then the
-/// player's own that failed. `have` is every fighter's, because a post can be for several.
+/// The name of the skin that a port put together in the wardrobe.
+pub const MIX: &str = "Wardrobe mix";
+
+/// The skins of `fighter`: the wardrobe's, the installed ones by name, a pack's by colour; then the posts that bring more, then
+/// the player's own that failed. `have` is every fighter's, because a post can be for several.
 pub fn looks(fighter: u8, worn: u8, have: &[Have], posts: &[nucleus_page::Row], states: &HashMap<i64, Status>, broken: &[(String, String)]) -> Vec<Look> {
     let mut mine: Vec<(String, &Have)> = have.iter().filter(|h| h.fighter == fighter).map(|h| (plain_name(h).into(), h)).collect();
-    mine.sort_by_key(|(name, h)| (name.to_lowercase(), h.like, h.costume));
+    mine.sort_by_key(|(name, h)| (name != MIX, name.to_lowercase(), h.like, h.costume));
     let alone = |name: &str| mine.iter().filter(|m| m.0.eq_ignore_ascii_case(name)).count() == 1;
     let mut out: Vec<Look> = mine
         .iter()
@@ -212,6 +216,8 @@ impl Look {
 /// A part of a fighter that can look different.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Part {
+    /// A piece of the costume. Its looks are known by their lines' keys.
+    Wear(Slot),
     /// The slot in the fighter's items.
     Item(u8),
     Trail,
@@ -255,6 +261,7 @@ pub const NEXT_MATCH: &str = "On from your next match. Only you see it.";
 /// Why an effects file is not used online.
 pub const PARTICLES: &str = "its particles can change a match";
 const MORE: &str = "A: get more from Nucleus.";
+const ALL: &str = "A: see all. X: save.";
 const NORMAL: &str = "Always the normal look.";
 const ALWAYS: &str = "Always this look.";
 
@@ -277,14 +284,15 @@ fn rotation(in_use: &[&Own]) -> &'static str {
 }
 
 impl Wearer {
-    fn row(&self, strict: bool) -> Row {
+    fn row(&self, room: &Room) -> Row {
         let n = self.looks.iter().filter(|l| l.on).count();
         let right = match self.of {
             Of::Stage(_) if n == 0 => String::new(),
             Of::Stage(_) => format!("{n} on"),
-            Of::Part(..) => nucleus_page::fit(&self.looks[self.worn()].name, 12),
+            // the slots' own names are short
+            Of::Part(_, part) => nucleus_page::fit(&self.looks[self.worn()].name, if matches!(part, Part::Wear(_)) { 14 } else { 12 }),
         };
-        Row { name: self.name.clone(), right, dim: self.refused(strict).is_some() }
+        Row { name: self.name.clone(), right, dim: self.refused(room).is_some() }
     }
 
     /// The look a part has.
@@ -292,33 +300,41 @@ impl Wearer {
         self.looks.iter().position(|l| l.on).unwrap_or(0)
     }
 
-    /// Why nothing of it can be changed. `strict`: an online select.
-    fn refused(&self, strict: bool) -> Option<String> {
-        (strict && matches!(self.of, Of::Part(_, Part::Bank))).then(|| offline_only(PARTICLES))
+    /// Why nothing of it can be changed.
+    fn refused(&self, room: &Room) -> Option<String> {
+        match self.of {
+            Of::Part(_, Part::Bank) if room.online => Some(offline_only(PARTICLES)),
+            // no skin can be worn in teams; and one piece can cover another's slot
+            Of::Part(_, Part::Wear(_)) => room.teams.then_some(TEAMS).or(self.looks[0].why).map(str::to_string),
+            _ => None,
+        }
     }
 
     /// The line for its row in the list of all.
-    fn line(&self, strict: bool) -> String {
+    fn line(&self, room: &Room) -> String {
         match self.of {
             Of::Stage(_) => {
-                let says = match in_use(&self.looks, strict)[..] {
+                let says = match in_use(&self.looks, room.online)[..] {
                     [l] if !l.id.is_empty() => &l.name,
                     ref l => rotation(l),
                 };
                 format!("{says}\nA: open")
             }
-            Of::Part(_, Part::Bank) => self.refused(strict).unwrap_or(format!("One for every player.\n{MORE}")),
-            Of::Part(..) if self.looks.len() > 1 => format!("Left, Right: change.\n{MORE}"),
-            Of::Part(..) => MORE.into(),
+            Of::Part(_, part) => self.refused(room).unwrap_or(match part {
+                Part::Bank => format!("One for every player.\n{MORE}"),
+                _ if self.looks.len() == 1 => MORE.into(),
+                Part::Wear(_) => format!("Left, Right: change.\n{ALL}"),
+                _ => format!("Left, Right: change.\n{MORE}"),
+            }),
         }
     }
 
     /// The line for look `i`.
-    fn look_line(&self, i: usize, strict: bool) -> String {
+    fn look_line(&self, i: usize, room: &Room) -> String {
         let l = &self.looks[i];
         let stage = matches!(self.of, Of::Stage(_));
-        let says = rotation(&in_use(&self.looks, strict));
-        let first = match (self.press(i, strict), l.why) {
+        let says = rotation(&in_use(&self.looks, room.online));
+        let first = match (self.press(i, room), l.why) {
             (Act::Refuse(why), _) => return why,
             (_, Some(_)) => "OFFLINE ONLY".into(),
             _ if stage && (l.on || l.id.is_empty() && says != ALWAYS) => says.into(),
@@ -336,13 +352,13 @@ impl Wearer {
     }
 
     /// A on look `i`: a stage's goes on or off, a part's in place of the one it has.
-    fn press(&self, i: usize, strict: bool) -> Act {
-        if let Some(why) = self.refused(strict) {
+    fn press(&self, i: usize, room: &Room) -> Act {
+        if let Some(why) = self.refused(room) {
             return Act::Refuse(why);
         }
         let l = &self.looks[i];
         match (self.of, l.why) {
-            (_, Some(why)) if strict => Act::Refuse(offline_only(why)),
+            (_, Some(why)) if room.online => Act::Refuse(offline_only(why)),
             (Of::Part(..), _) if l.on && l.id.is_empty() => Act::Refuse(String::new()),
             _ => Act::Turn(self.of, l.id.clone(), !l.on),
         }
@@ -353,7 +369,7 @@ impl Wearer {
         if room.locked {
             return Act::Refuse(LOCKED.into());
         }
-        if let Some(why) = self.refused(room.online) {
+        if let Some(why) = self.refused(room) {
             return Act::Refuse(why);
         }
         let to = (self.worn() as isize + by).rem_euclid(self.looks.len() as isize) as usize;
@@ -380,7 +396,7 @@ impl Held {
         if self.press(dir.map_or(0, |d| d as u32 + 1)) {
             keys.extend(dir.map(|d| all[d].0));
         }
-        keys.extend([(Key::A, HSD_PAD_A), (Key::B, HSD_PAD_B)].iter().filter(|k| pressed & k.1 as u32 != 0).map(|k| k.0));
+        keys.extend([(Key::A, HSD_PAD_A), (Key::B, HSD_PAD_B), (Key::X, HSD_PAD_X)].iter().filter(|k| pressed & k.1 as u32 != 0).map(|k| k.0));
         keys
     }
 
@@ -416,6 +432,8 @@ pub enum Act {
     Back,
     /// A look of it on or off.
     Turn(Of, String, bool),
+    /// The pieces the fighter wears become a skin of their own.
+    Keep,
     Close,
 }
 
@@ -429,6 +447,8 @@ const LOCKED: &str = "You're locked in.";
 const UNUSABLE: &str = "The game can't use it.";
 const OFFLINE: &str = "Install looks from an offline menu.";
 const TEAMS: &str = "Team colors are on.";
+const BARE: &str = "Nothing to save yet.";
+pub const SAVING: &str = "Saving...";
 
 /// `free`: no other door wears that costume.
 pub fn on_a(l: &Look, room: &Room, free: &dyn Fn(u8) -> bool) -> Act {
@@ -485,11 +505,12 @@ pub fn empty(net: Net) -> &'static str {
 pub enum Tab {
     #[default]
     Skins,
-    Effects,
+    /// The fighter piece by piece, and its effects.
+    Wardrobe,
     Stages,
 }
 
-pub const TABS: [(Tab, &str); 3] = [(Tab::Skins, "SKINS"), (Tab::Effects, "EFFECTS"), (Tab::Stages, "STAGES")];
+pub const TABS: [(Tab, &str); 3] = [(Tab::Skins, "SKINS"), (Tab::Wardrobe, "WARDROBE"), (Tab::Stages, "STAGES")];
 
 impl Tab {
     /// The page `by` places on, round the ends.
@@ -512,6 +533,7 @@ pub enum Page {
 pub enum Key {
     A,
     B,
+    X,
     Up,
     Down,
     Left,
@@ -529,11 +551,13 @@ impl Page {
 
     fn one(w: &Wearer, posts: &[nucleus_page::Row], states: &HashMap<i64, Status>) -> Page {
         let mut w = w.clone();
-        for l in w.looks.iter_mut().filter(|l| l.post > 0) {
+        // the fighter in the door has a piece on
+        for l in w.looks.iter_mut().filter(|l| l.post > 0 && !matches!(w.of, Of::Part(_, Part::Wear(_)))) {
             l.pic = posts.iter().find(|p| p.id == l.post).map_or(0, |p| p.pic);
         }
         let has = |p: &nucleus_page::Row| match w.of {
             Of::Stage(kind) => p.stages & 1 << kind != 0, // semantics: allow(below 64)
+            Of::Part(fighter, Part::Wear(slot)) => w.looks[0].why.is_none() && TABLE.post_has(p.id, fighter as usize, slot),
             Of::Part(fighter, Part::Bank) => p.banks & 1 << fighter != 0, // semantics: allow(below 28)
             Of::Part(fighter, _) => p.parts & 1 << fighter != 0, // semantics: allow(below 28)
         };
@@ -541,6 +565,8 @@ impl Page {
         let state = |id| match (w.of, states.get(&id).filter(here)) {
             // one that waits for a launch is not among the looks
             (Of::Part(_, Part::Bank), Some(s)) => State::Broken(format!("{}.", s.tag())),
+            // it is off, or not all of it is here
+            (Of::Part(_, Part::Wear(_)), Some(_)) => State::Get,
             // which parts a post changes shows only when it is here
             (Of::Part(..), Some(_)) => State::Broken("It leaves this part as it is.".into()),
             _ => site_state(states.get(&id)),
@@ -562,7 +588,7 @@ impl Page {
     pub fn row(&self, i: usize, room: &Room) -> Row {
         match self {
             Page::Skins(l) => l[i].row(),
-            Page::All(a) => a[i].row(room.online),
+            Page::All(a) => a[i].row(room),
             Page::One(w, more) => match w.looks.get(i) {
                 Some(l) => Row { name: l.name.clone(), right: if l.on { "On".into() } else { String::new() }, dim: room.online && l.why.is_some() },
                 None => more[i - w.looks.len()].row(),
@@ -586,8 +612,8 @@ impl Page {
     pub fn line(&self, i: usize, room: &Room, net: Net) -> String {
         match self {
             Page::Skins(l) => l.get(i).map_or(empty(net).into(), |l| line(l, room)),
-            Page::All(a) => a.get(i).map_or(String::new(), |w| w.line(room.online)),
-            Page::One(w, _) if i < w.looks.len() => w.look_line(i, room.online),
+            Page::All(a) => a.get(i).map_or(String::new(), |w| w.line(room)),
+            Page::One(w, _) if i < w.looks.len() => w.look_line(i, room),
             Page::One(w, more) => more.get(i - w.looks.len()).map_or(String::new(), |l| line(l, room)),
         }
     }
@@ -605,14 +631,38 @@ impl Page {
             }
             (Key::B, Page::One(..)) => Act::Back,
             (Key::B, _) => Act::Close,
+            // from any slot's row, and the button has no other use
+            (Key::X, Page::All(a)) if self.slot(i).is_some() => {
+                let bare = (0..a.len()).all(|n| self.slot(n).is_none() || a[n].worn() == 0);
+                let no = [(room.locked, LOCKED), (room.teams, TEAMS), (bare, BARE)].into_iter().find(|n| n.0);
+                no.map_or(Act::Keep, |n| Act::Refuse(n.1.into()))
+            }
+            (Key::X, _) => Act::Move(0),
             (Key::A, Page::Skins(l)) => l.get(i).map_or(nothing, |l| on_a(l, room, free)),
-            (Key::A, Page::All(a)) => a.get(i).map_or(nothing, |w| Act::Open(w.of)),
+            // there is nothing to see in a slot that is covered
+            (Key::A, Page::All(a)) => a.get(i).map_or(nothing, |w| w.looks[0].why.map_or(Act::Open(w.of), |why| Act::Refuse(why.into()))),
             (Key::A, Page::One(w, more)) => match w.looks.get(i) {
                 Some(_) if room.locked => Act::Refuse(LOCKED.into()),
-                Some(_) => w.press(i, room.online),
+                Some(_) => w.press(i, room),
                 None => more.get(i - w.looks.len()).map_or(nothing, |l| on_a(l, room, free)),
             },
         }
+    }
+
+    /// The slot that row `i` is about.
+    pub fn slot(&self, i: usize) -> Option<Slot> {
+        let of = match self {
+            Page::Skins(_) => return None,
+            Page::All(a) => a.get(i)?.of,
+            Page::One(w, _) => w.of,
+        };
+        if let Of::Part(_, Part::Wear(slot)) = of { Some(slot) } else { None }
+    }
+
+    /// The piece on row `i` of a slot's list, which the fighter in the door tries on.
+    pub fn tries(&self, i: usize) -> Option<(Slot, &str)> {
+        let Page::One(w, _) = self else { return None };
+        Some((self.slot(i)?, w.looks.get(i)?.id.as_str()))
     }
 
     /// Where the cursor starts: on what the door wears, on the first look that is on.
@@ -657,6 +707,19 @@ impl Page {
 /// What there is to say about a stage's look that was just installed.
 pub fn on_from(l: &Own) -> String {
     l.why.map_or(NEXT_MATCH.into(), offline_only)
+}
+
+/// What became of what was put together on a wardrobe page, once that was left. It is for a door that still has fighter `ck` in
+/// costume `was`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Change {
+    None,
+    /// Not known in this frame.
+    Busy,
+    /// The skin of it is on its way into the game.
+    Coming { ck: i32, was: u8 },
+    /// Once: the new costume. None: the normal one.
+    Here { ck: i32, was: u8, new: Option<u8> },
 }
 
 /// The skin that `post` put on `fighter` since it had `from` costumes.
@@ -765,11 +828,15 @@ mod tests {
 
     const FOX: u8 = 1;
     const MARTH: u8 = 18;
+    const FALCO: u8 = 22;
     fn have(fighter: u8, costume: u8, post: i64, files: [i64; 2]) -> Have {
         Have { fighter, costume, name: format!("Skin {costume}"), like: 2, colour: "Blue", safe: true, post, files }
     }
     fn post(id: i64, fighters: &[u8], files: &[i64]) -> Row {
         Row { id, title: format!("Post {id}"), author: "Ann".into(), pic: id as u32, fighters: fighters.iter().map(|f| 1 << f).sum(), files: files.into(), ..Row::default() }
+    }
+    fn drawn(name: &str, right: &str, dim: bool) -> super::Row {
+        super::Row { name: name.into(), right: right.into(), dim }
     }
     fn doing(id: i64, state: S) -> HashMap<i64, Status> {
         HashMap::from([(id, Status { state, note: String::new(), mode: false })])
@@ -824,6 +891,7 @@ mod tests {
     const BF: Of = Of::Stage(31);
     const LASER: Of = Of::Part(FOX, Part::Item(0));
     const BANK: Of = Of::Part(FOX, Part::Bank);
+    const HAT: Of = Of::Part(FALCO, Part::Wear(Slot::Head));
     fn wearer(of: Of, looks: &[(&str, bool)]) -> Wearer {
         Wearer { of, name: "It".into(), looks: looks.iter().map(|l| own(l.0, l.1, None)).collect() }
     }
@@ -940,8 +1008,58 @@ mod tests {
     }
 
     #[test]
+    fn a_slot_is_a_row_like_any_part() {
+        let hats = wearer(HAT, &[("", true), ("kings", false)]);
+        let (p, one) = (all(&[hats.clone(), wearer(HAT, &[("", true)]), wearer(LASER, &[("", true)])]), opened(&hats));
+        assert_eq!((press(&p, Key::Right, 0, &ROOM), a(&p, 0, &ROOM), a(&one, 1, &ONLINE)), (Act::Turn(HAT, "kings".into(), true), Act::Open(HAT), Act::Turn(HAT, "kings".into(), true)));
+        assert_eq!([0, 1].map(|i| p.line(i, &ROOM, Net::Ready)), ["Left, Right: change.\nA: see all. X: save.", MORE]);
+        // what the camera looks at, and what the fighter tries on
+        assert_eq!([0, 2].map(|i| (p.slot(i), p.tries(i))), [(Some(Slot::Head), None), (None, None)]);
+        assert_eq!([0, 1, 2].map(|i| one.tries(i)), [Some((Slot::Head, "")), Some((Slot::Head, "kings")), None]);
+        // team colours are a costume of their own
+        let teams = Room { teams: true, ..ROOM };
+        assert_eq!([press(&p, Key::Right, 0, &teams), a(&one, 1, &teams)], [(); 2].map(|_| Act::Refuse(TEAMS.into())));
+        assert_eq!([0, 2].map(|i| (p.line(i, &teams, Net::Ready), p.row(i, &teams).dim)), [(TEAMS.to_string(), true), (MORE.to_string(), false)]);
+    }
+
+    #[test]
+    fn x_keeps_what_is_on() {
+        let (hat, bare, laser) = (wearer(HAT, &[("", false), ("kings", true)]), wearer(HAT, &[("", true)]), wearer(LASER, &[("", false), ("m1", true)]));
+        let (p, none) = (all(&[bare.clone(), hat.clone(), laser.clone()]), all(&[bare, laser]));
+        assert_eq!([0, 1].map(|i| press(&p, Key::X, i, &ONLINE)), [Act::Keep, Act::Keep]);
+        assert_eq!([press(&p, Key::X, 2, &ROOM), press(&opened(&hat), Key::X, 1, &ROOM), press(&Page::Skins(vec![]), Key::X, 0, &IN)], [(); 3].map(|_| Act::Move(0)), "silent");
+        let teams = Room { teams: true, ..ROOM };
+        assert_eq!([press(&p, Key::X, 0, &IN), press(&p, Key::X, 0, &teams), press(&none, Key::X, 0, &ROOM)], [LOCKED, TEAMS, BARE].map(|why| Act::Refuse(why.into())));
+    }
+
+    #[test]
+    fn a_covered_slot_refuses() {
+        const WHY: &str = "Another piece covers it.";
+        let mut w = wearer(HAT, &[("", true)]);
+        (w.looks[0].name, w.looks[0].why) = ("Covered".into(), Some(WHY));
+        let (p, one) = (all(&[w.clone()]), Page::one(&w, &[post(TABLE.lines[0].post, &[], &[])], &HashMap::new()));
+        assert_eq!([a(&p, 0, &ROOM), press(&p, Key::Left, 0, &ROOM), a(&one, 0, &ROOM)], [(); 3].map(|_| Act::Refuse(WHY.into())));
+        assert_eq!((p.line(0, &ROOM, Net::Ready), p.row(0, &ROOM), one.len()), (WHY.into(), drawn("It", "Covered", true), 1));
+    }
+
+    /// Which posts have something for a slot, the table says.
+    #[test]
+    fn our_lines_stand_in_the_slots_they_have() {
+        const REGALIA: i64 = 17737;
+        let posts: Vec<_> = TABLE.lines.iter().map(|l| post(l.post, &[], &[])).chain([post(9, &[FALCO], &[90])]).collect();
+        let open = |slot, looks: &[(&str, bool)], states| Page::one(&wearer(Of::Part(FALCO, Part::Wear(slot)), looks), &posts, &states);
+        let more = |p: &Page| if let Page::One(_, more) = p { more.iter().map(|l| l.post).collect::<Vec<_>>() } else { vec![] };
+        let [head, back] = [Slot::Head, Slot::Back].map(|s| more(&open(s, &[("", true)], HashMap::new())));
+        assert!(head.contains(&REGALIA) && !head.contains(&9) && back.len() > 1 && !back.contains(&REGALIA), "it has nothing for his back");
+        // the piece is here: the fighter wears it, so no picture; and the post is here without it
+        let (here, off) = (open(Slot::Head, &[("", true), ("m17737", false)], HashMap::new()), open(Slot::Head, &[("", true)], doing(REGALIA, S::On)));
+        assert_eq!((more(&here).len(), here.preview(1)), (head.len() - 1, Preview::Door));
+        assert_eq!(a(&off, 1 + head.iter().position(|p| *p == REGALIA).unwrap(), &ROOM), Act::Install(REGALIA));
+    }
+
+    #[test]
     fn three_pages_go_round() {
-        assert_eq!([Tab::Skins, Tab::Effects, Tab::Stages].map(|t| (t.turn(-1), t.turn(1))), [(Tab::Stages, Tab::Effects), (Tab::Skins, Tab::Stages), (Tab::Effects, Tab::Skins)]);
+        assert_eq!([Tab::Skins, Tab::Wardrobe, Tab::Stages].map(|t| (t.turn(-1), t.turn(1))), [(Tab::Stages, Tab::Wardrobe), (Tab::Skins, Tab::Stages), (Tab::Wardrobe, Tab::Skins)]);
     }
 
     const ROOM: Room = Room { online: false, teams: false, locked: false };
@@ -1031,7 +1149,7 @@ mod tests {
         let [up, down, left, right] = [HSD_PAD_DPADUP, HSD_PAD_DPADDOWN, HSD_PAD_DPADLEFT, HSD_PAD_DPADRIGHT].map(|b| b as u32);
         assert_eq!((go(left), go(right), go(up | right), go(PAD_STICK_DOWN as u32)), (vec![Act::Move(-5)], vec![Act::Move(5)], vec![Act::Move(-1)], vec![Act::Move(1)]));
         assert_eq!((go(up | down), go(left | up | down)), (vec![], vec![Act::Move(-5)]));
-        assert_eq!(h.keys(0, HSD_PAD_A as u32 | HSD_PAD_B as u32), [Key::A, Key::B]);
+        assert_eq!(h.keys(0, [HSD_PAD_X, HSD_PAD_A, HSD_PAD_B].iter().sum::<i32>() as u32), [Key::A, Key::B, Key::X]);
     }
 
     #[test]
@@ -1072,6 +1190,9 @@ mod tests {
         assert_eq!(step(2, 1, 7, &picks, &mut |_| true), 3, "the colour under the pick");
         assert_eq!(step(1, 1, 7, &picks, &mut |_| false), 1, "nothing is free");
         assert_eq!(first(7, &[(0, 5)], &mut |_| true), 5);
+        // skin 5 is the port's mix, 6 another port's
+        let mixes = [(0, 5), (super::super::skins_view::NOWHERE, 6)];
+        assert_eq!(([5, 1, 2, 3, 4, 6].map(|at| step(at, 1, 7, &mixes, &mut |_| true)), step(5, -1, 7, &mixes, &mut |_| true)), ([1, 2, 3, 4, 5, 1], 4));
         // taken off: its own colour, unless a pick or another door has it
         assert_eq!((without(3, 7, &picks, &mut |_| true), without(2, 7, &picks, &mut |_| true), without(3, 7, &picks, &mut |c| c != 3)), (3, 0, 0));
     }

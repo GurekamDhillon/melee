@@ -2432,6 +2432,7 @@ impl RetailPlay {
                 self.failed = Some(format!("frame dump: {e}"));
                 self.quit = true;
             }
+            crate::stage_looks::portraits(&p.renderer);
         }
         if let Some(e) = self.presenter.as_ref().and_then(|p| p.renderer.gpu_fault()) {
             self.failed = Some(format!("GPU error, stopping: {e}"));

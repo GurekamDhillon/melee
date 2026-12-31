@@ -26,6 +26,7 @@ pub mod fx;
 pub mod gputime;
 pub mod gxbench;
 pub mod interp;
+pub mod own_fx;
 pub mod readback;
 pub mod render;
 pub mod resources;

@@ -57,7 +57,7 @@ pub(super) static HUB: Screen = Screen {
 pub(super) static COMPACT: Screen = Screen {
     name: "Melee.rs", light: NUCLEUS_SEL, shown: 7,
     head: || MENU.with_borrow(|m| Head::Words(m.folder.and_then(|k| m.entries.get(&k))
-        .map(|e| e.2.label.clone()).unwrap_or_default(), "L-R: Main Menu   B: Back".into())),
+        .map(|e| e.2.label.clone()).unwrap_or_default(), "L: Main Menu   B: Back".into())),
     lines, press: |_, line| unsafe { select(line) }, back: None,
 };
 
@@ -231,7 +231,7 @@ pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
     if mnsettings::asked() {
         MENU.with_borrow_mut(|m| m.returning = false);
         mnsettings::open();
-    } else if kind == MENU_KIND_MAIN as i32 && buttons & (MenuInput_LTrigger | MenuInput_RTrigger) as u32 != 0 {
+    } else if kind == MENU_KIND_MAIN as i32 && buttons & MenuInput_RTrigger as u32 != 0 {
         MENU.with_borrow_mut(|m| { m.folder = None; m.returning = false; });
         mnrows::open(&HUB, 0, 0);
     } else { return false }
@@ -240,42 +240,12 @@ pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
     true
 }
 
-static mut HINT: *mut HSD_Text = core::ptr::null_mut();
-static mut HINT_TEXT: &str = "";
-
 pub(super) unsafe fn hint_free() {
-    if !HINT.is_null() {
-        melee_runtime::tu::sislib::HSD_SisLib_803A5CC4(HINT);
-        HINT = core::ptr::null_mut();
-        HINT_TEXT = "";
-    }
+    super::menu_badge::free();
 }
 
 pub(super) unsafe fn hint_tick() {
-    use super::menu_parts::{text, GOLD};
-    use super::mnnucleus::{COUNT_X, TABS_FONT};
-    let want = if !nucleus_enabled() {
-        None
-    } else if mn_804A04F0.cur_menu as u8 == MENU_KIND_MAIN as u8 {
-        Some(("L-R: Melee.rs", super::mnrows::CYAN))
-    } else if mn_804A04F0.cur_menu as u8 == PLATES {
-        Some(("L-R: Main Menu", GOLD))
-    } else {
-        None
-    };
-    let Some((words, color)) = want else {
-        return hint_free();
-    };
-    if !HINT.is_null() && HINT_TEXT != words {
-        hint_free();
-    }
-    if HINT.is_null() {
-        let t = text(COUNT_X, -8.6 - 16.0 * TABS_FONT, TABS_FONT, color);
-        (*t).default_alignment = 2;
-        melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6B98(t, 0.0, 0.0, Some(words));
-        HINT = t;
-        HINT_TEXT = words;
-    }
+    super::menu_badge::tick();
 }
 
 /// What a menu asks the host to start. The game restarts with it.

@@ -199,7 +199,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     let pick = |a: _MenuInput, b: _MenuInput| on(b) as i32 - on(a) as i32;
     let table = v.s.shown == LINES;
     let hub = super::menu_rows::is_menu(v.s);
-    let shoulder = on(MenuInput_LTrigger) || on(MenuInput_RTrigger);
+    let shoulder = on(MenuInput_LTrigger);
     if hub && on(MenuInput_Back) {
         if let Some(key) = super::menu_rows::parent() {
             sfxBack();

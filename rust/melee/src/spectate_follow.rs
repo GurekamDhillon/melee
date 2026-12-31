@@ -18,7 +18,11 @@
 //! temp dir: [`Feed`]) and the window (the game thread: [`Follow`]) that plays each announced game as `melee play
 //! --replay` plays a live file (slp_play.rs), booting the engine once and moving to the next game with
 //! `Engine::next_vs`. One rendered frame per 60 Hz tick, no interpolation. A log line per state change:
-//! `idle`, `following set E/S`, `set E/S: game N`, `set E/S ended`.
+//! `idle`, `following set E/S`, `set E/S: game N`, `set E/S game N: in picture`, `set E/S ended`.
+//!
+//! Late: the relay sends a game in progress from its start, and it is played from there. More than [`LATE`] behind the
+//! players, its ticks run as fast as they can, undrawn and unheard ([`Follow::catch_up`]), over the dark screen (or the
+//! last picture, in a game already shown); `in picture` is logged at the game's first drawn frame.
 use crate::ladder_api::{self, Base};
 use crate::ladder_relay::LiveSet;
 // the ladder API answers in melee_ladder's Json (the same parser as slippi_mm's)
@@ -45,6 +49,12 @@ const BACKOFF_MIN: Duration = Duration::from_millis(500);
 const BACKOFF_MAX: Duration = Duration::from_secs(8);
 /// After the game's end the last picture stays this many ticks, then the screen goes dark.
 const END_HOLD: u32 = 120;
+/// Frames behind the newest one received at which the playback runs ahead undrawn, and at which it has caught up (the
+/// file grows every 100 ms).
+const LATE: i32 = 60;
+const CAUGHT_UP: i32 = 8;
+/// How long one window tick may spend catching up.
+const CATCH_UP_SLICE: Duration = Duration::from_millis(100);
 /// A live file that has not grown for this long is played to its end (as slp_play's).
 const LIVE_IDLE: Duration = Duration::from_secs(15);
 
@@ -502,6 +512,7 @@ use melee_platform::gfx::Presenter;
 use melee_platform::{run_windowed, Game, PadSystem};
 use winit::window::Window;
 
+/// A game file still growing.
 struct LiveFile {
     len: usize,
     changed: Instant,
@@ -511,6 +522,12 @@ struct LiveFile {
 /// The game being shown.
 struct Playing {
     seq: u64,
+    /// `set E/S game N`, for the log.
+    name: String,
+    /// A frame of it was drawn.
+    shown: bool,
+    /// Catching up with the players ([`Follow::catch_up`]).
+    late: bool,
     path: String,
     live: Option<LiveFile>,
     last_frame: i32,
@@ -572,7 +589,7 @@ impl Follow {
         }
         self.frame = None;
         self.packed = None;
-        self.play = Some(Playing { seq: a.seq, path, live, last_frame, over: a.over, end_age: None });
+        self.play = Some(Playing { seq: a.seq, name: format!("set {} game {}", a.live.arg(), a.game_no), shown: false, late: false, path, live, last_frame, over: a.over, end_age: None });
         Ok(())
     }
 
@@ -582,10 +599,14 @@ impl Follow {
         if pl.frame < pl.r.last {
             return false;
         }
+        let Some(l) = p.live.as_ref() else { return false };
+        l.checked.elapsed() < Duration::from_millis(50) || Self::read_on(p)
+    }
+
+    /// Read the live file again; true while there is still no next frame.
+    fn read_on(p: &mut Playing) -> bool {
+        let pl = unsafe { crate::r_in() };
         let Some(l) = p.live.as_mut() else { return false };
-        if l.checked.elapsed() < Duration::from_millis(50) {
-            return true;
-        }
         l.checked = Instant::now();
         let data = melee_data::slp::read_replay(&p.path).unwrap_or_default();
         if data.len() != l.len {
@@ -603,6 +624,32 @@ impl Follow {
             return false;
         }
         pl.frame >= pl.r.last
+    }
+
+    /// Late (module doc): run ticks nobody sees for a moment. False: the next tick is one to show.
+    fn catch_up(&mut self) -> bool {
+        let _quiet = crate::play_net::QuietGuard::clear_on_drop();
+        let t0 = Instant::now();
+        loop {
+            let Some(p) = self.play.as_mut().filter(|p| p.live.is_some()) else { return false };
+            // SAFETY: the game thread, between ticks
+            let behind = || unsafe { crate::r_in() }.r.last - unsafe { crate::r_in() }.frame;
+            if p.late && behind() <= CAUGHT_UP {
+                Self::read_on(p);
+            }
+            p.late = behind() > if p.late { CAUGHT_UP } else { LATE };
+            if !p.late || t0.elapsed() > CATCH_UP_SLICE {
+                return p.late;
+            }
+            crate::play_net::set_quiet(true);
+            if !self.step() {
+                self.play.as_mut().unwrap().end_age = Some(0);
+                return true;
+            }
+            if let Some(a) = self.audio.as_mut() {
+                a.tick_unheard();
+            }
+        }
     }
 
     /// One engine tick of the game shown; false once it has ended.
@@ -655,9 +702,15 @@ impl Game for Follow {
         }
         match self.play.as_ref().map(|p| p.end_age) {
             Some(None) => {
-                if !self.step() {
+                if !self.catch_up() {
+                    let on = self.step();
                     if let Some(p) = self.play.as_mut() {
-                        p.end_age = Some(0);
+                        p.end_age = (!on).then_some(0);
+                        if self.frame.is_some() && !p.shown {
+                            p.shown = true;
+                            // SAFETY: the game thread, between ticks
+                            log(&format!("{}: in picture at frame {}", p.name, unsafe { crate::r_in() }.frame));
+                        }
                     }
                 }
             }
@@ -708,7 +761,7 @@ impl Game for Follow {
             }
         }
         let p = self.presenter.as_mut().unwrap();
-        if self.play.is_some() && self.e.is_some() {
+        if self.play.as_ref().is_some_and(|p| p.shown) && self.e.is_some() {
             let frame = self.frame.take();
             let packed = self.packed.take();
             p.set_true_widescreen(melee_engine::view::renderer_widen());
@@ -717,7 +770,7 @@ impl Game for Follow {
             p.set_match_scene(true);
             p.present_posed(&melee_engine::gxbridge::shim().gx.state, frame, pose, packed, None);
         } else {
-            // idle: a plain dark screen
+            // idle, or a game not caught up with yet: a plain dark screen
             p.set_match_scene(false);
             p.set_content_aspect(16.0 / 9.0);
             p.present_posed(&self.dark, Some(Vec::new()), None, None, None);
@@ -1108,7 +1161,7 @@ mod tests {
                     if req.starts_with("GET /v1/live?event=0 ") {
                         let body = r#"[{"event_id":0,"set_id":12,"game_no":1,"ended":false,"started_at":5}]"#;
                         let _ = s.write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes());
-                    } else if req.starts_with("GET /v1/live/0/12 ") {
+                    } else if req.starts_with("GET /v1/live/0/12?from=start ") {
                         let _ = s.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
                         for m in &msgs {
                             let mut fr = vec![0x81u8];

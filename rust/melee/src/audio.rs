@@ -324,6 +324,13 @@ impl Audio {
         }
     }
 
+    /// [`Self::tick`] with nothing heard, for a tick nobody sees: its sounds run their course instead of piling up.
+    pub fn tick_unheard(&mut self) {
+        let out = self.out.take();
+        self.tick();
+        self.out = out;
+    }
+
     /// The master volume (0..100) now: the device's gain, else the configured one (headless).
     pub fn volume(&mut self) -> i32 {
         match self.out.as_mut() {

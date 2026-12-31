@@ -110,9 +110,10 @@ pub fn check_url(base: &Base, url: &str) -> Result<LiveSet, String> {
     }
 }
 
-/// The viewer URL of `live`, built from `base` alone.
+/// The viewer URL of `live`, built from `base` alone. The whole game is asked for: without its start it cannot be played
+/// (the site otherwise sends the last ten seconds, for its web page).
 pub fn watch_url(base: &Base, live: LiveSet) -> String {
-    let path = format!("/v1/live/{}/{}", live.event, live.set);
+    let path = format!("/v1/live/{}/{}?from=start", live.event, live.set);
     match (base.secure, base.port) {
         (true, 443) => format!("wss://{}{path}", base.host),
         (true, p) => format!("wss://{}:{p}{path}", base.host),
@@ -341,8 +342,8 @@ mod tests {
             assert!(ok(&lb, bad).is_err(), "{bad} passed");
         }
         // what is connected to is rebuilt from the base
-        assert_eq!(watch_url(&real, LiveSet { event: 7, set: 0 }), "wss://melee.rs/v1/live/7/0");
-        assert_eq!(watch_url(&lb, LiveSet { event: 1, set: 2 }), "ws://127.0.0.1:4100/v1/live/1/2");
+        assert_eq!(watch_url(&real, LiveSet { event: 7, set: 0 }), "wss://melee.rs/v1/live/7/0?from=start");
+        assert_eq!(watch_url(&lb, LiveSet { event: 1, set: 2 }), "ws://127.0.0.1:4100/v1/live/1/2?from=start");
         assert_eq!(LiveSet::parse_arg("7/0"), Some(LiveSet { event: 7, set: 0 }));
         assert_eq!(LiveSet::parse_arg("7/x"), None);
         assert_eq!(spectate_path(&code()), "/ladder/api/spectate/MAPL-1");
@@ -461,7 +462,7 @@ mod tests {
         assert_eq!((m.lookups.load(Ordering::SeqCst), m.relays.load(Ordering::SeqCst)), (1, 1));
         let paths = m.paths.lock().unwrap().clone();
         assert!(paths[0].starts_with("GET /ladder/api/spectate/MAPL-1 "), "{paths:?}");
-        assert!(paths[1].starts_with("GET /v1/live/7/0 "), "{paths:?}");
+        assert!(paths[1].starts_with("GET /v1/live/7/0?from=start "), "{paths:?}");
         // the first frames are in the file, still in progress (raw length 0), whole groups only
         let f = std::fs::read(&path).unwrap();
         assert!(crate::slp_play::in_progress(&f));

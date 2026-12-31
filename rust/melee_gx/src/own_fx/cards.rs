@@ -577,3 +577,26 @@ pub fn decode_seed(seed: &str) -> Result<String, String> {
 pub(super) fn seed_program(seed: &str) -> Result<Program, String> {
     from_text(&decode_text(seed)?)
 }
+
+/// Flattens all live/previewed programs into a single GPU storage buffer plus `(start_op, len_ops)` ranges.
+pub fn pack_all_ops() -> (Vec<u32>, [(u32, u32); PRESETS.len()]) {
+    ensure_loaded();
+    let guard = LIVE.read().unwrap_or_else(|e| e.into_inner());
+    let mut flat = Vec::new();
+    let mut ranges = [(0u32, 0u32); PRESETS.len()];
+    if let Some(table) = guard.as_ref() {
+        for (i, slot) in table.iter().enumerate() {
+            if let Some(p) = slot.active() {
+                let start = (flat.len() / 7) as u32;
+                for op in &p.ops {
+                    flat.extend_from_slice(op);
+                }
+                ranges[i] = (start, p.ops.len() as u32);
+            }
+        }
+    }
+    if flat.is_empty() {
+        flat.resize(7, 0);
+    }
+    (flat, ranges)
+}

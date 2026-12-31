@@ -1952,7 +1952,8 @@ pub unsafe extern "C" fn mn_80229A7C(
         (*data).description = text;
         (*text).font_size.x = 0.0521f32 as f32_0;
         (*text).font_size.y = 0.0521f32 as f32_0;
-        HSD_SisLib_803A6368(text, *sis_idx.offset(selection as isize) as s32);
+        let index = if menu_kind as u8 == menu_rows::PLATES { 1 } else { selection };
+        HSD_SisLib_803A6368(text, *sis_idx.offset(index as isize) as s32);
         // port: the ladder gate sent the player back with a reason (slippi_online.rs): it stands in the ladder row's
         // description bar while the cursor stays there (SdMenu's text ids cannot hold run-time text)
         if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int

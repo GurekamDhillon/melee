@@ -122,6 +122,9 @@ unsigned gd_ui_kit_id(const char* name, unsigned len);
  * UTF-8 byte lengths, no controls, label 1..48, help 0..160. Returns GD_OK or GD_EINVAL.
  * Register again to update. Clear and rebuild to change visibility. */
 int      gd_ui_menu_register(unsigned id, unsigned parent, int order, const char* label, unsigned len, const char* help, unsigned help_len);
+/* Call after registering a folder. Selects the layout of its children only. */
+enum { GD_MENU_MAIN = 0, GD_MENU_COMPACT = 1 };
+int      gd_ui_menu_layout(unsigned id, unsigned style);
 unsigned gd_ui_menu_pick(void); /* consumes latest selected leaf id, 0 if none */
 void     gd_ui_menu_clear(void); /* removes this module's entries and pending pick */
 int      gd_ui_log(const char* s, unsigned len);                  /* a log line (headless checks); <= 16 per present */

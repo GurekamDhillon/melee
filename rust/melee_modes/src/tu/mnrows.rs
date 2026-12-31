@@ -125,14 +125,14 @@ pub fn up(s: &Screen) -> bool {
 pub unsafe fn open(s: &'static Screen, row: usize, delay: u8) {
     finish_now();
     SCREEN = Some(s);
-    if core::ptr::eq(s, &super::menu_rows::HUB) && mn_804A04F0.cur_menu as i32 != MENU_KIND_MAIN as i32 {
+    if super::menu_rows::is_menu(s) && mn_804A04F0.cur_menu as i32 != MENU_KIND_MAIN as i32 {
         if FROM.0 != MENU_KIND_MAIN as i32 { FROM = (MENU_KIND_MAIN as i32, 0); }
     } else if mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some() {
         FROM = (mn_804A04F0.cur_menu as i32, mn_804A04F0.hovered_selection);
     }
     mn_804D6BC8.cooldown = 5;
     mn_804A04F0.prev_menu = mn_804A04F0.cur_menu;
-    mn_804A04F0.cur_menu = MENU_KIND_ROWS as _;
+    mn_804A04F0.cur_menu = if core::ptr::eq(s, &super::menu_rows::HUB) { super::menu_rows::PLATES } else { MENU_KIND_ROWS } as _;
     mn_804A04F0.hovered_selection = 0;
     mn_804A04F0.entering_menu = 1;
     let mut v = View { s, lines: Arc::default(), at: Cursor { top: 0, cur: row }, delay, rows: Vec::new(), list: None, head: null_mut(), side: null_mut(), bar: Bar::new(), left: None };
@@ -174,6 +174,12 @@ pub unsafe fn finish_now() {
     GOBJS = [null_mut(); 3];
 }
 
+unsafe fn change_layout(gobj: *mut HSD_GObj, row: usize) {
+    super::menu_rows::reopen(row);
+    leave();
+    HSD_GObjFree(gobj);
+}
+
 unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     let Some(v) = VIEW.as_mut().filter(|v| v.left.is_none()) else { return };
     let pad = mn_80229624(4);
@@ -181,11 +187,20 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     let on = |b: _MenuInput| pad & b as u32 != 0;
     let pick = |a: _MenuInput, b: _MenuInput| on(b) as i32 - on(a) as i32;
     let table = v.s.shown == LINES;
-    let hub = core::ptr::eq(v.s, &super::menu_rows::HUB);
+    let hub = super::menu_rows::is_menu(v.s);
     let shoulder = on(MenuInput_LTrigger) || on(MenuInput_RTrigger);
-    if hub && on(MenuInput_Back) && super::menu_rows::parent() {
-        sfxBack();
-        return;
+    if hub && on(MenuInput_Back) {
+        if let Some(key) = super::menu_rows::parent() {
+            sfxBack();
+            let row = (v.s.lines)().iter().position(|l| l.key == key).unwrap_or(0);
+            v.at = Cursor { cur: row, top: 0 };
+            v.lines = Arc::default();
+            if core::ptr::eq(v.s, &super::menu_rows::HUB) && core::ptr::eq(v.s, super::menu_rows::screen()) {
+                v.pull();
+                return v.draw();
+            }
+            return change_layout(gobj, row);
+        }
     }
     if hub && shoulder || on(MenuInput_Back) || on(MenuInput_StartButton) && !table || super::mnsettings::asked() {
         sfxBack();
@@ -202,6 +217,9 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         mn_804A04F0.entering_menu = 0;
         mn_80229894(FROM.0, FROM.1, 3); // frees this object
         return;
+    }
+    if hub && !core::ptr::eq(v.s, super::menu_rows::screen()) {
+        return change_layout(gobj, 0);
     }
     let same = v.pull(); // first: `build` shows what it brings
     if v.delay != 0 {
@@ -243,6 +261,12 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
                 }
                 return HSD_GObjFree(gobj);
             }
+        }
+        if hub && !core::ptr::eq(v.s, super::menu_rows::screen()) {
+            return change_layout(gobj, 0);
+        }
+        if hub && !(v.s.lines)().iter().any(|l| v.lines.get(v.at.cur).is_some_and(|current| l.key == current.key)) {
+            v.at = Cursor::default();
         }
         v.pull();
     }
@@ -331,6 +355,10 @@ impl View {
     }
 
     unsafe fn build(&mut self) {
+        if core::ptr::eq(self.s, &super::menu_rows::HUB) {
+            self.draw();
+            return super::menu_rows::build();
+        }
         if self.s.shown == LINES {
             self.list = Some(List::build(addr_of_mut!(GOBJS[MODEL]), TABLE));
         } else {
@@ -338,7 +366,7 @@ impl View {
             arrows(addr_of_mut!(GOBJS[ARROWS]), TABLE);
         }
         let y = -look(self.s).head_y - 16.0 * TABS_FONT;
-        self.head = text(TABS_X, y, TABS_FONT, if core::ptr::eq(self.s, &super::menu_rows::HUB) { CYAN } else { GOLD });
+        self.head = text(TABS_X, y, TABS_FONT, if core::ptr::eq(self.s, &super::menu_rows::COMPACT) { CYAN } else { GOLD });
         self.side = text(COUNT_X, y, TABS_FONT, CREAM);
         (*self.side).default_alignment = 2;
         match (self.s.head)() {
@@ -359,6 +387,9 @@ impl View {
     }
 
     unsafe fn draw(&mut self) {
+        if core::ptr::eq(self.s, &super::menu_rows::HUB) {
+            return super::menu_rows::window(&self.lines, &self.at);
+        }
         if let Head::Strip(names, at) = (self.s.head)() {
             for i in 0..names.len() {
                 HSD_SisLib_803A74F0(self.head, i as i32, if i == at { &GOLD } else { &DIM });
@@ -386,7 +417,7 @@ impl View {
             show(r.arrows, lit && line.step);
             put(r.label, 0, &mut r.shown.0, &line.label);
             put(r.value, 0, &mut r.shown.1, &line.value);
-            HSD_SisLib_803A74F0(r.label, 0, if lit { &BLACK } else if line.off { &OFF } else if core::ptr::eq(self.s, &super::menu_rows::HUB) { &CYAN } else { &UNLIT });
+            HSD_SisLib_803A74F0(r.label, 0, if lit { &BLACK } else if line.off { &OFF } else if core::ptr::eq(self.s, &super::menu_rows::COMPACT) { &CYAN } else { &UNLIT });
             HSD_SisLib_803A74F0(r.value, 0, if line.off { &OFF } else { &WHITE });
         }
         let line = self.lines.get(self.at.cur).unwrap_or(&none);
@@ -467,7 +498,7 @@ unsafe extern "C" fn model_run(g: *mut HSD_GObj) {
             mn_8022ED6C(r.arrows, &raw mut value_arrow_anim);
             mn_8022ED6C(r.arrow, &raw mut submenu_arrow_anim);
         }
-        if core::ptr::eq(v.s, &super::menu_rows::HUB) {
+        if core::ptr::eq(v.s, &super::menu_rows::COMPACT) {
             tint(r.plate);
             tint(r.glow);
         }
@@ -475,16 +506,32 @@ unsafe extern "C" fn model_run(g: *mut HSD_GObj) {
 }
 
 // The animated materials are local to the page. Set the teal intensity after animation.
-unsafe fn tint(j: *mut HSD_JObj) {
+pub(super) unsafe fn tint(j: *mut HSD_JObj) {
     if j.is_null() { return }
     let mut d = super::mncharsel::ext::HSD_JObjGetDObj(j);
     while let Some(obj) = d.as_ref() {
-        if let Some(mat) = obj.mobj.as_ref().and_then(|m| m.mat.as_mut()) {
-            let c = &mut mat.diffuse;
-            let bright = c.r.max(c.b).max(c.g);
-            c.r = bright / 6;
-            c.g = bright - bright / 8;
-            c.b = bright;
+        if let Some(m) = obj.mobj.as_mut() {
+            let cool = |c: &mut GXColor| {
+                if c.r > c.b && c.r >= c.g {
+                    let bright = c.r;
+                    c.r = c.b.max(bright / 7);
+                    c.g = bright - bright / 8;
+                    c.b = bright;
+                }
+            };
+            if let Some(mat) = m.mat.as_mut() {
+                cool(&mut mat.diffuse);
+                cool(&mut mat.ambient);
+            }
+            let mut tex = m.tobj;
+            while let Some(t) = tex.as_ref() {
+                if let Some(tev) = t.tev.as_mut() {
+                    cool(&mut tev.konst);
+                    cool(&mut tev.tev0);
+                    cool(&mut tev.tev1);
+                }
+                tex = t.next;
+            }
         }
         d = obj.next;
     }

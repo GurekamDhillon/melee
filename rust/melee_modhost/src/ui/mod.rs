@@ -470,6 +470,9 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         let (Some(label), Some(description)) = (read_str(&c, name, n), read_str(&c, help, h)) else { return GD_EINVAL };
         if melee_modes::tu::menu_rows::register(c.data().module, id, parent, order, label, description) { GD_OK } else { GD_EINVAL }
     });
+    f!("gd_ui_menu_layout", |c: Caller<'_, PresData>, id: u32, style: u32| -> i32 {
+        if melee_modes::tu::menu_rows::layout(c.data().module, id, style) { GD_OK } else { GD_EINVAL }
+    });
     f!("gd_ui_menu_pick", |c: Caller<'_, PresData>| -> u32 {
         melee_modes::tu::menu_rows::picked(c.data().module)
     });

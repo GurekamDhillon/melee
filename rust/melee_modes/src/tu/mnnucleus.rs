@@ -505,6 +505,7 @@ unsafe fn card() -> *mut HSD_Joint {
 unsafe fn ours(kind: u8) -> Option<(i32, MenuKind)> {
     match kind {
         _ if !super::menu_rows::nucleus_enabled() => None,
+        super::menu_rows::PLATES => Some((NUCLEUS_SEL, MENU_KIND_MAIN)),
         MENU_KIND_NUCLEUS => Some((NUCLEUS_SEL, MENU_KIND_EVENT)),
         MENU_KIND_ROWS => mnrows::SCREEN.map(|s| (s.light, if s.shown == 7 { MENU_KIND_RULES } else { MENU_KIND_EVENT })),
         _ => None,
@@ -531,6 +532,7 @@ pub enum Cut {
     Idle,
 }
 pub unsafe fn panel_cut(from: u8, to: u8) -> Cut {
+    if from == super::menu_rows::PLATES || to == super::menu_rows::PLATES { return Cut::Idle }
     match (ours(from).is_some(), ours(to).is_some()) {
         (true, true) => Cut::Same,
         (true, false) if typing(to).is_some() => Cut::Idle,
@@ -574,6 +576,14 @@ pub unsafe fn panel_forget() {
 /// `kind`: whose window the panel is in. On our pages: no "subject" strip, no Event Match table or side plate; the tab
 /// reads Main Menu, then the row's title. The keyboard gets the tab only.
 pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
+    if kind == super::menu_rows::PLATES {
+        let t = first_tobj(joint_no(panel, 86));
+        if !t.is_null() {
+            PANEL = Some(Panel { parts: [(null_mut(), 0); 3], images: [(t, (*t).imagedesc), (null_mut(), null_mut())] });
+            (*t).imagedesc = super::menu_rows::hub_title();
+        }
+        return;
+    }
     let list = ours(kind).is_some();
     let Some(row) = light(kind) else { return };
     let tex = |n| first_tobj(joint_no(panel, n));
@@ -588,7 +598,7 @@ pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
     });
     let (over, title, main) = (tex(84), tex(85), tex(86));
     let images = [over, title].map(|t| (t, if t.is_null() { null_mut() } else { (*t).imagedesc }));
-    let hub = kind == MENU_KIND_ROWS && mnrows::SCREEN.is_some_and(|s| core::ptr::eq(s, &super::menu_rows::HUB));
+    let hub = kind == MENU_KIND_ROWS && mnrows::SCREEN.is_some_and(|s| core::ptr::eq(s, &super::menu_rows::COMPACT));
     if !over.is_null() && !main.is_null() {
         (*over).imagedesc = (*main).imagedesc;
     }

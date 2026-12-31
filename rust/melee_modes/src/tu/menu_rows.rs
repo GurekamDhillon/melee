@@ -2,7 +2,7 @@
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::menu_parts::{glyphs, i4, joint_no, Picture};
-use super::mnmain::ext::HSD_GObjFree;
+use super::mnmain::{self, ext::HSD_GObjFree, mn_804A04F0};
 use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, sfxForward, MainMenuData};
 use super::mnrows::Line;
 use super::mnsettings;
@@ -44,9 +44,20 @@ use super::mnrows::{self, Head, Screen, Then};
 use super::nucleus_page::Tab;
 use std::cell::RefCell;
 
+// The unused slot after Rules owns a native plate model. The rows controller
+// still handles scrolling, visibility and callbacks for both layouts.
+pub(super) const PLATES: u8 = MENU_KIND_14 as u8;
+const SLOTS: usize = 6;
 pub(super) static HUB: Screen = Screen {
+    name: "Melee.rs", light: NUCLEUS_SEL, shown: SLOTS,
+    head: || Head::Words(String::new(), String::new()),
+    lines, press: |_, line| unsafe { select(line) }, back: None,
+};
+
+pub(super) static COMPACT: Screen = Screen {
     name: "Melee.rs", light: NUCLEUS_SEL, shown: 7,
-    head: || Head::Words("Melee.rs".into(), "L / R   Main Menu".into()),
+    head: || MENU.with_borrow(|m| Head::Words(m.folder.and_then(|k| m.entries.get(&k))
+        .map(|e| e.2.label.clone()).unwrap_or_default(), "B   Back".into())),
     lines, press: |_, line| unsafe { select(line) }, back: None,
 };
 
@@ -54,6 +65,7 @@ pub(super) static HUB: Screen = Screen {
 struct Menu {
     entries: BTreeMap<(u16, u32), (u32, i32, Line)>,
     folder: Option<(u16, u32)>,
+    compact: std::collections::BTreeSet<(u16, u32)>,
     picked: BTreeMap<u16, u32>,
     last: usize,
     pending: Option<Action>,
@@ -86,12 +98,35 @@ pub fn register(module: u16, id: u32, parent: u32, order: i32, label: String, he
     })
 }
 
+/// Choose how a folder displays its children. Zero is the native main menu.
+pub fn layout(module: u16, id: u32, style: u32) -> bool {
+    MENU.with_borrow_mut(|m| {
+        let k = (module, id);
+        if !m.entries.contains_key(&k) { return false }
+        match style {
+            0 => m.compact.remove(&k),
+            1 => m.compact.insert(k),
+            _ => return false,
+        };
+        true
+    })
+}
+
+pub(super) fn screen() -> &'static Screen {
+    MENU.with_borrow(|m| if m.folder.is_some_and(|k| m.compact.contains(&k)) { &COMPACT } else { &HUB })
+}
+
+pub(super) fn is_menu(s: &Screen) -> bool {
+    core::ptr::eq(s, &HUB) || core::ptr::eq(s, &COMPACT)
+}
+
 pub fn picked(module: u16) -> u32 {
     MENU.with_borrow_mut(|m| m.picked.remove(&module).unwrap_or(0))
 }
 
 pub fn clear(module: u16) {
     MENU.with_borrow_mut(|m| {
+        m.compact.retain(|k| k.0 != module);
         m.entries.retain(|k, _| k.0 != module);
         m.picked.remove(&module);
         if m.folder.is_some_and(|k| k.0 == module) { m.folder = None }
@@ -103,13 +138,6 @@ fn lines() -> Arc<Vec<Line>> {
         let mut rows = Vec::new();
         if m.folder.is_none() {
             let mut add = |key: &str, label: &str, help: &str, off| rows.push(Line {
-                value: match key {
-                    "online" => "Match types",
-                    "toy" => "Installed",
-                    "shop" => "All mods",
-                    "settings" => "Video / Audio / ...",
-                    _ => "",
-                }.into(),
                 key: key.into(), label: label.into(), help: help.into(), off, ..Default::default()
             });
             if super::slippi_online::enabled() {
@@ -141,12 +169,12 @@ fn lines() -> Arc<Vec<Line>> {
     })
 }
 
-pub(super) fn parent() -> bool {
+pub(super) fn parent() -> Option<String> {
     MENU.with_borrow_mut(|m| {
-        let Some(k) = m.folder else { return false };
+        let k = m.folder?;
         let p = m.entries[&k].0;
         m.folder = (p != 0).then_some((k.0, p));
-        true
+        Some(m.entries[&k].2.key.clone())
     })
 }
 
@@ -170,6 +198,10 @@ unsafe fn select(line: &Line) -> Then {
 }
 
 pub(super) fn returning() -> bool { MENU.with_borrow(|m| m.returning) }
+pub(super) fn reopen(row: usize) {
+    MENU.with_borrow_mut(|m| m.last = row);
+    resume();
+}
 pub(super) fn resume() { MENU.with_borrow_mut(|m| m.pending = Some(Action::Hub)); }
 pub(super) fn online() -> bool {
     MENU.with_borrow_mut(|m| {
@@ -184,7 +216,7 @@ pub(super) unsafe fn transition() {
     match MENU.with_borrow_mut(|m| m.pending.take()) {
         Some(Action::Hub) => {
             let last = MENU.with_borrow_mut(|m| { m.returning = false; m.last });
-            mnrows::open(&HUB, last, 0);
+            mnrows::open(screen(), last, 0);
         }
         Some(Action::Toybox) => { super::mnnucleus::open(Tab::Installed); }
         Some(Action::Workshop) => { super::mnnucleus::open(Tab::All); }
@@ -201,7 +233,7 @@ pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
         mnsettings::open();
     } else if kind == MENU_KIND_MAIN as i32 && buttons & (MenuInput_LTrigger | MenuInput_RTrigger) as u32 != 0 {
         MENU.with_borrow_mut(|m| { m.folder = None; m.returning = false; });
-        mnrows::open(&HUB, 0, 20);
+        mnrows::open(&HUB, 0, 0);
     } else { return false }
     sfxForward();
     HSD_GObjFree(gp);
@@ -240,26 +272,122 @@ pub fn host() -> Option<&'static Host> {
 const LABEL_W: usize = 176;
 const LABEL_H: usize = 30;
 
-/// The panel's I4 title, using the same glyphs as the Ladder plate.
-pub(super) unsafe fn hub_title() -> *mut HSD_ImageDesc {
-    static mut TITLE: Option<Picture> = None;
-    if HSD_SisLib_FontAtlas.is_null() { return core::ptr::null_mut() }
-    TITLE.get_or_insert_with(|| {
-        let mut picture = Picture::new(168, 28, GX_TF_I4 as u32);
-        let font = core::slice::from_raw_parts(HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS);
-        let label = paint("Melee.rs", false, font);
-        let mut out = vec![0; 168 * 32 / 2];
-        for y in 0..28 {
-            for x in 0..168 {
-                let (u, v) = (x + 4, y + 1);
-                let (index, shift) = i4(168, x, y);
+// Both panels use tiled I4. The title and preview have the same slant as
+// the original lettering. Take the intensity only, without the plate outline.
+unsafe fn lettering(pic: &mut Picture, w: usize, h: usize, lines: &[&str]) {
+    if HSD_SisLib_FontAtlas.is_null() { return }
+    let font = core::slice::from_raw_parts(HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS);
+    let mut out = vec![0; w * h.next_multiple_of(8) / 2];
+    let preview = h > 28;
+    let height = if preview { 20 } else { 28 };
+    let top = (h - (lines.len() - 1) * 24 - height) / 2;
+    for (i, words) in lines.iter().enumerate() {
+        let label = paint(words, false, font);
+        for y in 0..height {
+            let v = 1 + y * 28 / height;
+            for x in 0..w {
+                let u = (x * LABEL_W / w + y / 3).saturating_sub(height / 6);
+                if u >= LABEL_W { continue }
                 let ink = label[v / 4 * 704 + u / 8 * 32 + v % 4 * 8 + u % 8] & 15;
+                let (index, shift) = i4(w, x, top + 24 * i + y);
                 out[index] |= ink << shift;
             }
         }
-        picture.write(&out);
+    }
+    pic.write(&out);
+}
+
+pub(super) unsafe fn hub_title() -> *mut HSD_ImageDesc {
+    static mut TITLE: Option<Picture> = None;
+    TITLE.get_or_insert_with(|| {
+        let mut picture = Picture::new(168, 28, GX_TF_I4 as u32);
+        lettering(&mut picture, 168, 28, &["Melee.rs"]);
         picture
     }).desc()
+}
+
+unsafe fn preview(line: &Line, pic: &mut Picture) {
+    let children;
+    let names: &[&str] = match line.key.as_str() {
+        "online" => &["Ladder", "Unranked", "Direct", "Teams"],
+        "lab" => &["Practice", "CPU options", "Recording"],
+        "toy" => &["Installed", "Enable", "Disable", "Remove"],
+        "shop" => &["Fighters", "Stages", "Effects", "Music"],
+        "replays" => &["Saved matches", "Playback"],
+        "settings" => &["Video", "Audio", "Gameplay", "Controls"],
+        _ if !line.value.is_empty() => {
+            children = line.value.split(" / ").take(4).collect::<Vec<_>>();
+            &children
+        }
+        _ => &["A   Select", "B   Back"],
+    };
+    lettering(pic, 128, 104, names);
+}
+
+// Keep the six texture descriptors alive through the outgoing animation.
+static mut WINDOW: [Option<(Line, Picture)>; SLOTS] = [const { None }; SLOTS];
+static mut PREVIEW: Option<Picture> = None;
+
+pub(super) unsafe fn window(lines: &[Line], at: &super::menu_parts::Cursor) {
+    let sel = at.cur - at.top;
+    static mut PREVIOUS: usize = usize::MAX;
+    let mut changed = PREVIOUS != sel;
+    PREVIOUS = sel;
+    mn_804A04F0.hovered_selection = sel as u16;
+    for (i, slot) in WINDOW.iter_mut().enumerate() {
+        let line = lines.get(at.top + i).cloned().unwrap_or_default();
+        if slot.as_ref().is_some_and(|(old, _)| *old == line) { continue }
+        let (old, pic) = slot.get_or_insert_with(|| (Line::default(), Picture::new(LABEL_W, LABEL_H, GX_TF_IA4 as u32)));
+        let font = if HSD_SisLib_FontAtlas.is_null() { &[] } else { core::slice::from_raw_parts(HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS) };
+        if !line.label.is_empty() { pic.write(&paint(&line.label, line.off, font)); }
+        *old = line;
+        changed |= i == sel;
+    }
+    if changed {
+        preview(&WINDOW[sel].as_ref().unwrap().0, PREVIEW.get_or_insert_with(|| Picture::new(128, 104, GX_TF_I4 as u32)));
+    }
+}
+
+pub(super) unsafe fn build() {
+    let mut kind = mnmain::mn_803EB6B0[MENU_KIND_MAIN as usize];
+    static mut PREVIEWS: [AnimLoopSettings; SLOTS] = [AnimLoopSettings { start_frame: 0.0, end_frame: 49.0, loop_frame: 20.0 }; SLOTS];
+    kind.anim_loop = PREVIEWS.as_mut_ptr();
+    kind.selection_count = SLOTS as u8;
+    kind.think = None;
+    mnmain::mn_803EB6B0[PLATES as usize] = kind;
+    mnmain::ext::HSD_GObj_80390CD4(mnmain::mn_8022B3A0(1));
+}
+
+unsafe fn plates(menu: &mut MainMenuData) {
+    if matches!(menu.state, 2 | 4) { return }
+    for (i, slot) in WINDOW.iter_mut().enumerate() {
+        let (line, pic) = slot.as_mut().unwrap();
+        let holder = menu.tree[mn_803EAE68[i] as usize];
+        if line.key.is_empty() {
+            (*holder).flags &= !mnmain::DRAW_BITS;
+            continue
+        }
+        (*holder).flags |= mnmain::DRAW_BITS;
+        let row = (*holder).child;
+        super::mnrows::tint(row);
+        if let Some(strip) = first_tobj(joint_no(row, mn_803EAE7C[1] as i32)).as_mut() {
+            strip.imagedesc = pic.desc();
+        }
+    }
+    if let Some(t) = first_tobj(menu.tree[22]).as_mut() {
+        t.imagedesc = PREVIEW.as_mut().unwrap().desc();
+    }
+    if let Some(t) = menu.description.as_mut() {
+        let line = &WINDOW[menu.hovered_selection as usize].as_ref().unwrap().0;
+        static mut BUF: [u8; 256] = [0; 256];
+        static mut HELP: String = String::new();
+        if t.sis_buffer != BUF.as_mut_ptr() || HELP != line.help {
+            let old = BUF;
+            let header = if t.sis_buffer == BUF.as_mut_ptr() { old.as_ptr() as *mut u8 } else { t.sis_buffer };
+            t.sis_buffer = mnmain::line_sis(header, line.help.as_bytes(), BUF.as_mut_ptr());
+            HELP.clone_from(&line.help);
+        }
+    }
 }
 
 /// Puts our words on the plates of a menu: when it is built, and each frame from then on, as a move of the cursor brings the
@@ -267,6 +395,7 @@ pub(super) unsafe fn hub_title() -> *mut HSD_ImageDesc {
 pub(super) unsafe fn labels(menu: *mut MainMenuData) {
     // not in a SysStatic: a rewind takes the map and the memory it owns back together
     static mut MADE: BTreeMap<(&str, bool), Picture> = BTreeMap::new();
+    if (*menu).menu_kind as u8 == PLATES { return plates(&mut *menu) }
     let kind = (*menu).menu_kind as i32;
     // Slippi's Ranked is our ladder
     let ladder = (kind == MENU_KIND_8 as i32 && LADDER_ON.load(Relaxed)).then(|| (row_of(MODE_RANKED) as i32, "Ladder", false));
@@ -383,11 +512,14 @@ pub(super) mod tests {
         let add = |module, id, parent| register(module, id, parent, 0, "Test".into(), "Help".into());
         assert!(add(1, 1, 0) && add(2, 1, 0) && add(1, 2, 1));
         assert!(!add(1, 1, 2));
+        assert!(layout(1, 1, 1));
+        assert!(!layout(2, 1, 2));
         unsafe { select(lines().iter().find(|l| l.key == "1/1").unwrap()); }
         assert_eq!(lines().len(), 1);
+        assert!(core::ptr::eq(screen(), &COMPACT));
         unsafe { select(&lines()[0]); }
         assert_eq!((picked(2), picked(1), picked(1)), (0, 2, 0));
-        assert!(parent());
+        assert_eq!(parent().as_deref(), Some("1/1"));
         clear(1);
         clear(2);
         assert!(!lines().iter().any(|l| l.key.contains('/')));

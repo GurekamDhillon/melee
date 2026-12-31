@@ -204,10 +204,6 @@ pub(super) fn decode_tune(s: &str) -> Option<Tune> {
 #[derive(Clone)]
 pub(super) struct Bench {
     pub editing: bool,
-    pub table_menu: usize,
-    pub mix_menu: bool,
-    pub mix_cursor: usize,
-    pub mix_labels: [String; 3],
     pub slot: usize,
     pub field: usize,
     pub live: Tune,
@@ -219,10 +215,6 @@ impl Default for Bench {
     fn default() -> Self {
         Self {
             editing: false,
-            table_menu: 0,
-            mix_menu: false,
-            mix_cursor: 0,
-            mix_labels: ["Mix 1".into(), "Mix 2".into(), "Mix 3".into()],
             slot: 0,
             field: 0,
             live: DEFAULT_TUNE,
@@ -305,17 +297,13 @@ impl Bench {
         let budget;
         let badge = if let Some((_, msg)) = &self.status {
             msg.as_str()
-        } else if !self.editing && self.mix_menu {
-            "SAVED MIXES   •   UP/DOWN + A TO LOAD"
-        } else if !self.editing {
-            "TABLE MENU   •   UP/DOWN + A TO SELECT"
         } else if let Some(card) = card_budget(ck, self.slot, self.live[0]) {
             budget = card;
             &budget
         } else if let Some(w) = worn_move {
             w
         } else {
-            "LIVE SHADER PREVIEW   •   A MINT TO BOX"
+            "LIVE SHADER PREVIEW"
         };
         let badge_col = if self.status.is_some() { green } else { cyan };
         draw_txt(&mut c, &mut font, badge, 48., 74., 416., 21., badge_col, 1.1);
@@ -357,46 +345,7 @@ impl Bench {
             }
         }
 
-        // Lower deck: Saved Mixes list, Table Menu, or rotary knobs when editing.
-        if !self.editing && self.mix_menu {
-            for (i, label) in self.mix_labels.iter().enumerate() {
-                let y = 218. + 64. * i as f32;
-                let active = self.mix_cursor == i;
-                c.round_box(
-                    26., y - 2., 460., 48., 10.,
-                    if active { 0x1d4363ff } else { 0x151c2bff },
-                    if active { cyan } else { 0x3b4863ff },
-                    if active { 2.5 } else { 1.5 },
-                );
-                let marker = if active { ">" } else { " " };
-                draw_txt(&mut c, &mut font, marker, 42., y + 8., 20., 26., gold, 1.4);
-                draw_txt(&mut c, &mut font, label, 68., y + 8., 396., 24., if active { gold } else { cream }, 1.2);
-            }
-        } else if !self.editing {
-            let items: [&str; 8] = [
-                "Open Toy Box",
-                "FX Workshop",
-                "Save Mix",
-                "Saved Mixes",
-                "Switch Fighter",
-                "Preview Move",
-                "Reload .fx",
-                "Back to Menu",
-            ];
-            for (i, label) in items.into_iter().enumerate() {
-                let y = 194. + 32. * i as f32;
-                let active = self.table_menu == i;
-                c.round_box(
-                    26., y - 2., 460., 29., 7.,
-                    if active { 0x1d4363ff } else { 0x151c2bff },
-                    if active { cyan } else { 0x3b4863ff },
-                    if active { 2.5 } else { 1.5 },
-                );
-                let marker = if active { ">" } else { " " };
-                draw_txt(&mut c, &mut font, marker, 40., y + 1., 20., 22., gold, 1.4);
-                draw_txt(&mut c, &mut font, label, 66., y + 1., 400., 22., if active { gold } else { cream }, 1.2);
-            }
-        } else {
+        // Lower deck: the rotary knobs, turned while editing.
         let shapes = shape_names(ck, self.slot);
         let rows = ["Style", "Outer", "Core", "Width", "Glow", "Trail", "Speed"];
         for (i, title) in rows.into_iter().enumerate() {
@@ -462,26 +411,6 @@ impl Bench {
                 }
             }
         }
-        }
-
-        c.round_box(24., 460., 464., 32., 8., 0x121826ff, 0x3b4a68ff, 1.5);
-        draw_txt(
-            &mut c,
-            &mut font,
-            if self.editing {
-                "Z+A Cards   A Mint   L/R Move   X/Y Fighter   B Table   Start Save"
-            } else if self.mix_menu {
-                "Up/Down Mix   A Load   B Back to Table Menu"
-            } else {
-                "Up/Down Select   A Confirm   L/R Tab   B Preview   Start Save"
-            },
-            36.,
-            466.,
-            440.,
-            19.,
-            cream,
-            1.1,
-        );
 
         crt_texture(c)
     }

@@ -21,6 +21,7 @@ use std::vec::Vec;
 
 mod bench;
 mod editor;
+mod modal;
 use bench::{
     decode_tune, encode_tune, is_native_spacie, tune_gx, tune_palette, Bench, Tune, CAST_MOVES, CAST_NAMES, CAST_TABS, CK_TO_FK, SPECIAL_ACTIONS,
 };
@@ -525,14 +526,17 @@ struct Room {
     move_tabs: Box<[u8]>,
     crt_tex: Box<[u8]>,
     tag: Box<[u8]>,
-    hint: Box<[u8]>,
+    /// The prompts' text and its texture; the open modal, and what its texture shows.
+    bar: (String, Box<[u8]>),
+    open: Option<modal::Open>,
+    panel: (modal::Shown, Box<[u8]>),
+    hud: *mut HSD_CObj,
     retired_tags: Vec<(u8, Box<[u8]>)>,
     retired_figs: Vec<(u8, Rc<mnfigure::Figure>)>,
     gloves: [Tree; 2],
     acts: Actions,
     demo: Option<Demo>,
     demo_tick: u16,
-    demo_cycle: u8,
     muzzle_pos: [f32; 3],
     shot_origin: [f32; 3],
     shot_dir: [f32; 3],
@@ -559,7 +563,7 @@ struct Room {
     frame: f32,
     focus: f32,
     bench_focus: f32,
-    held: (i8, i8),
+    held: ((i32, i32), u32), // the main stick, as [`modal::stick_step`] keeps it
 }
 
 unsafe fn model<T>(file: &CStr, name: &CStr) -> *mut T {
@@ -1004,6 +1008,14 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     cobj::HSD_CObjSetNear(cam, 0.5);
     cobj::HSD_CObjSetFar(cam, 1600.0);
     cobj::HSD_CObjSetPerspective(cam, 32.0, 4.0 / 3.0);
+    let hud = cobj::HSD_CObjAlloc();
+    cobj::HSD_CObjSetViewport(hud, &_HSD_RectS16 { xmin: 0, xmax: 640, ymin: 0, ymax: 480 });
+    cobj::HSD_CObjSetScissor(hud, &_Scissor { left: 0, right: 640, top: 0, bottom: 480 });
+    cobj::HSD_CObjSetNear(hud, 0.);
+    cobj::HSD_CObjSetFar(hud, 2.);
+    cobj::HSD_CObjSetOrtho(hud, 0., -480., 0., 640.);
+    cobj_world::HSD_CObjSetInterest(hud, &mut Vec3 { x: 0., y: 0., z: 0. });
+    cobj_world::HSD_CObjSetEyePosition(hud, &mut Vec3 { x: 0., y: 0., z: 1. });
     let lamp = mnfigure::light(LOBJ_INFINITE | LOBJ_DIFFUSE | LOBJ_SPECULAR, 0xdc, null_mut());
     lobj::HSD_LObjSetPosition(lamp, &Vec3 { x: -5., y: 8., z: 7. });
     let lights = mnfigure::light(LOBJ_AMBIENT | LOBJ_DIFFUSE, 0xcc, lamp);
@@ -1033,14 +1045,16 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         move_tabs: paint_move_tabs(ck),
         crt_tex: Box::new([]),
         tag: Box::new([]),
-        hint: paint_tag("X/Y fighter    Z+A effects    Z+B exit", false, true, None),
+        bar: Default::default(),
+        open: None,
+        panel: Default::default(),
+        hud,
         retired_tags: Vec::new(),
         retired_figs: Vec::new(),
         gloves,
         acts,
         demo: None,
         demo_tick: 0,
-        demo_cycle: 0,
         muzzle_pos: [HOME + 2.5, 7.2, 4.5],
         shot_origin: [HOME + 2.5, 7.2, 4.5],
         shot_dir: [0.7, 0., 0.7],
@@ -1067,7 +1081,7 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         frame: 0.,
         focus: 0.,
         bench_focus: 0.,
-        held: (0, 0),
+        held: ((0, 0), 0),
     });
     if state.compartments[state.slot].is_empty() {
         state.slot = (0..COMPARTMENTS).find(|&i| !state.compartments[i].is_empty()).unwrap_or(SLOT_MOVES);
@@ -1093,7 +1107,7 @@ unsafe extern "C" fn free(p: *mut c_void) {
     for hb in s.held_blasters {
         jobj::HSD_JObjRemoveAll_ptr(hb);
     }
-    for buf in [&s.finish, &s.move_tabs, &s.crt_tex, &s.tag, &s.hint] {
+    for buf in [&s.finish, &s.move_tabs, &s.crt_tex, &s.tag, &s.bar.1, &s.panel.1] {
         if !buf.is_empty() {
             melee_engine::gxbridge::unregister_host_range(buf.as_ptr(), buf.len());
         }
@@ -1305,6 +1319,7 @@ unsafe extern "C" fn step(g: *mut HSD_GObj) {
     if let Some(pad) = controller::HSD_PadCopyStatus.into_iter().find(|p| p.err == 0) {
         controls(s, pad);
     }
+    modal::repaint(s);
     if s.bench.editing && s.demo.is_none() {
         let d = move_demo_for(s, s.bench.slot);
         start_demo(s, Some(d));
@@ -1356,37 +1371,13 @@ fn step_cursor(total: usize, cursor: usize, left: bool, right: bool, up: bool, d
     (page * 9 + row * 3 + col).min(total - 1)
 }
 
-unsafe fn workshop_controls(s: &mut Room, pad: HSD_PadStatus, press: i32, dx: i32, dy: i32) {
-    if press & HSD_PAD_START != 0 {
-        let text = match save_current(s) {
-            Ok(()) => {
-                hsd::sfxForward();
-                format!("{} Mix {} saved", CAST_NAMES[s.ck], s.card + 1)
-            }
-            Err(e) => {
-                eprintln!("Toy Box save: {e}");
-                hsd::sfxBack();
-                "Save error".into()
-            }
-        };
-        s.bench.status = Some((80, text));
-        refresh_crt(s);
-        return;
-    }
+unsafe fn workshop_controls(s: &mut Room, press: i32, dx: i32, dy: i32) {
     if press & HSD_PAD_B != 0 {
         hsd::sfxBack();
         s.bench.editing = false;
         start_demo(s, None);
         refresh_crt(s);
         refresh_tag(s);
-        return;
-    }
-    if press & (HSD_PAD_X | HSD_PAD_Y) != 0 {
-        hsd::sfxMove();
-        let next_ck = (s.ck + if press & HSD_PAD_Y != 0 { 1 } else { 25 }) % 26;
-        switch_fighter(s, next_ck);
-        let d = move_demo_for(s, s.bench.slot);
-        start_demo(s, Some(d));
         return;
     }
     if press & (HSD_PAD_L | HSD_PAD_R) != 0 {
@@ -1400,15 +1391,6 @@ unsafe fn workshop_controls(s: &mut Room, pad: HSD_PadStatus, press: i32, dx: i3
         refresh_crt(s);
         let d = move_demo_for(s, next_m);
         start_demo(s, Some(d));
-        return;
-    }
-    if press & HSD_PAD_Z != 0 {
-        hsd::sfxBack();
-        let tray_slot = SLOT_MOVES + s.bench.slot;
-        s.worn[tray_slot] = None;
-        s.bench.status = Some((65, "Reset to vanilla Melee".into()));
-        refresh_tag(s);
-        refresh_crt(s);
         return;
     }
     if dy != 0 {
@@ -1477,6 +1459,18 @@ unsafe fn open_workshop(s: &mut Room) {
     start_demo(s, Some(d));
 }
 
+unsafe fn open_cards(s: &mut Room) {
+    use melee_gx::own_fx::cards::PRESETS;
+    let family = bench::card_family(s.ck, s.bench.slot);
+    let slot = PRESETS.iter().position(|p| p.1 == family && p.2 == s.bench.live[0])
+        .or_else(|| PRESETS.iter().position(|p| p.1 == family)).expect("card preset for every Workshop family");
+    s.bench.live[0] = PRESETS[slot].2;
+    s.editor = Some(editor::Editor::open(slot));
+    refresh_crt(s);
+    let demo = move_demo_for(s, s.bench.slot);
+    start_demo(s, Some(demo));
+}
+
 const EDITOR_BUTTONS: i32 = HSD_PAD_A | HSD_PAD_B | HSD_PAD_X | HSD_PAD_Y | HSD_PAD_Z | HSD_PAD_L | HSD_PAD_R | HSD_PAD_START;
 
 unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
@@ -1484,19 +1478,11 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
         return;
     }
     let press = pad.trigger as i32;
-    let axis = |stick: i8| if stick.unsigned_abs() > 40 { stick.signum() } else { 0 };
-    let (dx, dy) = (axis(pad.stickX), axis(pad.stickY));
-    let right = press & HSD_PAD_DPADRIGHT != 0 || dx == 1 && dx != s.held.0;
-    let left = press & HSD_PAD_DPADLEFT != 0 || dx == -1 && dx != s.held.0;
-    let up = press & HSD_PAD_DPADUP != 0 || dy == 1 && dy != s.held.1;
-    let down = press & HSD_PAD_DPADDOWN != 0 || dy == -1 && dy != s.held.1;
-    s.held = (dx, dy);
+    let (sx, sy) = modal::stick_step(&mut s.held, pad.stickX, pad.stickY);
+    let (right, left, up, down) = (sx > 0, sx < 0, sy > 0, sy < 0);
 
-    let z_held = pad.button as i32 & HSD_PAD_Z != 0;
     if let Some(editor) = &mut s.editor {
-        let nav = press | pad.repeat as i32;
-        let ex = i32::from(right || nav & HSD_PAD_DPADRIGHT != 0) - i32::from(left || nav & HSD_PAD_DPADLEFT != 0);
-        let ey = i32::from(down || nav & HSD_PAD_DPADDOWN != 0) - i32::from(up || nav & HSD_PAD_DPADUP != 0);
+        let (ex, ey) = (sx, -sy);
         if ex != 0 || ey != 0 || press & EDITOR_BUTTONS != 0 {
             if editor.controls(press, ex, ey) {
                 s.editor = None;
@@ -1508,61 +1494,16 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
         }
         return;
     }
-    if z_held && press & HSD_PAD_B != 0 {
-        hsd::sfxBack();
-        return leave();
-    }
-    if z_held && press & HSD_PAD_A != 0 {
-        hsd::sfxForward();
-        if s.bench.editing {
-            use melee_gx::own_fx::cards::PRESETS;
-            let family = bench::card_family(s.ck, s.bench.slot);
-            let slot = PRESETS.iter().position(|p| p.1 == family && p.2 == s.bench.live[0])
-                .or_else(|| PRESETS.iter().position(|p| p.1 == family)).expect("card preset for every Workshop family");
-            s.bench.live[0] = PRESETS[slot].2;
-            s.editor = Some(editor::Editor::open(slot));
-            refresh_crt(s);
-            let demo = move_demo_for(s, s.bench.slot);
-            start_demo(s, Some(demo));
-        } else {
-            open_workshop(s);
-        }
+    if modal::controls(s, press, sx, sy) {
         return;
     }
     if s.bench.editing {
-        workshop_controls(s, pad, press, right as i32 - left as i32, down as i32 - up as i32);
+        workshop_controls(s, press, sx, -sy);
         return;
     }
 
     let tab_l = press & HSD_PAD_L != 0;
     let tab_r = press & HSD_PAD_R != 0;
-    let saving = press & HSD_PAD_START != 0;
-    if !s.browse && (saving || z_held && (tab_l || tab_r)) {
-        let next_card = (s.card + if tab_r { 1 } else { 2 }) % 3;
-        let result = if saving { save_current(s) } else { recall_card(s, next_card) };
-        let text = match result {
-            Ok(()) => {
-                hsd::sfxForward();
-                format!("{} Mix {} {}", CAST_NAMES[s.ck], s.card + 1, if saving { "saved" } else { "loaded" })
-            }
-            Err(e) => {
-                eprintln!("Toy Box: {e}");
-                hsd::sfxBack();
-                "Mix error".into()
-            }
-        };
-        replace_tag(s, paint_tag(&text, true, false, None));
-        s.notice = 85;
-        return;
-    }
-
-    if !s.browse && press & (HSD_PAD_X | HSD_PAD_Y) != 0 {
-        hsd::sfxMove();
-        let next_ck = (s.ck + if press & HSD_PAD_Y != 0 { 1 } else { 25 }) % 26;
-        switch_fighter(s, next_ck);
-        return;
-    }
-
     if tab_l || tab_r {
         hsd::sfxMove();
         for _ in 0..COMPARTMENTS {
@@ -1582,32 +1523,14 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
         refresh_tag(s);
     }
 
-    if press & HSD_PAD_B != 0 {
-        if s.browse {
-            hsd::sfxBack();
-            s.browse = false;
-            refresh_tag(s);
-        } else {
-            let move_slot = if s.slot >= SLOT_MOVES {
-                s.slot - SLOT_MOVES
-            } else {
-                let m = s.demo_cycle as usize % 4;
-                s.demo_cycle = s.demo_cycle.wrapping_add(1);
-                m
-            };
-            hsd::sfxForward();
-            let d = move_demo_for(s, move_slot);
-            start_demo(s, Some(d));
-        }
+    if s.browse && press & HSD_PAD_B != 0 {
+        hsd::sfxBack();
+        s.browse = false;
+        refresh_tag(s);
     } else if s.browse {
         let total = s.compartments[s.slot].len();
-        let pages = total.div_ceil(9);
         let mut next = s.cursors[s.slot];
-        if pages > 1 && press & (HSD_PAD_X | HSD_PAD_Y) != 0 {
-            let dir = if press & HSD_PAD_X != 0 { 1 } else { pages - 1 };
-            let page = (next / 9 + dir) % pages;
-            next = (page * 9 + next % 9).min(total - 1);
-        } else if left || right || up || down {
+        if left || right || up || down {
             next = step_cursor(total, next, left, right, up, down);
         }
         if next != s.cursors[s.slot] {
@@ -1628,105 +1551,10 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
             s.pan = (0., 0.);
             s.browse = false;
         }
-    } else if s.bench.mix_menu {
-        if up || down {
-            hsd::sfxMove();
-            s.bench.mix_cursor = (s.bench.mix_cursor + 3 + down as usize - up as usize) % 3;
-            refresh_crt(s);
-        } else if press & HSD_PAD_A != 0 {
-            let pick = s.bench.mix_cursor;
-            let text = match recall_card(s, pick) {
-                Ok(()) => {
-                    hsd::sfxForward();
-                    format!("{} Mix {} loaded", CAST_NAMES[s.ck], s.card + 1)
-                }
-                Err(e) => {
-                    eprintln!("Toy Box: {e}");
-                    hsd::sfxBack();
-                    "Mix error".into()
-                }
-            };
-            s.bench.mix_menu = false;
-            refresh_crt(s);
-            replace_tag(s, paint_tag(&text, true, false, None));
-            s.notice = 85;
-        }
-    } else if up || down {
-        hsd::sfxMove();
-        s.bench.table_menu = (s.bench.table_menu + 8 + down as usize - up as usize) % 8;
-        refresh_crt(s);
     } else if press & HSD_PAD_A != 0 {
-        match s.bench.table_menu {
-            0 => {
-                hsd::sfxForward();
-                s.browse = true;
-                refresh_tag(s);
-            }
-            1 => {
-                hsd::sfxForward();
-                open_workshop(s);
-            }
-            2 => {
-                let text = match save_current(s) {
-                    Ok(()) => {
-                        hsd::sfxForward();
-                        format!("{} Mix {} saved", CAST_NAMES[s.ck], s.card + 1)
-                    }
-                    Err(e) => {
-                        eprintln!("Toy Box: {e}");
-                        hsd::sfxBack();
-                        "Mix error".into()
-                    }
-                };
-                replace_tag(s, paint_tag(&text, true, false, None));
-                s.notice = 85;
-            }
-            3 => {
-                let store = SaveStore::read().unwrap_or_default();
-                for i in 0..3 {
-                    let count = store.mixes.get(&(s.ck, i)).map_or(0, |m| m.iter().filter(|t| t.as_str() != "-").count());
-                    let cur = if i == s.card { "  (active)" } else { "" };
-                    s.bench.mix_labels[i] = if count == 0 {
-                        format!("Mix {}   •   empty{cur}", i + 1)
-                    } else {
-                        format!("Mix {}   •   {count} equipped{cur}", i + 1)
-                    };
-                }
-                s.bench.mix_cursor = s.card;
-                s.bench.mix_menu = true;
-                hsd::sfxForward();
-                refresh_crt(s);
-            }
-            4 => {
-                hsd::sfxMove();
-                switch_fighter(s, (s.ck + 1) % 26);
-            }
-            5 => {
-                let m = if s.slot >= SLOT_MOVES { s.slot - SLOT_MOVES } else { s.bench.slot };
-                let d = move_demo_for(s, m);
-                start_demo(s, Some(d));
-            }
-            6 => {
-                let (ok, errs) = melee_gx::own_fx::cards::reload();
-                let text = if errs.is_empty() {
-                    hsd::sfxForward();
-                    format!("Reloaded {ok} .fx")
-                } else {
-                    hsd::sfxBack();
-                    format!("Reload: {ok} ok, {} err", errs.len())
-                };
-                refresh_crt(s);
-                replace_tag(s, paint_tag(&text, errs.is_empty(), false, None));
-                s.notice = 85;
-                let m = if s.slot >= SLOT_MOVES { s.slot - SLOT_MOVES } else { s.bench.slot };
-                let d = move_demo_for(s, m);
-                start_demo(s, Some(d));
-            }
-            _ => {
-                hsd::sfxBack();
-                leave();
-            }
-        }
+        hsd::sfxForward();
+        s.browse = true;
+        refresh_tag(s);
     }
 
     if !s.browse && s.trip == 0 {
@@ -1912,8 +1740,8 @@ unsafe fn animate(s: &mut Room) {
     s.pulse = (s.pulse + 0.13) % (2. * std::f32::consts::TAU);
 
     let base_x = mix(HOME + 6.9 * (1. - s.zoom) + s.pan.0, 4.2, tb);
-    let base_y = mix(6.6 + 3.6 * s.zoom + s.pan.1, 5.3, tb);
-    let base_z = mix(40.5 - 20. * s.zoom, 33.2, tb);
+    let base_y = mix(6.6 + 3.6 * s.zoom + s.pan.1, 4.6, tb);
+    let base_z = mix(40.5 - 20. * s.zoom, 36.5, tb);
     let x = mix(base_x, -11.9, wb);
     let y = mix(base_y, 5.4, wb);
     let z = mix(base_z, 29.2, wb);
@@ -1991,6 +1819,7 @@ unsafe extern "C" fn draw(g: *mut HSD_GObj, _: isize) {
         }
         cobj::HSD_CObjEndCurrent();
     }
+    modal::draw(s);
 }
 
 fn star(c: &mut Canvas, x: f32, y: f32, r: f32, gold: u32) {
@@ -2285,10 +2114,11 @@ fn beam_quad(eye: [f32; 3], p0: [f32; 3], p1: [f32; 3], half_w: f32, roll: f32) 
     [add(p0, side), add(p1, side), sub(p1, side), sub(p0, side)]
 }
 
-unsafe fn toy_box(s: &Room) {
+/// Modulated, alpha-blended textured quads seen through `view`, for [`textured_quad`].
+unsafe fn textured_quads(view: *mut [f32; 4]) {
     use melee_runtime::tu::hsd_3A76::ext as gx;
     gx::GXSetCurrentMtx(0);
-    gx::GXLoadPosMtxImm(cobj_world::HSD_CObjGetViewingMtxPtr(s.cam), 0);
+    gx::GXLoadPosMtxImm(view, 0);
     gx::GXSetZMode(1, GX_LEQUAL as _, 1);
     gx::GXSetCullMode(GX_CULL_NONE as _);
     gx::GXSetNumChans(0);
@@ -2312,19 +2142,27 @@ unsafe fn toy_box(s: &Room) {
     gx::GXSetTevColor(GX_TEVREG0 as _, GXColor { r: 255, g: 255, b: 255, a: 255 });
     gx::GXSetBlendMode(GX_BM_BLEND as _, GX_BL_SRCALPHA as _, GX_BL_INVSRCALPHA as _, GX_LO_NOOP as _);
     gx::GXSetAlphaCompare(GX_GREATER as _, 0, GX_AOP_AND as _, GX_ALWAYS as _, 0);
+}
+
+unsafe fn textured_quad(points: [[f32; 3]; 4], [l, a, r, b]: [f32; 4], tw: f32, th: f32) {
+    use melee_runtime::tu::hsd_3A76::ext as gx;
+    gx::GXBegin(GX_QUADS as _, 0, 4);
+    for ([x, y, z], (u, v)) in points.into_iter().zip([(l, a), (r, a), (r, b), (l, b)]) {
+        gx::GXPosition3f32(x, y, z);
+        gx::GXTexCoord2f32(u / tw, v / th);
+    }
+    gx::GXEnd();
+}
+
+unsafe fn toy_box(s: &Room) {
+    use melee_runtime::tu::hsd_3A76::ext as gx;
+    textured_quads(cobj_world::HSD_CObjGetViewingMtxPtr(s.cam));
 
     let mut tex: GXTexObj = std::mem::zeroed();
     gx::GXInitTexObj(&mut tex, s.finish.as_ptr().cast_mut(), 1024, 1024, GX_TF_RGBA8 as _, GX_CLAMP as _, GX_CLAMP as _, 0);
     gx::GXLoadTexObj(&mut tex, 0);
 
-    let quad_wh = |points: [[f32; 3]; 4], [l, a, r, b]: [f32; 4], tw: f32, th: f32| {
-        gx::GXBegin(GX_QUADS as _, 0, 4);
-        for ([x, y, z], (u, v)) in points.into_iter().zip([(l, a), (r, a), (r, b), (l, b)]) {
-            gx::GXPosition3f32(x, y, z);
-            gx::GXTexCoord2f32(u / tw, v / th);
-        }
-        gx::GXEnd();
-    };
+    let quad_wh = textured_quad;
     let quad = |points: [[f32; 3]; 4], uv: [f32; 4]| quad_wh(points, uv, 1024., 1024.);
 
     let (l, r) = (-2.3, 10.9);
@@ -2462,14 +2300,6 @@ unsafe fn toy_box(s: &Room) {
         gx::GXInitTexObj(&mut tag_tex, s.tag.as_ptr().cast_mut(), 512, 128, GX_TF_RGBA8 as _, GX_CLAMP as _, GX_CLAMP as _, 0);
         gx::GXLoadTexObj(&mut tag_tex, 0);
         quad_wh([[0.85, 0.72, 6.65], [7.75, 0.94, 6.65], [7.75, -0.52, 7.65], [0.85, -0.74, 7.65]], [2., 2., 506., 124.], 512., 128.);
-    }
-
-    // What the buttons do, under the trophy while at the table.
-    if !s.browse && !s.bench.editing {
-        let mut hint_tex: GXTexObj = std::mem::zeroed();
-        gx::GXInitTexObj(&mut hint_tex, s.hint.as_ptr().cast_mut(), 512, 128, GX_TF_RGBA8 as _, GX_CLAMP as _, GX_CLAMP as _, 0);
-        gx::GXLoadTexObj(&mut hint_tex, 0);
-        quad_wh([[HOME - 4.2, 0.75, 7.6], [HOME + 4.2, 0.75, 7.6], [HOME + 4.2, -1.05, 7.9], [HOME - 4.2, -1.05, 7.9]], [2., 2., 506., 124.], 512., 128.);
     }
 
     // Translucent 3D Move Miniatures on the Toy Box pedestals.

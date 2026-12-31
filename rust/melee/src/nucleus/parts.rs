@@ -3,18 +3,15 @@
 //! and material animations, or its sword trail's colours (melee_engine::part_looks loads them).
 
 use super::catalog::FIGHTERS;
-use crate::cosmetics::{walk, Archive, MAX_OBJS, RENDER_FLAGS};
+use crate::cosmetics::{walk, Archive, RENDER_FLAGS};
+use crate::dat_copy::{Copier, Kind, Kind::*, MAX_FILE};
 use crate::stage_check::same_graph;
 use melee_core::gc::GcLayout;
-use melee_engine::dat_custom::Bounds;
 use melee_engine::part_looks::{self, Part};
-use melee_gx::texture::texture_source_size;
 use melee_modes::tu::looks;
 use melee_runtime::dat::DatBuilder;
 use melee_runtime::tobj::track;
 use melee_types::{ftData, ftLk_DatAttrs, MarsAttributes};
-use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 
 pub struct Taken {
     pub part: Part,
@@ -104,73 +101,7 @@ pub fn parts_of(fighter: usize) -> Vec<looks::Part> {
     slots.chain(trail_offset(fighter).map(|_| looks::Part::Trail)).collect()
 }
 
-/// What a pointer leads to. The copy follows only what is listed here, so nothing else of the file can come along.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Kind {
-    Joint,
-    Mesh,
-    Material,
-    Texture,
-    Image,
-    Palette,
-    Polygons,
-    Vertices,
-    Weights,
-    WeightList,
-    MatAnimJoint,
-    MatAnim,
-    TexAnim,
-    RenderAnim,
-    ColourAnim,
-    Anim,
-    Track,
-    Images(u16),
-    Palettes(u16),
-    /// This many bytes.
-    Bytes(u32),
-    /// To the next block.
-    Block,
-}
-use Kind::*;
-
-/// The copy of one part's model and material animations into an archive of its own.
-struct Copier<'a> {
-    from: &'a Archive<'a>,
-    starts: Bounds,
-    /// The joints of the part's own tree. Its meshes may name no other.
-    tree: HashSet<u32>,
-    to: DatBuilder,
-    /// Where the copy is, and how many things the game makes from it: what two others share, it makes twice.
-    done: HashMap<(Kind, u32), (u32, u32)>,
-    /// What is being copied, from the root down.
-    open: Vec<(Kind, u32)>,
-    /// Work left for this part. A small file can name the same things again and again.
-    steps: Cell<u32>,
-}
-
-impl<'a> Copier<'a> {
-    fn new(from: &'a Archive<'a>) -> Self {
-        Copier { from, starts: from.bounds(), tree: HashSet::new(), to: DatBuilder::new(), done: HashMap::new(), open: Vec::new(), steps: Cell::new(0) }
-    }
-
-    /// From here on `joint` is the part's model.
-    fn set_model(&mut self, joint: u32) -> Result<(), String> {
-        self.steps.set(1 << 24);
-        self.tree.clear();
-        let mut todo = vec![joint];
-        while let Some(j) = todo.pop() {
-            if self.tree.insert(j) {
-                todo.extend([self.from.ptr(j + 8)?, self.from.ptr(j + 0xC)?].into_iter().flatten());
-            }
-        }
-        Ok(())
-    }
-
-    fn step(&self, n: u32) -> Result<(), String> {
-        self.steps.set(self.steps.get().checked_sub(n).ok_or("too much to check")?);
-        Ok(())
-    }
-
+impl Copier<'_> {
     /// The archive of the part whose joint is `joint` ([`Self::set_model`] was told) and whose item states are at `states`; `disc`: the disc's joint.
     fn part(&mut self, d: &Archive, disc: u32, joint: u32, states: &[u32]) -> Result<Vec<u8>, String> {
         self.to = DatBuilder::new();
@@ -193,127 +124,6 @@ impl<'a> Copier<'a> {
         crate::skin_guard::check(&dat, "look_joint", None)?;
         part_looks::load(&dat)?;
         Ok(dat)
-    }
-
-    /// How long the thing at `at` is, and the pointers in it. Err: something in it would stop the game.
-    fn shape(&self, k: Kind, at: u32) -> Result<(u32, Vec<(u32, Kind)>), String> {
-        let f = self.from;
-        let has = |o: u32, what: &str| f.ptr(at + o)?.map(|_| ()).ok_or(format!("{what} is missing"));
-        // how many of a list's entries, `size` bytes each, begin with a pointer
-        let filled = |size: u32, most: u32| {
-            let mut n = 0;
-            while f.ptr(at + n * size)?.is_some() {
-                n += 1;
-            }
-            if (1..=most).contains(&n) { Ok(n) } else { Err(format!("{n} weights")) }
-        };
-        Ok(match k {
-            Joint => {
-                if f.ptr(at + 0x3C)?.is_some() {
-                    return Err("a joint with constraints".into());
-                }
-                (0x40, vec![(8, Joint), (0xC, Joint), (0x10, Mesh), (0x38, Bytes(0x30))])
-            }
-            Mesh => (0x10, vec![(4, Mesh), (8, Material), (0xC, Polygons)]),
-            Material => {
-                has(0xC, "a material's colour")?;
-                if f.word(at + 4)? & 0x6000_0000 == 0x2000_0000 {
-                    return Err("an unknown way to blend".into());
-                }
-                (0x18, vec![(8, Texture), (0xC, Bytes(0x14)), (0x14, Bytes(0xC))])
-            }
-            Texture => {
-                if f.bytes(at + 0x3C, 2)?.contains(&0) {
-                    return Err("a texture that repeats 0 times".into());
-                }
-                (0x5C, vec![(4, Texture), (0x4C, Image), (0x50, Palette), (0x54, Bytes(0x10)), (0x58, Bytes(0x20))])
-            }
-            Image => {
-                let (size, format) = (f.word(at + 4)?, f.word(at + 8)?);
-                if let Some(p) = f.ptr(at)? {
-                    if (self.starts.extent(p) as usize) < texture_source_size(format, size >> 16, size & 0xFFFF, 1) {
-                        return Err("a picture that is cut off".into());
-                    }
-                }
-                (0x18, vec![(0, Block)])
-            }
-            Palette => (0x10, vec![(0, Block)]),
-            Polygons => {
-                has(8, "a mesh's vertices")?;
-                let (flags, lists) = (f.word(at + 0xC)? >> 16, f.word(at + 0xC)? & 0xFFFF);
-                let bones = match flags & 0x3000 {
-                    0 if f.ptr(at + 0x14)?.is_none_or(|j| self.tree.contains(&j)) => Joint,
-                    0 => return Err("a mesh on a joint of another model".into()),
-                    0x2000 => Weights,
-                    _ => return Err("a mesh with shapes".into()),
-                };
-                (0x18, vec![(4, Polygons), (8, Vertices), (0x10, Bytes(lists * 32)), (0x14, bones)])
-            }
-            Vertices => {
-                let mut arrays = Vec::new();
-                let mut o = 0;
-                while f.word(at + o)? != 0xFF {
-                    if o == 32 * 0x18 {
-                        return Err("more kinds of vertex data than there are".into());
-                    }
-                    if let Some(p) = f.ptr(at + o + 0x14)? {
-                        arrays.push((p, f.word(at + o + 0x10)? & 0xFFFF));
-                    }
-                    o += 0x18;
-                }
-                if arrays.iter().any(|&(p, stride)| arrays.iter().any(|&(q, _)| p < q && q < p + stride)) {
-                    return Err("vertices woven into each other".into());
-                }
-                (o + 0x18, (0..o).step_by(0x18).map(|i| (i + 0x14, Block)).collect())
-            }
-            // the hardware holds ten matrices
-            Weights => {
-                let n = filled(4, 10)?;
-                (n * 4 + 4, (0..n).map(|i| (i * 4, WeightList)).collect())
-            }
-            WeightList => {
-                let n = filled(8, 64)?;
-                for i in 0..n {
-                    if !f.ptr(at + i * 8)?.is_some_and(|j| self.tree.contains(&j)) {
-                        return Err("a mesh on a joint of another model".into());
-                    }
-                }
-                (n * 8 + 8, (0..n).map(|i| (i * 8, Joint)).collect())
-            }
-            MatAnimJoint => (0xC, vec![(0, MatAnimJoint), (4, MatAnimJoint), (8, MatAnim)]),
-            MatAnim => (0x10, vec![(0, MatAnim), (4, Anim), (8, TexAnim), (0xC, RenderAnim)]),
-            TexAnim => {
-                let (images, palettes) = (f.word(at + 0x14)? >> 16, f.word(at + 0x14)? & 0xFFFF);
-                for (o, n) in [(0xC, images), (0x10, palettes)] {
-                    if n > 0 {
-                        has(o, "a list of pictures")?;
-                    }
-                }
-                if let Some(anim) = f.ptr(at + 8)? {
-                    self.numbers_fit(anim, images, palettes)?;
-                }
-                (0x18, vec![(0, TexAnim), (8, Anim), (0xC, Images(images as u16)), (0x10, Palettes(palettes as u16))])
-            }
-            RenderAnim => (8, vec![(0, ColourAnim), (4, ColourAnim)]),
-            ColourAnim => (8, vec![(0, ColourAnim), (4, Anim)]),
-            // 0xC names a joint to follow: no material has one
-            Anim => (0x10, vec![(8, Track)]),
-            Track => (0x14, vec![(0, Track), (0x10, Bytes(f.word(at + 4)?))]),
-            Images(n) => (n as u32 * 4, (0..n as u32).map(|i| (i * 4, Image)).collect()),
-            Palettes(n) => (n as u32 * 4, (0..n as u32).map(|i| (i * 4, Palette)).collect()),
-            Bytes(n) => (n, vec![]),
-            Block => (self.starts.extent(at), vec![]),
-        })
-    }
-
-    /// The things in the list that begins at `first`. The copy found that it ends.
-    fn list(&self, first: Option<u32>, next: u32) -> Result<Vec<u32>, String> {
-        let (mut all, mut at) = (Vec::new(), first);
-        while let Some(x) = at {
-            all.push(x);
-            at = self.from.ptr(x + next)?;
-        }
-        Ok(all)
     }
 
     /// Each texture animation under `anims` finds the settings it changes in its texture: the game does not check. The two
@@ -349,156 +159,6 @@ impl<'a> Copier<'a> {
             }
         }
         Ok(())
-    }
-
-    /// Every number the animation at `anim` gives a texture has its picture or palette: the game does not check. It reads
-    /// a track as `melee_runtime::tu::fobj` does.
-    fn numbers_fit(&self, anim: u32, images: u32, palettes: u32) -> Result<(), String> {
-        let f = self.from;
-        let (mut next, mut tracks) = (f.ptr(anim + 8)?, 0);
-        while let Some(track) = next {
-            next = f.ptr(track)?;
-            tracks += 1;
-            if tracks > 64 {
-                return Err("too many tracks".into());
-            }
-            let (kind, frac) = (f.word(track + 0xC)? >> 24, f.word(track + 0xC)? >> 16 & 0xFF);
-            let count = match kind {
-                track::TIMG => images,
-                track::TCLT => palettes,
-                _ => continue,
-            };
-            if count == 0 {
-                return Err("picture 0 of 0".into());
-            }
-            let mut data = match f.ptr(track + 0x10)? {
-                Some(at) => {
-                    let length = f.word(track + 4)?;
-                    self.step(length)?;
-                    f.bytes(at, length)?.iter().copied()
-                }
-                _ => return Err("a track without data".into()),
-            };
-            let more = |byte: &mut dyn FnMut() -> Result<u8, &'static str>, mut last: u8, mut n: u32, mut shift: u32| {
-                while last & 0x80 != 0 {
-                    last = byte()?;
-                    n = ((last & 0x7F) as u32).checked_shl(shift).and_then(|more| n.checked_add(more)).ok_or("a number that is too long")?;
-                    shift += 7;
-                }
-                Ok::<u32, &str>(n)
-            };
-            let mut left = 0;
-            // a track can end after a wait as well as after a key
-            while data.len() > 0 {
-                let mut byte = || data.next().ok_or("a track that ends too soon");
-                if left == 0 {
-                    let head = byte()?;
-                    // steps only: a line goes on rising after the last key
-                    if !matches!(head & 0xF, 1 | 6) {
-                        return Err("a line or a curve between pictures".into());
-                    }
-                    left = more(&mut byte, head, (head as u32 >> 4 & 7) + 1, 3)?;
-                    if !(1..=0xFFFF).contains(&left) {
-                        return Err("a number that is too long".into());
-                    }
-                }
-                left -= 1;
-                let value = match frac & 0xE0 {
-                    _ if frac == 0 => f32::from_le_bytes([byte()?, byte()?, byte()?, byte()?]),
-                    0x20 => i16::from_le_bytes([byte()?, byte()?]) as f32,
-                    0x40 => u16::from_le_bytes([byte()?, byte()?]) as f32,
-                    0x60 => byte()? as i8 as f32,
-                    0x80 => byte()? as f32,
-                    _ => 0.0,
-                } / (1u32 << (frac & 0x1F)) as f32;
-                if !(0.0..count as f32).contains(&value) {
-                    return Err(format!("picture {value} of {count}"));
-                }
-                // how long to the next key; the last one has none
-                let Ok(wait) = byte() else { break };
-                more(&mut byte, wait, 0, 7)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The same thing at `x` here and at `y` in `other`, with all it leads to. Unlike `same_graph` it knows how long each
-    /// thing is: what follows it in one file and not in the other is not looked at.
-    fn same_look(&self, other: &Copier, k: Kind, x: u32, y: u32) -> bool {
-        let (mut todo, mut seen) = (vec![(k, x, y)], HashSet::new());
-        while let Some((k, x, y)) = todo.pop() {
-            if !seen.insert((k, x, y)) {
-                continue;
-            }
-            let (Ok((n, p)), Ok((m, q))) = (self.shape(k, x), other.shape(k, y)) else { return false };
-            let (Ok(a), Ok(b)) = (self.from.bytes(x, n), other.from.bytes(y, m)) else { return false };
-            // a block may have lost the padding at its end
-            let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
-            if p != q || (n != m && k != Block) || long[short.len()..].iter().any(|&c| c != 0) || seen.len() > MAX_OBJS {
-                return false;
-            }
-            let pointer = |o: u32| self.from.relocs.contains(&(x + o)) || other.from.relocs.contains(&(y + o)) || p.iter().any(|l| l.0 == o);
-            if (0..short.len()).any(|i| a[i] != b[i] && (k == Block || !pointer(i as u32 & !3))) {
-                return false;
-            }
-            for &(o, kind) in &p {
-                match (self.from.ptr(x + o), other.from.ptr(y + o)) {
-                    (Ok(Some(x)), Ok(Some(y))) => todo.push((kind, x, y)),
-                    (x, y) if x == y => {}
-                    _ => return false,
-                }
-            }
-        }
-        true
-    }
-
-    /// Err: outside the file, or a list that loops (the game would follow it for ever).
-    fn copy(&mut self, k: Kind, at: u32) -> Result<u32, String> {
-        if let Some(&(new, _)) = self.done.get(&(k, at)) {
-            // a mesh can name a joint it is under
-            if self.open.contains(&(k, at)) && (k != Joint || self.open.last().is_some_and(|o| o.0 == Joint)) {
-                return Err("a list that loops".into());
-            }
-            return Ok(new);
-        }
-        if self.open.len() > 1000 {
-            return Err("a list that is too long".into());
-        }
-        let (len, pointers) = self.shape(k, at)?;
-        let bytes = self.from.bytes(at, len)?;
-        // things that overlap in the file do not in the copy
-        if self.to.data.len() + bytes.len() > MAX_FILE {
-            return Err("too large".into());
-        }
-        let plain = matches!(k, Block | Bytes(_));
-        let new = self.to.alloc(bytes.len(), if plain { 32 } else { 4 });
-        self.to.data[new as usize..new as usize + bytes.len()].copy_from_slice(bytes);
-        for o in (0..len).step_by(4).filter(|o| !plain && self.from.relocs.contains(&(at + o))) {
-            self.to.put_u32(new + o, 0);
-        }
-        if matches!(k, Joint | Mesh | Material | Texture | Polygons) {
-            // a class name: no article has one, and one the game knows would change how it is drawn
-            self.to.put_u32(new, 0);
-        }
-        self.done.insert((k, at), (new, 0));
-        self.open.push((k, at));
-        let mut made = if k == WeightList { len / 8 } else { !plain as u32 };
-        for (o, kind) in pointers {
-            if let Some(t) = self.from.ptr(at + o)? {
-                let to = self.copy(kind, t)?;
-                self.to.put_ptr(new + o, to);
-                // a mesh only names its joints
-                if kind != Joint || k == Joint {
-                    made += self.done[&(kind, t)].1;
-                    if made > MAX_MADE {
-                        return Err("too much for the game to make".into());
-                    }
-                }
-            }
-        }
-        self.done.insert((k, at), (new, made));
-        self.open.pop();
-        Ok(new)
     }
 
     /// The bones of the copied joint `at` come from the disc's joint `disc`, bit for bit.
@@ -554,13 +214,6 @@ fn parse(dat: &[u8]) -> Result<Archive, String> {
     Archive::parse(dat).map(|a| Archive { lax: true, ..a })
 }
 
-/// The most things one model or animation makes in the game. The largest on the disc or in the sample makes 704.
-pub(crate) const MAX_MADE: u32 = 1 << 12;
-
-/// The largest file read or written, many times what a fighter's is.
-const MAX_FILE: usize = 8 << 20;
-
-/// Fills the report. Ok(true): something that no look covers differs too.
 fn compare(fighter: usize, disc: &[u8], file: &[u8], report: &mut Report) -> Result<bool, String> {
     if file.len() > MAX_FILE {
         return Err("too large".into());

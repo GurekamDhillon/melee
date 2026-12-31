@@ -521,14 +521,28 @@ pub fn spectate_dir_from_settings(text: &str) -> Option<PathBuf> {
     key("spectateSlpPath").or_else(|| key("rootSlpPath").map(|r| r.join("Spectate")))
 }
 
+/// Where a player's documents go, as the Launcher has it: Windows says where (they may be in OneDrive), elsewhere the home folder.
+pub fn documents() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use core::ffi::c_void;
+        use std::os::windows::ffi::OsStringExt;
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHGetFolderPathW(window: *mut c_void, folder: i32, token: *mut c_void, flags: u32, path: *mut u16) -> i32;
+        }
+        const PERSONAL: i32 = 5;
+        let mut path = [0; 260];
+        let there = unsafe { SHGetFolderPathW(std::ptr::null_mut(), PERSONAL, std::ptr::null_mut(), 0, path.as_mut_ptr()) } == 0;
+        there.then(|| std::ffi::OsString::from_wide(path.split(|c| *c == 0).next().unwrap_or(&[])).into())
+    }
+    #[cfg(not(windows))]
+    std::env::var_os("HOME").filter(|h| !h.is_empty()).map(PathBuf::from)
+}
+
 /// The Launcher's default spectate folder (default_settings.ts: `getDefaultRootSlpPath()`/Spectate).
 fn default_spectate_dir() -> Option<PathBuf> {
-    let root = if cfg!(windows) {
-        PathBuf::from(std::env::var_os("USERPROFILE")?).join("Documents")
-    } else {
-        PathBuf::from(std::env::var_os("HOME")?)
-    };
-    Some(root.join("Slippi").join("Spectate"))
+    Some(documents()?.join("Slippi").join("Spectate"))
 }
 
 /// The `.slp` files directly in `dir` with their write times (the Launcher writes one file per game there).

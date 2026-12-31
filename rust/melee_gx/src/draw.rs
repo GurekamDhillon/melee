@@ -61,6 +61,8 @@ pub struct DrawCmd {
     pub cam: u32,
     /// Render-only draw class (silhouette mode): 0 the world, n a fighter of port n (`GxState::draw_class`).
     pub class: u32,
+    /// The first draw carries the match FX buffer for the frame, including queued frames from a previous match.
+    pub(crate) match_fx: Option<std::sync::Arc<[u8]>>,
 }
 
 /// One GXCopyTex: the EFB rectangle `src` (x, y, w, h in EFB pixels) to a `dst_w` x `dst_h` texture of copy format
@@ -108,6 +110,7 @@ impl DrawCmd {
             pose: [0; 10],
             cam: 0,
             class: 0,
+            match_fx: None,
         }
     }
 }
@@ -414,6 +417,7 @@ pub fn build_draw(
         pose: st.pose_tags,
         cam: st.pose_cam,
         class: st.draw_class,
+        match_fx: None,
     });
     true
 }

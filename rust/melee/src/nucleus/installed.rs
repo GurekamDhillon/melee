@@ -68,6 +68,10 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
         let id = m.id_str();
         let j = meta(mods, &id);
         let text = |k: &str| j.as_ref().and_then(|j| j.get(k)).and_then(Json::str).unwrap_or("").to_string();
+        // what a port put together in the wardrobe is changed there; one that was saved is a skin like any
+        if matches!(text("mix").as_bytes(), [b'1'..=b'4', ..]) {
+            continue;
+        }
         let kind = m.kind_str();
         let verdict = loaded.skins.iter().find(|s| s.0.eq_ignore_ascii_case(&id)).map(|s| s.1);
         let boot = has(&loaded.boot, &id);

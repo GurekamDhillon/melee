@@ -526,6 +526,26 @@ pub struct Rig {
     pub moverun: Option<MoveRun>,
     /// The `MELEE_FRAME_DUMP` folder (moves.json goes there).
     pub dump_dir: Option<std::path::PathBuf>,
+    /// SPIKE (wardrobe look test, throwaway): `MELEE_POSE_RIG_VIEWS=yaw,pitch,dist,aimy[,aimx];...`, one camera per
+    /// kept frame in turn, aimed at fighter 1; yaw 0 is the game's side view, 90 looks at its face, -90 at its back.
+    views: Vec<[f32; 5]>,
+    /// SPIKE: `MELEE_POSE_RIG_KEEP=idle:20-26,fsmash:12-14` (frames of a move, from its first input) or `*:5-9`.
+    keep: Vec<(String, u32, u32)>,
+}
+
+fn spike_views() -> Vec<[f32; 5]> {
+    std::env::var("MELEE_POSE_RIG_VIEWS").unwrap_or_default().split(';').filter_map(|v| {
+        let n: Vec<f32> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+        (n.len() >= 4).then(|| [n[0], n[1], n[2], n[3], n.get(4).copied().unwrap_or(0.0)])
+    }).collect()
+}
+
+fn spike_keep() -> Vec<(String, u32, u32)> {
+    std::env::var("MELEE_POSE_RIG_KEEP").unwrap_or_default().split(',').filter_map(|v| {
+        let (m, r) = v.trim().split_once(':')?;
+        let (a, b) = r.split_once('-').unwrap_or((r, r));
+        Some((m.to_string(), a.parse().ok()?, b.parse().ok()?))
+    }).collect()
 }
 
 impl Rig {
@@ -536,11 +556,47 @@ impl Rig {
         if let Some(m) = &moverun {
             log(&format!("moves: {}", m.moves.iter().map(|m| m.name).collect::<Vec<_>>().join(", ")));
         }
-        Rig { sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, dumping: false, dump: DumpSeq::default(), bbox: None, moverun, dump_dir: None, cfg }
+        if std::env::var("MELEE_POSE_RIG_NOHUD").is_ok_and(|v| v == "1") {
+            melee_engine::present_mask::set(true, true);
+        }
+        Rig { views: spike_views(), keep: spike_keep(), sticks: vec![Stick::default(); n], tracker: Tracker::default(), placed: vec![false; n], lock_frame: 0, done: false, dumping: false, dump: DumpSeq::default(), bbox: None, moverun, dump_dir: None, cfg }
     }
 
     pub fn dump_open(&self) -> bool {
         self.tracker.dump_open(self.cfg.frames)
+    }
+
+    /// SPIKE: the kept range locked frame `k` is in, as its place in that range (None: not kept).
+    fn kept(&self, k: u32) -> Option<usize> {
+        let (name, off) = match &self.moverun {
+            Some(m) => m.now(k)?,
+            None => ("*", k),
+        };
+        self.keep.iter().find(|(n, a, b)| n == name && (*a..=*b).contains(&off)).map(|(_, a, _)| (off - a) as usize)
+    }
+    pub fn keep_frame(&self, k: u32) -> bool {
+        self.keep.is_empty() || self.kept(k).is_some()
+    }
+    /// SPIKE: the camera for locked frame `k`, set before its step.
+    fn aim_view(&mut self, k: u32) {
+        if self.views.is_empty() {
+            return;
+        }
+        let i = self.kept(k).unwrap_or(0) % self.views.len();
+        let [yaw, pitch, dist, ay, ax] = self.views[i];
+        unsafe {
+            let Some(f) = fighter(0) else { return };
+            let cam = &mut melee_world::tu::camera::cm_80453004;
+            let (x, y) = (self.cfg.xs[0] + ax, f.cur_pos.y + ay);
+            let (sy, cy) = yaw.to_radians().sin_cos();
+            let (sp, cp) = pitch.to_radians().sin_cos();
+            cam.free_int_pos.x = x;
+            cam.free_int_pos.y = y;
+            cam.free_int_pos.z = 0.0;
+            cam.free_eye_pos.x = x + dist * sy * cp;
+            cam.free_eye_pos.y = y + dist * sp;
+            cam.free_eye_pos.z = dist * cy * cp;
+        }
     }
 
     /// Before a match step: the rig ports' pads.
@@ -613,6 +669,9 @@ impl Rig {
                 }
             }
         }
+        if self.tracker.is_locked() && ev != Event::Lock {
+            self.aim_view(self.tracker.locked + 1);
+        }
         // the pin, for the next frame's step (the drawn position is the step's: the spot plus one frame of run speed)
         for i in 0..n {
             unsafe { self.pin(i) };
@@ -628,6 +687,7 @@ impl Rig {
                 if self.cfg.frame == Frame::Fit {
                     self.fit_camera();
                 }
+                self.aim_view(1);
                 let cam2 = unsafe { camera() };
                 let p: Vec<String> = pos.iter().map(|p| p.map_or("-".into(), |p| format!("({:.3}, {:.3})", p[0], p[1]))).collect();
                 log(&format!(
@@ -933,6 +993,11 @@ impl MoveRun {
 
     pub fn done(&self) -> bool {
         self.phase == Phase::Done || self.idx >= self.moves.len()
+    }
+
+    /// SPIKE: the move under way and how many frames in locked frame `k` is.
+    pub fn now(&self, k: u32) -> Option<(&'static str, u32)> {
+        (matches!(self.phase, Phase::Script | Phase::Finish) && self.frames_in > 0 && k >= self.start).then(|| (self.moves[self.idx].name, k - self.start))
     }
 
     /// The move under way (or next), for the log.

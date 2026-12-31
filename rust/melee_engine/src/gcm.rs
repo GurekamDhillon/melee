@@ -91,6 +91,11 @@ impl Gcm {
         self.overlay = Some(f);
     }
 
+    /// Make `swaps` (which only the game's own disc consults) answer on a disc with nothing mounted at boot.
+    pub fn ensure_overlay(&mut self) {
+        self.overlay.get_or_insert_with(|| Box::new(|_| None));
+    }
+
     /// `len` bytes of the game's main.dol at its RAM address `addr` (DOL header at the disc's +0x420 offset).
     pub fn dol_bytes(&mut self, addr: u32, len: usize) -> Result<Vec<u8>, String> {
         let h = read_at(self.f.as_mut(), 0x420, 4)?;

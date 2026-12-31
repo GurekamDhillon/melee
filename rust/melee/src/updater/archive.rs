@@ -202,44 +202,6 @@ pub fn stage(files: Vec<(String, Vec<u8>)>, dest: &Path) -> Result<BTreeMap<Stri
 pub(crate) mod tests {
     use super::*;
 
-    /// A stored (method 0) zip of `files`.
-    pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut out = Vec::new();
-        let mut cd = Vec::new();
-        for (n, d) in files {
-            let off = out.len() as u32;
-            let crc = 0u32;
-            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-            out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            out.extend_from_slice(&crc.to_le_bytes());
-            out.extend_from_slice(&(d.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(d.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            out.extend_from_slice(&0u16.to_le_bytes());
-            out.extend_from_slice(n.as_bytes());
-            out.extend_from_slice(d);
-            cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            cd.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            cd.extend_from_slice(&crc.to_le_bytes());
-            cd.extend_from_slice(&(d.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(d.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            cd.extend_from_slice(&[0; 12]);
-            cd.extend_from_slice(&off.to_le_bytes());
-            cd.extend_from_slice(n.as_bytes());
-        }
-        let cdo = out.len() as u32;
-        out.extend_from_slice(&cd);
-        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-        out.extend_from_slice(&[0, 0, 0, 0]);
-        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-        out.extend_from_slice(&(cd.len() as u32).to_le_bytes());
-        out.extend_from_slice(&cdo.to_le_bytes());
-        out.extend_from_slice(&[0, 0]);
-        out
-    }
-
     pub fn release(exe: &[u8]) -> Vec<(String, Vec<u8>)> {
         let man = format!("{}  {EXE}\n{}  version.txt\n", sha256_hex(exe), sha256_hex(b"v"));
         vec![(format!("melee-rs/{EXE}"), exe.to_vec()), ("melee-rs/version.txt".into(), b"v".to_vec()), ("melee-rs/MANIFEST.sha256".into(), man.into_bytes())]
@@ -257,7 +219,7 @@ pub(crate) mod tests {
     fn zip_roundtrip_and_stage() {
         let files = release(b"EXE1");
         let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, d)| (n.as_str(), d.as_slice())).collect();
-        let z = zip(&refs);
+        let z = crate::cosmetics_import::zip(&refs);
         let got = read_zip(&z).unwrap();
         assert_eq!(got.len(), 3);
         let d = std::env::temp_dir().join(format!("upd_stage_{}", std::process::id()));

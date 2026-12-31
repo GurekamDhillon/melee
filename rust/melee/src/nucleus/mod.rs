@@ -1264,7 +1264,7 @@ mod tests {
     /// A pack with one zip per costume: the site lists `<that zip's name>/<its file>`.
     #[test]
     fn a_zip_for_each_costume() {
-        use crate::cosmetics_import::{tests::zip, Zip};
+        use crate::cosmetics_import::{zip, Zip};
         let red = zip(&[("PlFxNr.dat", b"red"), ("csp.png", b"r")]);
         let blue = zip(&[("csp.png", b"b"), ("v2/PlFxNr.dat", b"blue"), ("deep.zip", &red)]);
         let z = Zip::parse(zip(&[("media/a.jpg", b"a"), ("Red.zip", &red), ("Blue.zip", &blue), ("plain/PlFxNr.dat", b"plain")])).unwrap();
@@ -1549,7 +1549,7 @@ mod tests {
         (e, seen)
     }
     fn pack() -> Vec<u8> {
-        crate::cosmetics_import::tests::zip(&[("mods/pack1/mod.json", br#"{"name":"Pack 1"}"#), ("mods/pack1/files/x.dat", b"x")])
+        crate::cosmetics_import::zip(&[("mods/pack1/mod.json", br#"{"name":"Pack 1"}"#), ("mods/pack1/files/x.dat", b"x")])
     }
     fn state(e: &mut Engine, id: i64) -> Option<(State, String)> {
         run_acts(&e.sh);
@@ -1699,7 +1699,7 @@ mod tests {
     #[test]
     fn a_count_stays_on_its_row() {
         let t = Tmp::new("count");
-        let (mut e, _) = installer(&t, crate::cosmetics_import::tests::zip(&[("mods/p/mod.json", b"{}"), ("mods/mine/mod.json", b"{}")]));
+        let (mut e, _) = installer(&t, crate::cosmetics_import::zip(&[("mods/p/mod.json", b"{}"), ("mods/mine/mod.json", b"{}")]));
         t.put("mods/mine/files/x.dat", "by hand");
         e.act(Act::Press(1));
         queue_step(&e.sh, &mut None);

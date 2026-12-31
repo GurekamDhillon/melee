@@ -440,6 +440,10 @@ pub fn media_strip(u: &str) -> &str {
 pub fn media_full(s: &str) -> String {
     if s.is_empty() || s.starts_with("http") { s.to_string() } else { format!("{MEDIA_BASE}{s}") }
 }
+/// The site gives this file only inside the post's zip: explicit nulls for its addresses, not absent keys.
+pub fn zip_only(file: &Json) -> bool {
+    ["download_url", "file_url"].iter().all(|k| file.get(k).is_some_and(|v| v.str().is_none()))
+}
 pub fn download_url(base: &str, m: i64, file: i64) -> String {
     if file > 0 { format!("{base}/mods/{m}/download?file={file}") } else { format!("{base}/mods/{m}/download") }
 }
@@ -533,9 +537,7 @@ impl Catalog {
                     f.stock = st.to_string();
                 }
                 classify(&mut f, gstr(e, "file_type"), m.typ);
-                // explicit nulls (not absent keys) mean the file is only reachable inside the mod's zip
-                let nonstr = |k: &str| e.get(k).is_some_and(|v| v.str().is_none());
-                f.zip = (nonstr("download_url") && nonstr("file_url")) || gnum(e, "zip", 0) == 1;
+                f.zip = zip_only(e) || gnum(e, "zip", 0) == 1;
                 if f.id <= 0 {
                     continue;
                 }

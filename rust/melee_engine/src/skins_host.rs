@@ -52,6 +52,8 @@ pub struct Costume {
     /// The skin's identity (mod.json costume key `source`): its Nucleus mod and file ids plus the SHA-256 of `file` as
     /// installed, checked when the row is read. None: a skin whose mod.json names none.
     pub source: Option<SkinSource>,
+    /// The SHA-256 of `file`, with or without a `source`. For this machine's own use, like [`SkinSource::local`].
+    pub sha256: Option<[u8; 32]>,
     /// The skeleton verdict (skin_share.rs, [`set_shareable`]): `file`'s `*_Share_joint` tree equals its `like` colour's
     /// vanilla costume's, so the row may leave this machine (reports, the exchange, overrides). False until set.
     pub shareable: bool,
@@ -997,6 +999,7 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
             continue;
         }
         s.id = sk_identity(id, entry, &stamp);
+        s.sha256 = reg.checks.sha(&payload.join(&s.file), COSTUME_FILE_MAX).ok();
         if reg.add(&s) == 0 {
             taken += 1;
         }
@@ -1416,6 +1419,10 @@ pub fn OwnSourceCK(ck: i32, color: i32) -> Option<SkinSource> {
 pub fn Source(fk: i32, idx: i32) -> Option<SkinSource> {
     live()?.row(fk, idx)?.source
 }
+/// The SHA-256 of a skin costume's file, also without a `source` (None: an original costume).
+pub fn FileSha(fk: i32, idx: i32) -> Option<[u8; 32]> {
+    live()?.row(fk, idx)?.sha256
+}
 /// The lowest costume index of `fk` whose source hash is `sha` (two Nucleus ids with identical bytes: the first).
 pub fn FindBySha(fk: i32, sha: &[u8; 32]) -> Option<i32> {
     live()?.find_by_sha(fk, sha)
@@ -1672,11 +1679,17 @@ pub fn stand_in(path: &str) -> Option<String> {
     let path = path.trim_start_matches(['/', '\\']);
     let reg = unsafe { (*core::ptr::addr_of!(REG)).as_ref()? };
     let row = reg.c.iter().find(|c| c.file.eq_ignore_ascii_case(path))?;
-    let strings = *unsafe { &*core::ptr::addr_of!(melee_fighter::tu::ftdata::ftData_803C2360) }.get(row.fk as usize)?;
-    if strings.is_null() {
+    costume_file(row.fk, reg.like(row.fk, row.index).max(0))
+}
+
+/// The file the game loads for a fighter's costume, the disc's or a skin's.
+pub fn costume_file(fk: i32, c: i32) -> Option<String> {
+    use melee_fighter::tu::ftdata::{ftData_803C2360, CostumeListsForeachCharacter};
+    let (rows, count) = unsafe { (*(*core::ptr::addr_of!(ftData_803C2360)).get(fk as usize)?, CostumeListsForeachCharacter[fk as usize].numCostumes) };
+    if rows.is_null() || !(0..count as i32).contains(&c) {
         return None;
     }
-    let name = unsafe { (*strings.add(reg.like(row.fk, row.index).max(0) as usize)).dat_filename };
+    let name = unsafe { (*rows.add(c as usize)).dat_filename };
     (!name.is_null()).then(|| unsafe { core::ffi::CStr::from_ptr(name) }.to_string_lossy().into_owned())
 }
 

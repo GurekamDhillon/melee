@@ -176,7 +176,7 @@ fn items_table(fighter: i32) -> Option<(&'static DatArchive, u32)> {
 }
 
 /// Where the pointer at `at` leads.
-fn target(dat: &DatArchive, at: u32) -> Option<u32> {
+pub(crate) fn target(dat: &DatArchive, at: u32) -> Option<u32> {
     let word = dat.is_reloc(at).then(|| dat.data.get(at as usize..at as usize + 4))??;
     Some(u32::from_be_bytes(word.try_into().unwrap()))
 }

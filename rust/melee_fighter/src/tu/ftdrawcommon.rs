@@ -129,6 +129,7 @@ pub static mut WORLD_DRAW: Option<unsafe fn(G, i32)> = None;
 pub static mut MAP_DRAW: Option<unsafe fn(G, i32)> = None;
 
 /// The fighter whose main model pass is drawing now (null otherwise): the body-group tint's owner.
+pub static mut SPECIAL_DRAW: Option<fn(G)> = None;
 pub static mut DRAW_FIGHTER: G = core::ptr::null_mut();
 
 /// Render-only silhouette mode (melee_gx `silhouette`, `MELEE_SILHOUETTE=1`): the draw class of the GX draws from
@@ -274,6 +275,11 @@ pub fn ftDrawCommon_800805C8(g: G, arg1: i32, arg2: bool) {
         sil_class(g, false);
         unsafe { DRAW_FIGHTER = core::ptr::null_mut() };
         ext::Mex_OnModelRenderDispatch_UnkMtxFunc0(f.kind as i32, g, arg1, mtx);
+        if arg1 == 2 {
+            if let Some(draw) = unsafe { SPECIAL_DRAW } {
+                draw(g);
+            }
+        }
         ext::ftCo_800C8AF0(fpp);
         ext::ftCo_8009F7F8(fpp);
     }

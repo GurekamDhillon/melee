@@ -149,6 +149,7 @@ fn lines() -> Arc<Vec<Line>> {
             }
             add("nucleus", "Nucleus", "Browse and manage SSBM Nucleus mods.", false);
             if host().is_some() {
+                add("toybox", "Toybox", closed.unwrap_or("Dress your fighters in a box of parts. Restarts the game."), closed.is_some());
                 add("replays", "Replays", closed.unwrap_or("Watch saved matches."), closed.is_some());
             }
             add("settings", "Game Settings", "Video, audio, controls and more.", false);
@@ -184,6 +185,7 @@ unsafe fn select(line: &Line) -> Then {
         "settings" => Action::Settings,
         "replays" => Action::Replays,
         "lab" => return if host().is_some_and(|h| (h.start)(Start::Lab).is_ok()) { Then::Stay } else { Then::Refused },
+        "toybox" => return if host().is_some_and(|h| (h.start)(Start::Toybox).is_ok()) { Then::Stay } else { Then::Refused },
         _ => return MENU.with_borrow_mut(|m| {
             let Some(&k) = m.entries.iter().find(|(_, e)| e.2.key == line.key).map(|(k, _)| k) else { return Then::Refused };
             if line.value.is_empty() { m.picked.insert(k.0, k.1); } else { m.folder = Some(k); }
@@ -251,6 +253,7 @@ pub enum Start {
     Lab,
     Replay(PathBuf),
     Again, // with the same options
+    Toybox,
 }
 
 pub struct Host {

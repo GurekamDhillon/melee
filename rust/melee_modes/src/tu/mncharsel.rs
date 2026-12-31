@@ -714,6 +714,20 @@ unsafe fn animateJointLeadingPad(root: *mut HSD_JObj, joint: u8, mask: u32, fram
     animateJoint(root, joint, mask, frame)
 }
 
+/// The glove by itself, without the port number or the player door.
+pub unsafe fn glove(hand: &StaticModelDesc, frame: f32) -> *mut HSD_JObj {
+    let root = ext::HSD_JObjLoadJoint(hand.joint);
+    add_model_anims(root, hand);
+    ext::HSD_JObjReqAnimAll(root, 0.);
+    ext::HSD_JObjAnimAll(root);
+    stop_anim(root, ALL_TYPE_MASK);
+    animateJoint(root, 2, TOBJ_MASK, frame);
+    let mut port = null_mut();
+    lb_find(root, &mut port, 3);
+    sethidden(port, 1);
+    root
+}
+
 /// `sethidden`.
 unsafe fn sethidden(jobj: *mut HSD_JObj, hidden: i32) {
     if hidden != 0 {

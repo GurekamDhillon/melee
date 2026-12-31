@@ -1,55 +1,32 @@
-//! Typed `.fx` v1 card-program parser, compiler, validator, preview/live store, and `FX1:` codec.
-//! Emits the exact `FxOp` layout and opcodes `1..=19` consumed by the verbatim recovered `cards.wgsl`.
+//! Workshop v1. Names are the file format. Only the compiler can address registers or emit bytecode.
 use super::Drawing;
-use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::RwLock;
+use std::sync::{RwLock, atomic::{AtomicU64, Ordering}};
 
 mod checks;
 mod generate;
-
-pub use checks::check_workshop;
+pub(super) use checks::check_workshop;
 pub use generate::generate_preset;
 
 pub const MAX_OPS: usize = 64;
 pub const MAX_COST: u32 = 96;
-pub const MAX_BYTES: usize = 8192;
-
-/// Built-in Workshop card presets: `(name, drawing_family, style_index, source)`.
+const MAX_BYTES: usize = 8192;
+/// The programs: the file's name, the drawing whose quad it takes, the style number it is in that move's picker, and the
+/// text built in.
 pub const PRESETS: [(&str, Drawing, u8, &str); 5] = [
-    ("Lattice", Drawing::Shine, 3, include_str!("reflector.fx")),
-    ("Prism+", Drawing::Shine, 2, include_str!("prism.fx")),
-    ("Plasma+", Drawing::Laser, 2, include_str!("plasma.fx")),
-    ("Flame+", Drawing::FireBird, 2, include_str!("flame.fx")),
-    ("Vortex+", Drawing::Aura, 2, include_str!("vortex.fx")),
+    ("reflector.fx", Drawing::Shine, 3, include_str!("reflector.fx")),
+    ("prism.fx", Drawing::Shine, 4, include_str!("prism.fx")),
+    ("plasma.fx", Drawing::Laser, 3, include_str!("plasma.fx")),
+    ("flame.fx", Drawing::FireBird, 3, include_str!("flame.fx")),
+    ("vortex.fx", Drawing::Aura, 6, include_str!("vortex.fx")),
 ];
 
-/// Exact GPU `FxOp` record matching `cards.wgsl` (32 bytes, 8 words).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct FxOp {
-    pub code: u32,
-    pub dst: u32,
-    pub a: u32,
-    pub b: u32,
-    pub x: f32,
-    pub y: f32,
-    pub front: u32,
-    pub pad: u32,
-}
+// One 32-byte record per instruction. Two vec4<u32> in storage, float operands as bits.
+// R0 selects an immediate. R1..11 are signals, R12 and R13 die after each card.
+type Instruction = [u32; 8];
 
-impl FxOp {
-    const fn op(code: u32) -> Self {
-        Self { code, dst: 0, a: 0, b: 0, x: 0.0, y: 0.0, front: 0, pad: 0 }
-    }
-}
-
-/// Compiled, validated card program ready for upload to the GPU `fx_ops` storage buffer.
-#[derive(Clone, Debug, PartialEq)]
 pub struct Program {
-    pub ops: Vec<FxOp>,
+    pub(super) ops: Vec<Instruction>,
     pub cost: u32,
-    signals: Vec<&'static str>,
 }
 
 impl Program {
@@ -57,133 +34,73 @@ impl Program {
         self.ops.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.ops.is_empty()
-    }
-
+    /// Unique signal names referenced by remap instructions in this program.
     pub fn used_signals(&self) -> Vec<&'static str> {
-        self.signals.clone()
+        let mut seen = [false; 13];
+        for op in &self.ops {
+            if op[0] == 1 && (op[2] as usize) < seen.len() {
+                seen[op[2] as usize] = true;
+            }
+        }
+        let names = [
+            "", "age", "radius", "angle", "base_r", "base_a",
+            "width", "glow", "trail", "noise", "dist", "mask", "cycle",
+        ];
+        (1..seen.len()).filter(|&i| seen[i]).map(|i| names[i]).collect()
     }
 
     fn info(&self, index: usize) -> ProgramInfo {
         ProgramInfo { index, len: self.len(), cost: self.cost, signals: self.used_signals() }
     }
+
+    fn emit(&mut self, inst: Instruction, cost: u32) -> Result<(), String> {
+        if self.ops.len() == MAX_OPS {
+            return Err(format!("more than {MAX_OPS} instructions"));
+        }
+        self.cost += cost;
+        if self.cost > MAX_COST {
+            return Err(format!("cost exceeds {MAX_COST}"));
+        }
+        self.ops.push(inst);
+        Ok(())
+    }
 }
 
-/// Owned snapshot of a live or previewed program for UI display.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProgramInfo {
-    pub index: usize,
-    pub len: usize,
-    pub cost: u32,
-    pub signals: Vec<&'static str>,
-}
-
-/// Signal IDs match the exact register indices in the recovered `cards.wgsl`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy)]
+#[repr(u32)]
 enum Signal {
-    Age,      // r[1]
-    Dist,     // r[2] length(uv)
-    Angle,    // r[3] fx_angle(uv)
-    OrigDist, // r[4] length(original)
-    OrigAng,  // r[5] fx_angle(original)
-    Width,    // r[6]
-    Glow,     // r[7]
-    Trail,    // r[8]
-    Noise,    // r[9]
-    Shape,    // r[10]
-    Phase,    // r[12]
+    Age = 1, Radius, Angle, OriginalRadius, OriginalAngle, Width, Glow, Trail, Noise, Distance, Mask, Cycle,
 }
 
-impl Signal {
-    fn from_name(name: &str) -> Result<Self, String> {
-        match name {
-            "age" => Ok(Self::Age),
-            "dist" => Ok(Self::Dist),
-            "angle" => Ok(Self::Angle),
-            "orig_dist" => Ok(Self::OrigDist),
-            "orig_angle" => Ok(Self::OrigAng),
-            "width" => Ok(Self::Width),
-            "glow" => Ok(Self::Glow),
-            "trail" => Ok(Self::Trail),
-            "noise" => Ok(Self::Noise),
-            "shape" => Ok(Self::Shape),
-            "phase" => Ok(Self::Phase),
-            _ => Err(format!("unknown signal {name:?}")),
-        }
-    }
-
-    fn reg(self) -> u32 {
-        match self {
-            Self::Age => 1,
-            Self::Dist => 2,
-            Self::Angle => 3,
-            Self::OrigDist => 4,
-            Self::OrigAng => 5,
-            Self::Width => 6,
-            Self::Glow => 7,
-            Self::Trail => 8,
-            Self::Noise => 9,
-            Self::Shape => 10,
-            Self::Phase => 12,
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Age => "age",
-            Self::Dist => "dist",
-            Self::Angle => "angle",
-            Self::OrigDist => "orig_dist",
-            Self::OrigAng => "orig_angle",
-            Self::Width => "width",
-            Self::Glow => "glow",
-            Self::Trail => "trail",
-            Self::Noise => "noise",
-            Self::Shape => "shape",
-            Self::Phase => "phase",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 enum Param {
-    Const(f32),
-    Link { signal: Signal, min: f32, max: f32 },
-}
-
-fn parse_f32(s: &str, min: f32, max: f32) -> Result<f32, String> {
-    let v: f32 = s.parse().map_err(|_| format!("invalid number {s:?}"))?;
-    if !v.is_finite() || v < min || v > max {
-        return Err(format!("value {v} out of range [{min}, {max}]"));
-    }
-    Ok(v)
+    Fixed(f32),
+    Link(Signal, f32, f32),
 }
 
 fn param(s: &str, min: f32, max: f32) -> Result<Param, String> {
-    if let Some((sig, rest)) = s.split_once(':') {
-        let (lo_s, hi_s) = rest.split_once(':').ok_or_else(|| format!("expected signal:min:max, got {s:?}"))?;
-        let signal = Signal::from_name(sig)?;
-        let lo = parse_f32(lo_s, min, max)?;
-        let hi = parse_f32(hi_s, min, max)?;
-        if hi < lo {
-            return Err(format!("signal range max {hi} < min {lo}"));
-        }
-        Ok(Param::Link { signal, min: lo, max: hi })
-    } else {
-        Ok(Param::Const(parse_f32(s, min, max)?))
-    }
+    let number = |v: &str| v.parse::<f32>().ok().filter(|x| (min..=max).contains(x))
+        .ok_or_else(|| format!("expected {min}..{max}, got {v}"));
+    let Some((name, range)) = s.split_once(':') else { return number(s).map(Param::Fixed) };
+    let (lo, hi) = range.split_once(':').ok_or("expected signal:min:max")?;
+    let signal = match name {
+        "age" => Signal::Age,
+        "cycle" => Signal::Cycle,
+        "radius" => Signal::Radius,
+        "angle" => Signal::Angle,
+        "base_radius" => Signal::OriginalRadius,
+        "base_angle" => Signal::OriginalAngle,
+        "width" => Signal::Width,
+        "glow" => Signal::Glow,
+        "trail" => Signal::Trail,
+        "noise" => Signal::Noise,
+        "distance" => Signal::Distance,
+        "mask" => Signal::Mask,
+        _ => return Err(format!("unknown signal {name}")),
+    };
+    Ok(Param::Link(signal, number(lo)?, number(hi)?))
 }
 
-fn parse_pass(s: &str) -> Result<u32, String> {
-    match s {
-        "back" => Ok(0),
-        "front" => Ok(1),
-        _ => Err(format!("expected back|front, got {s:?}")),
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
 enum Card {
     Warp(Param, Param),
     Rotate(Param),
@@ -193,266 +110,129 @@ enum Card {
     Ring(Param, Param),
     Hex(Param),
     Mask(Param),
-    Unmask,
-    Fill(u32, Param, Param),
-    Glow(u32, Param, Param),
+    ClearMask,
+    Fill(bool, Param, Param),
+    Glow(bool, Param, Param),
     Offset(Param, Param),
     Scale(Param, Param),
-    Repeat(u32),
+    Repeat(Param),
     Spin(Param),
     Scroll(Param, Param),
     Beam(Param),
     Edge(Param),
 }
 
-fn need(words: &[&str], n: usize) -> Result<(), String> {
-    if words.len() != n {
-        return Err("unknown card or wrong operand count".into());
-    }
-    Ok(())
-}
-
-fn parse_card(words: &[&str]) -> Result<Card, String> {
-    Ok(match words[0] {
-        "warp" => {
-            need(words, 3)?;
-            Card::Warp(param(words[1], 0.0, 12.0)?, param(words[2], 0.0, 2.0)?)
-        }
-        "rotate" => {
-            need(words, 2)?;
-            Card::Rotate(param(words[1], -12.5664, 12.5664)?)
-        }
-        "reset_uv" => {
-            need(words, 1)?;
-            Card::ResetUv
-        }
-        "noise" => {
-            need(words, 2)?;
-            Card::Noise(param(words[1], 0.1, 24.0)?)
-        }
-        "disk" => {
-            need(words, 2)?;
-            Card::Disk(param(words[1], 0.01, 4.0)?)
-        }
-        "ring" => {
-            need(words, 3)?;
-            Card::Ring(param(words[1], 0.01, 4.0)?, param(words[2], 0.004, 1.0)?)
-        }
-        "hex" => {
-            need(words, 2)?;
-            Card::Hex(param(words[1], 0.01, 4.0)?)
-        }
-        "mask" => {
-            need(words, 2)?;
-            Card::Mask(param(words[1], 0.0, 0.5)?)
-        }
-        "unmask" => {
-            need(words, 1)?;
-            Card::Unmask
-        }
-        "fill" => {
-            need(words, 4)?;
-            Card::Fill(parse_pass(words[1])?, param(words[2], 0.0, 4.0)?, param(words[3], 0.0, 1.0)?)
-        }
-        "glow" => {
-            need(words, 4)?;
-            Card::Glow(parse_pass(words[1])?, param(words[2], 0.0, 4.0)?, param(words[3], 0.0, 4.0)?)
-        }
-        "offset" => {
-            need(words, 3)?;
-            Card::Offset(param(words[1], -4.0, 4.0)?, param(words[2], -4.0, 4.0)?)
-        }
-        "scale" => {
-            need(words, 3)?;
-            Card::Scale(param(words[1], 0.02, 8.0)?, param(words[2], 0.02, 8.0)?)
-        }
-        "repeat" => {
-            need(words, 2)?;
-            let n: u32 = words[1].parse().map_err(|_| format!("invalid repeat count {:?}", words[1]))?;
-            if !(2..=16).contains(&n) {
-                return Err(format!("repeat count {n} out of range [2, 16]"));
-            }
-            Card::Repeat(n)
-        }
-        "spin" => {
-            need(words, 2)?;
-            Card::Spin(param(words[1], -2.0, 2.0)?)
-        }
-        "scroll" => {
-            need(words, 3)?;
-            Card::Scroll(param(words[1], -4.0, 4.0)?, param(words[2], -4.0, 4.0)?)
-        }
-        "beam" => {
-            need(words, 2)?;
-            Card::Beam(param(words[1], 0.01, 4.0)?)
-        }
-        "edge" => {
-            need(words, 2)?;
-            Card::Edge(param(words[1], 0.004, 0.5)?)
-        }
+fn parse(words: &[&str]) -> Result<Card, String> {
+    use Card::*;
+    let freq = |v| param(v, 0.1, 32.);
+    let radius = |v| param(v, 0.01, 1.5);
+    let unit = |v| param(v, 0., 1.);
+    // below 0 towards black, above 1 towards white
+    let tone = |v| param(v, -1., 2.);
+    let shift = |v| param(v, -1.5, 1.5);
+    let factor = |v| param(v, 0.1, 8.);
+    let front = |s| match s {
+        "front" => Ok(true),
+        "back" => Ok(false),
+        _ => Err("expected front or back"),
+    };
+    Ok(match *words {
+        ["warp", f, k] => Warp(freq(f)?, param(k, -0.4, 0.4)?),
+        ["rotate", a] => Rotate(param(a, -32., 32.)?),
+        ["reset_uv"] => ResetUv,
+        ["noise", f] => Noise(freq(f)?),
+        ["disk", r] => Disk(radius(r)?),
+        ["ring", r, w] => Ring(radius(r)?, param(w, 0.001, 0.5)?),
+        ["hex", r] => Hex(radius(r)?),
+        ["mask", w] => Mask(unit(w)?),
+        ["clear_mask"] => ClearMask,
+        ["fill", p, t, a] => Fill(front(p)?, tone(t)?, unit(a)?),
+        ["glow", p, t, k] => Glow(front(p)?, tone(t)?, param(k, 0., 3.)?),
+        ["offset", x, y] => Offset(shift(x)?, shift(y)?),
+        ["scale", x, y] => Scale(factor(x)?, factor(y)?),
+        ["repeat", n] => Repeat(param(n, 1., 16.)?),
+        ["spin", k] => Spin(param(k, -1., 1.)?),
+        ["scroll", x, y] => Scroll(param(x, -1., 1.)?, param(y, -1., 1.)?),
+        ["beam", r] => Beam(radius(r)?),
+        ["edge", w] => Edge(param(w, 0.001, 0.5)?),
         _ => return Err("unknown card or wrong operand count".into()),
     })
 }
 
-struct Compiler {
-    ops: Vec<FxOp>,
-    cost: u32,
-    signals: BTreeSet<&'static str>,
-    has_shape: bool,
-    has_output: bool,
-}
-
-impl Compiler {
-    fn new() -> Self {
-        Self { ops: Vec::new(), cost: 0, signals: BTreeSet::new(), has_shape: false, has_output: false }
-    }
-
-    fn emit(&mut self, inst: FxOp, cost: u32) -> Result<(), String> {
-        if self.ops.len() >= MAX_OPS {
-            return Err(format!("program exceeds {MAX_OPS} ops"));
-        }
-        let next_cost = self.cost.saturating_add(cost);
-        if next_cost > MAX_COST {
-            return Err(format!("program exceeds {MAX_COST} cost"));
-        }
-        self.ops.push(inst);
-        self.cost = next_cost;
-        Ok(())
-    }
-
-    /// Lowers a parameter into `(reg_index_or_0, const_f32)` matching `cards.wgsl`.
-    /// Remap instructions target scratch registers `r[13]` and `r[14]`.
-    fn lower(&mut self, p: Param, scratch: u32) -> Result<(u32, f32), String> {
-        match p {
-            Param::Const(v) => Ok((0, v)),
-            Param::Link { signal, min, max } => {
-                self.signals.insert(signal.name());
-                self.emit(FxOp { code: 1, dst: scratch, a: signal.reg(), b: 0, x: min, y: max, front: 0, pad: 0 }, 1)?;
-                Ok((scratch, 0.0))
-            }
-        }
-    }
-}
-
 fn compile(cards: &[Card]) -> Result<Program, String> {
-    let mut c = Compiler::new();
-    for &card in cards {
-        match card {
-            Card::Warp(freq, amp) => {
-                let ((a, x), (b, y)) = (c.lower(freq, 13)?, c.lower(amp, 14)?);
-                c.emit(FxOp { code: 2, dst: 0, a, b, x, y, front: 0, pad: 0 }, 3)?;
-            }
-            Card::Rotate(ang) => {
-                let (a, x) = c.lower(ang, 13)?;
-                c.emit(FxOp { code: 3, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
-            }
-            Card::ResetUv => c.emit(FxOp::op(4), 1)?,
-            Card::Noise(scale) => {
-                let (a, x) = c.lower(scale, 13)?;
-                c.emit(FxOp { code: 5, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
-            }
-            Card::Disk(r) => {
-                let (a, x) = c.lower(r, 13)?;
-                c.emit(FxOp { code: 6, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
-                c.has_shape = true;
-            }
-            Card::Ring(r, w) => {
-                let ((a, x), (b, y)) = (c.lower(r, 13)?, c.lower(w, 14)?);
-                c.emit(FxOp { code: 7, dst: 0, a, b, x, y, front: 0, pad: 0 }, 2)?;
-                c.has_shape = true;
-            }
-            Card::Hex(r) => {
-                let (a, x) = c.lower(r, 13)?;
-                c.emit(FxOp { code: 8, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
-                c.has_shape = true;
-            }
-            Card::Mask(soft) => {
-                if !c.has_shape {
-                    return Err("mask requires a shape card first".into());
+    use Card::*;
+    let mut out = Program { ops: Vec::new(), cost: 0 };
+    let (mut shape, mut field, mut painted) = (false, false, false);
+    let zero = Param::Fixed(0.);
+    for (index, card) in cards.iter().enumerate() {
+        if matches!(card, Mask(_) | Fill(..) | Glow(..) | Edge(_)) && !shape {
+            return Err(format!("card {} needs a preceding shape", index + 1));
+        }
+        // opcode, weight, arguments, target pass. Keep opcode numbers in sync with cards.wgsl.
+        let (op, cost, a, b, front) = match *card {
+            Warp(f, k) => (2, 16, f, k, false),
+            Rotate(a) => (3, 4, a, zero, false),
+            ResetUv => (4, 1, zero, zero, false),
+            Noise(f) => (5, 8, f, zero, false),
+            Disk(r) => (6, 2, r, zero, false),
+            Ring(r, w) => (7, 2, r, w, false),
+            Hex(r) => (8, 2, r, zero, false),
+            Mask(w) => (9, 1, w, zero, false),
+            ClearMask => (10, 1, zero, zero, false),
+            Fill(p, t, a) => (11, 3, t, a, p),
+            Glow(p, t, k) => (12, 5, t, k, p),
+            Offset(x, y) => (13, 1, x, y, false),
+            Scale(x, y) => (14, 1, x, y, false),
+            Repeat(n) => (15, 6, n, zero, false),
+            Spin(k) => (16, 4, k, zero, false),
+            Scroll(x, y) => (17, 1, x, y, false),
+            Beam(r) => (18, 2, r, zero, false),
+            Edge(w) => (19, 1, w, zero, false),
+        };
+        let mut inst = [op, 0, 0, 0, 0, 0, front as u32, 0];
+        for (i, arg) in [a, b].into_iter().enumerate() {
+            match arg {
+                Param::Fixed(value) => inst[4 + i] = value.to_bits(),
+                Param::Link(signal, lo, hi) => {
+                    if matches!(signal, Signal::Distance) && !shape || matches!(signal, Signal::Noise) && !field {
+                        return Err(format!("card {} reads an undefined signal", index + 1));
+                    }
+                    let dst = 13 + i as u32;
+                    let weight = if matches!(signal, Signal::Angle | Signal::OriginalAngle) { 5 } else { 1 };
+                    out.emit([1, dst, signal as u32, 0, lo.to_bits(), hi.to_bits(), 0, 0], weight)?;
+                    inst[2 + i] = dst;
                 }
-                let (a, x) = c.lower(soft, 13)?;
-                c.emit(FxOp { code: 9, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
-            }
-            Card::Unmask => c.emit(FxOp::op(10), 1)?,
-            Card::Fill(front, pal, alpha) => {
-                if !c.has_shape {
-                    return Err("fill requires a shape card first".into());
-                }
-                let ((a, x), (b, y)) = (c.lower(pal, 13)?, c.lower(alpha, 14)?);
-                c.emit(FxOp { code: 11, dst: 0, a, b, x, y, front, pad: 0 }, 2)?;
-                c.has_output = true;
-            }
-            Card::Glow(front, pal, amount) => {
-                if !c.has_shape {
-                    return Err("glow requires a shape card first".into());
-                }
-                let ((a, x), (b, y)) = (c.lower(pal, 13)?, c.lower(amount, 14)?);
-                c.emit(FxOp { code: 12, dst: 0, a, b, x, y, front, pad: 0 }, 2)?;
-                c.has_output = true;
-            }
-            Card::Offset(ox, oy) => {
-                let ((a, x), (b, y)) = (c.lower(ox, 13)?, c.lower(oy, 14)?);
-                c.emit(FxOp { code: 13, dst: 0, a, b, x, y, front: 0, pad: 0 }, 1)?;
-            }
-            Card::Scale(sx, sy) => {
-                let ((a, x), (b, y)) = (c.lower(sx, 13)?, c.lower(sy, 14)?);
-                c.emit(FxOp { code: 14, dst: 0, a, b, x, y, front: 0, pad: 0 }, 1)?;
-            }
-            Card::Repeat(n) => {
-                c.emit(FxOp { code: 15, dst: 0, a: 0, b: 0, x: n as f32, y: 0.0, front: 0, pad: 0 }, 2)?;
-            }
-            Card::Spin(speed) => {
-                let (a, x) = c.lower(speed, 13)?;
-                c.emit(FxOp { code: 16, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
-            }
-            Card::Scroll(sx, sy) => {
-                let ((a, x), (b, y)) = (c.lower(sx, 13)?, c.lower(sy, 14)?);
-                c.emit(FxOp { code: 17, dst: 0, a, b, x, y, front: 0, pad: 0 }, 1)?;
-            }
-            Card::Beam(r) => {
-                let (a, x) = c.lower(r, 13)?;
-                c.emit(FxOp { code: 18, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 2)?;
-                c.has_shape = true;
-            }
-            Card::Edge(w) => {
-                if !c.has_shape {
-                    return Err("edge requires a shape card first".into());
-                }
-                let (a, x) = c.lower(w, 13)?;
-                c.emit(FxOp { code: 19, dst: 0, a, b: 0, x, y: 0.0, front: 0, pad: 0 }, 1)?;
             }
         }
+        out.emit(inst, cost)?;
+        shape |= matches!(card, Disk(_) | Ring(..) | Hex(_) | Beam(_));
+        field |= matches!(card, Noise(_));
+        painted |= matches!(card, Fill(..) | Glow(..));
     }
-    if !c.has_output {
-        return Err("program has no fill or glow output".into());
+    if !painted {
+        return Err("no fill or glow".into());
     }
-    Ok(Program { ops: c.ops, cost: c.cost, signals: c.signals.into_iter().collect() })
+    Ok(out)
 }
 
-/// Parses and compiles `.fx` v1 source text into a validated VM [`Program`].
-pub fn from_text(src: &str) -> Result<Program, String> {
+pub(super) fn from_text(src: &str) -> Result<Program, String> {
     if src.len() > MAX_BYTES {
-        return Err(format!("source exceeds {MAX_BYTES} bytes"));
+        return Err("file too large".into());
     }
-    let mut lines = src.lines().enumerate().filter_map(|(i, raw)| {
-        let trimmed = raw.trim();
-        (!trimmed.is_empty() && !trimmed.starts_with('#')).then_some((i + 1, trimmed))
-    });
-    let Some((line_no, header)) = lines.next() else {
-        return Err("empty program".into());
-    };
-    if header != "fx 1" {
-        return Err(format!("line {line_no}: expected 'fx 1' header, got {header:?}"));
+    let mut lines = src.lines().enumerate().map(|(i, s)| (i + 1, s.split('#').next().unwrap().trim())).filter(|(_, s)| !s.is_empty());
+    if !matches!(lines.next(), Some((_, "fx 1"))) {
+        return Err("expected fx 1".into());
     }
     let mut cards = Vec::new();
-    for (line_no, line) in lines {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        cards.push(parse_card(&words).map_err(|e| format!("line {line_no}: {e}"))?);
+    for (line, s) in lines {
+        if cards.len() == MAX_OPS {
+            return Err("too many cards".into());
+        }
+        cards.push(parse(&s.split_whitespace().collect::<Vec<_>>()).map_err(|e| format!("line {line}: {e}"))?);
     }
     compile(&cards)
 }
 
-#[derive(Clone)]
 struct SavedProgram {
     source: String,
     program: Program,
@@ -465,6 +245,27 @@ impl SavedProgram {
     }
 }
 
+fn load(name: &str, built_in: &str) -> Result<SavedProgram, String> {
+    if let Some(home) = std::env::var_os("MELEE_CLOSET_HOME") {
+        let file = std::path::Path::new(&home).join(name);
+        match melee_core::inlimits::read_capped(&file, MAX_BYTES) {
+            Ok(bytes) => return SavedProgram::new(String::from_utf8(bytes).map_err(|_| "invalid UTF-8")?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    SavedProgram::new(built_in.to_owned())
+}
+
+/// Owned metadata snapshot returned by [`program`] so callers don't hold the live lock.
+#[derive(Clone, Debug)]
+pub struct ProgramInfo {
+    pub index: usize,
+    pub len: usize,
+    pub cost: u32,
+    pub signals: Vec<&'static str>,
+}
+
 #[derive(Default)]
 struct LiveSlot {
     saved: Option<SavedProgram>,
@@ -473,17 +274,17 @@ struct LiveSlot {
 
 impl LiveSlot {
     fn active(&self) -> Option<&Program> {
-        self.draft.as_ref().or_else(|| self.saved.as_ref().map(|s| &s.program))
+        self.draft.as_ref().or_else(|| self.saved.as_ref().map(|saved| &saved.program))
     }
 
     fn saved_seed(&self) -> Option<String> {
-        self.saved.as_ref().map(|s| encode_text(&s.source))
+        self.saved.as_ref().map(|saved| encode_text(&saved.source))
     }
 
     fn preview(&mut self, slot: usize, source: &str) -> Result<ProgramInfo, String> {
-        let program = from_text(source)?;
-        let info = program.info(slot);
-        self.draft = Some(program);
+        let draft = from_text(source)?;
+        let info = draft.info(slot);
+        self.draft = Some(draft);
         Ok(info)
     }
 
@@ -495,113 +296,115 @@ impl LiveSlot {
 static LIVE: RwLock<Option<[LiveSlot; PRESETS.len()]>> = RwLock::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-fn preset_filename(index: usize) -> &'static str {
-    match index {
-        0 => "reflector.fx",
-        1 => "prism.fx",
-        2 => "plasma.fx",
-        3 => "flame.fx",
-        4 => "vortex.fx",
-        _ => "reflector.fx",
-    }
-}
-
-fn load_slot(index: usize) -> Result<SavedProgram, String> {
-    let (_, _, _, built_in) = PRESETS[index];
-    if let Some(home) = std::env::var_os("MELEE_CLOSET_HOME") {
-        let file = std::path::Path::new(&home).join(preset_filename(index));
-        match melee_core::inlimits::read_capped(&file, MAX_BYTES) {
-            Ok(bytes) => {
-                let text = String::from_utf8(bytes).map_err(|_| "invalid UTF-8".to_string())?;
-                return SavedProgram::new(text);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    SavedProgram::new(built_in.to_owned())
-}
-
 fn load_all() -> [LiveSlot; PRESETS.len()] {
-    core::array::from_fn(|i| LiveSlot { saved: load_slot(i).ok(), draft: None })
+    PRESETS.map(|(name, _, _, built_in)| match load(name, built_in) {
+        Ok(saved) => {
+            let p = &saved.program;
+            eprintln!("FX: {name}, {} ops, cost {}", p.len(), p.cost);
+            LiveSlot { saved: Some(saved), draft: None }
+        }
+        Err(e) => {
+            eprintln!("FX: {name} rejected ({e}), using the move's first style");
+            LiveSlot::default()
+        }
+    })
 }
 
 fn ensure_loaded() {
-    if LIVE.read().unwrap_or_else(|e| e.into_inner()).is_none() {
-        let mut guard = LIVE.write().unwrap_or_else(|e| e.into_inner());
-        if guard.is_none() {
-            *guard = Some(load_all());
-            GENERATION.fetch_add(1, Ordering::Relaxed);
-        }
+    if LIVE.read().unwrap_or_else(|e| e.into_inner()).is_some() {
+        return;
+    }
+    let mut guard = LIVE.write().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        *guard = Some(load_all());
     }
 }
 
+/// Current render generation, incremented when reload or preview changes the table.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
+/// Re-reads every `.fx` file from `MELEE_CLOSET_HOME`. A successful reload replaces that slot and ends its preview.
+/// Returns `(reloaded_count, errors)`.
 pub fn reload() -> (usize, Vec<String>) {
-    ensure_loaded();
+    let mut errors = Vec::new();
+    let mut reloaded = 0usize;
     let mut guard = LIVE.write().unwrap_or_else(|e| e.into_inner());
     let table = guard.get_or_insert_with(load_all);
-    let mut ok = 0usize;
-    let mut errs = Vec::new();
-    for (i, slot) in table.iter_mut().enumerate() {
-        match load_slot(i) {
+    for (n, (name, _, _, built_in)) in PRESETS.iter().enumerate() {
+        match load(name, built_in) {
             Ok(saved) => {
-                slot.saved = Some(saved);
-                slot.draft = None;
-                ok += 1;
+                let p = &saved.program;
+                eprintln!("FX reload: {name}, {} ops, cost {}", p.len(), p.cost);
+                table[n] = LiveSlot { saved: Some(saved), draft: None };
+                reloaded += 1;
             }
-            Err(e) => errs.push(format!("{}: {e}", preset_filename(i))),
+            Err(e) => {
+                let msg = format!("{name}: {e}");
+                eprintln!("FX reload kept previous {msg}");
+                errors.push(msg);
+            }
         }
     }
-    if ok > 0 {
+    if reloaded > 0 {
         GENERATION.fetch_add(1, Ordering::Relaxed);
     }
-    (ok, errs)
+    (reloaded, errors)
 }
 
+/// Compiles and temporarily displays a local draft. Invalid drafts leave the last good program active.
 pub fn preview(slot: usize, source: &str) -> Result<ProgramInfo, String> {
     if slot >= PRESETS.len() {
-        return Err(format!("invalid preset slot {slot}"));
+        return Err("invalid Workshop preset".into());
     }
-    ensure_loaded();
     let mut guard = LIVE.write().unwrap_or_else(|e| e.into_inner());
-    let table = guard.get_or_insert_with(load_all);
-    let info = table[slot].preview(slot, source)?;
+    let info = guard.get_or_insert_with(load_all)[slot].preview(slot, source)?;
     GENERATION.fetch_add(1, Ordering::Relaxed);
     Ok(info)
 }
 
+/// Ends a local draft, revealing the exact saved program again. A missing preview is a no-op.
 pub fn end_preview(slot: usize) {
     let mut guard = LIVE.write().unwrap_or_else(|e| e.into_inner());
-    if let Some(entry) = guard.as_mut().and_then(|table| table.get_mut(slot)) {
-        if entry.end_preview() {
-            GENERATION.fetch_add(1, Ordering::Relaxed);
-        }
+    if guard.as_mut().and_then(|table| table.get_mut(slot)).is_some_and(LiveSlot::end_preview) {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
     }
 }
 
+/// Exports the exact last valid saved source, including built-in defaults, independently of local previews.
 pub fn saved_seed(index: usize) -> Option<String> {
     PRESETS.get(index)?;
     ensure_loaded();
     LIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref()?[index].saved_seed()
 }
 
-pub fn is_valid() -> bool {
+/// Loads every program; true when none was rejected.
+pub(super) fn is_valid() -> bool {
     ensure_loaded();
-    LIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|t| t.iter().all(|s| s.saved.is_some()))
+    LIVE.read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|t| t.iter().all(|slot| slot.saved.is_some()))
 }
 
-pub fn is_card(drawing: Drawing, style: u8) -> bool {
-    PRESETS.iter().any(|&(_, d, s, _)| d == drawing && s == style)
-}
-
+/// Metadata snapshot of `drawing`'s style `style`, including its place in [`PRESETS`].
 pub fn program(drawing: Drawing, style: u8) -> Option<ProgramInfo> {
-    let n = PRESETS.iter().position(|&(_, d, s, _)| d == drawing && s == style)?;
+    let n = PRESETS.iter().position(|p| p.1 == drawing && p.2 == style)?;
     ensure_loaded();
-    LIVE.read().unwrap_or_else(|e| e.into_inner()).as_ref()?[n].active().map(|p| p.info(n))
+    let guard = LIVE.read().unwrap_or_else(|e| e.into_inner());
+    guard.as_ref()?[n].active().map(|p| p.info(n))
+}
+
+/// Whether `style` of `drawing` is a card style, valid or not.
+pub fn is_card(drawing: Drawing, style: u8) -> bool {
+    PRESETS.iter().any(|p| p.1 == drawing && p.2 == style)
+}
+
+/// Encodes a validated `.fx` program text into a versioned `FX1:<hex>` share seed.
+pub fn encode_seed(src: &str) -> Result<String, String> {
+    from_text(src)?;
+    Ok(encode_text(src))
 }
 
 fn encode_text(src: &str) -> String {
@@ -609,14 +412,20 @@ fn encode_text(src: &str) -> String {
     let mut out = String::with_capacity(4 + src.len() * 2);
     out.push_str("FX1:");
     for b in src.as_bytes() {
-        let _ = write!(&mut out, "{b:02x}");
+        write!(&mut out, "{b:02x}").unwrap();
     }
     out
 }
 
-pub fn encode_seed(src: &str) -> Result<String, String> {
-    from_text(src)?;
-    Ok(encode_text(src))
+/// Decodes and validates a versioned `FX1:<hex>` share seed back to `.fx` text.
+pub fn decode_seed(seed: &str) -> Result<String, String> {
+    let text = decode_text(seed)?;
+    from_text(&text)?;
+    Ok(text)
+}
+
+pub(super) fn seed_program(seed: &str) -> Result<Program, String> {
+    from_text(&decode_text(seed)?)
 }
 
 fn decode_text(seed: &str) -> Result<String, String> {
@@ -634,31 +443,23 @@ fn decode_text(seed: &str) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|_| "invalid UTF-8 in seed".into())
 }
 
-pub fn decode_seed(seed: &str) -> Result<String, String> {
-    let text = decode_text(seed)?;
-    from_text(&text)?;
-    Ok(text)
-}
-
-pub(super) fn seed_program(seed: &str) -> Result<Program, String> {
-    from_text(&decode_text(seed)?)
-}
-
-/// Packs all active programs into the exact `fx_ops` storage buffer expected by the verbatim `cards.wgsl`:
-/// entries `0..PRESETS.len()` are header records `{ code: start, dst: count, .. }`, followed by all ops.
-pub fn pack_all_ops() -> Vec<FxOp> {
-    ensure_loaded();
-    let guard = LIVE.read().unwrap_or_else(|e| e.into_inner());
-    let mut out = vec![FxOp::op(0); PRESETS.len()];
-    if let Some(table) = guard.as_ref() {
-        for (i, slot) in table.iter().enumerate() {
-            if let Some(p) = slot.active() {
-                let start = out.len() as u32;
-                let count = p.ops.len() as u32;
-                out[i] = FxOp { code: start, dst: count, a: 0, b: 0, x: 0.0, y: 0.0, front: 0, pad: 0 };
-                out.extend_from_slice(&p.ops);
+/// One record for each preset (`code`: where it starts, `dst`: how long it is), then the programs.
+pub(crate) fn buffer() -> Vec<u8> {
+    let wanted = LIVE.read().unwrap_or_else(|e| e.into_inner()).is_some()
+        || std::env::var_os("MELEE_CLOSET").is_some()
+        || std::env::var_os("MELEE_CLOSET_VS").is_some();
+    let mut table = vec![[0u32; 8]; PRESETS.len()];
+    if wanted {
+        ensure_loaded();
+        let guard = LIVE.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(programs) = guard.as_ref() {
+            for (n, slot) in programs.iter().enumerate() {
+                if let Some(p) = slot.active() {
+                    table[n] = [table.len() as u32, p.len() as u32, 0, 0, 0, 0, 0, 0];
+                    table.extend_from_slice(&p.ops);
+                }
             }
         }
     }
-    out
+    bytemuck::cast_slice(&table).to_vec()
 }

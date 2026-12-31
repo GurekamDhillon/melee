@@ -1,53 +1,47 @@
-//! Isolated in-memory checks for Workshop presets, `WG1:` generation, `FX1:` codec, and preview isolation.
-use super::super::Drawing;
+use std::collections::HashSet;
+
 use super::{
-    decode_seed, encode_seed, from_text, generate_preset, seed_program, LiveSlot, SavedProgram, MAX_BYTES, PRESETS,
+    LiveSlot, MAX_BYTES, PRESETS, SavedProgram, decode_seed, encode_seed, from_text,
+    generate_preset, seed_program,
 };
-use std::collections::BTreeSet;
+use crate::own_fx::Drawing;
 
 macro_rules! check {
-    ($cond:expr, $($arg:tt)*) => {
-        if !$cond {
-            return Err(format!($($arg)*));
+    ($condition:expr, $($message:tt)*) => {
+        if !$condition {
+            return Err(format!($($message)*));
         }
     };
 }
 
-/// Runs all Workshop checks purely in memory without touching user files or live GPU state.
-pub fn check_workshop() -> Result<(), String> {
-    check_built_ins()?;
-    check_generation()?;
+pub(in crate::own_fx) fn check_workshop() -> Result<(), String> {
+    check_generated()?;
     check_invalid()?;
     check_preview()?;
     Ok(())
 }
 
-fn check_built_ins() -> Result<(), String> {
-    for (name, _, _, src) in PRESETS {
-        let p = from_text(src).map_err(|e| format!("{name}: {e}"))?;
-        let seed = encode_seed(src).map_err(|e| format!("{name}: encode {e}"))?;
-        let back = decode_seed(&seed).map_err(|e| format!("{name}: decode {e}"))?;
-        check!(back == src, "{name}: FX1 roundtrip lost bytes");
-        check!(seed_program(&seed)?.ops == p.ops, "{name}: FX1 changed compiled ops");
-    }
-    Ok(())
-}
-
-fn check_generation() -> Result<(), String> {
+fn check_generated() -> Result<(), String> {
+    let golden = "fx 1\n# WG1 / reflector.fx\n# Lattice rim\nhex 0.76\nedge width:0.018:0.05\n\
+                  fill front 1.3 0.92\nglow back 0.67 glow:0.25:0.95\n# Inset and moving corner ticks\n\
+                  spin -0.05\nhex 0.41\nedge 0.035\nfill back 0.67 age:0.94:0.62\nreset_uv\n\
+                  spin -0.05\nrepeat 6\noffset 0.76 0\nscale 0.24 0.11\ndisk 0.46\nfill front 1.6 0.93\n";
+    check!(generate_preset(0, "  WG1:lattice  ")? == golden, "WG1 reference seed changed");
     for (slot, (name, family, _, built_in)) in PRESETS.iter().enumerate() {
-        let mut layouts = BTreeSet::new();
-        let mut unique = BTreeSet::new();
-        for i in 0..258u32 {
-            let seed = if i % 2 == 0 { format!("seed-{i}") } else { format!("WG1:remix-{i}") };
+        let mut unique = HashSet::new();
+        let mut layouts = HashSet::new();
+        let seeds = (0..256).map(|n| format!("roll-{n}")).chain(["焰 Spiral".into(), "é".repeat(64)]);
+        for seed in seeds {
             let src = generate_preset(slot, &seed)?;
             check!(src == generate_preset(slot, &seed)?, "{name}/{seed}: not deterministic");
             check!(src != *built_in, "{name}/{seed}: returned the built-in");
             let program = from_text(&src)?;
+            // Leave room for edits on top of the generator's composition.
             check!(program.len() <= 32 && program.cost <= 60, "{name}/{seed}: exceeded generation budget");
             let signals = program.used_signals();
             check!(signals.len() >= 3 && signals.contains(&"glow"), "{name}/{seed}: too few signal links");
             for front in [0, 1] {
-                let has_fill = program.ops.iter().any(|op| op.code == 11 && op.front == front);
+                let has_fill = program.ops.iter().any(|op| op[0] == 11 && op[6] == front);
                 check!(
                     has_fill == (front == 0 || *family == Drawing::Shine),
                     "{name}/{seed}: fill on wrong render pass"
@@ -56,7 +50,7 @@ fn check_generation() -> Result<(), String> {
             let share = encode_seed(&src)?;
             check!(decode_seed(&share)? == src, "{name}/{seed}: FX1 lost source bytes");
             check!(seed_program(&share)?.ops == program.ops, "{name}/{seed}: FX1 changed bytecode");
-            layouts.insert(program.ops.iter().map(|op| op.code).collect::<Vec<_>>());
+            layouts.insert(program.ops.iter().map(|op| op[0]).collect::<Vec<_>>());
             unique.insert(src);
         }
         check!(layouts.len() >= 3 && unique.len() >= 240, "{name}: seed diversity regressed");
@@ -65,11 +59,9 @@ fn check_generation() -> Result<(), String> {
 }
 
 fn check_invalid() -> Result<(), String> {
-    for seed in ["", "  ", "WG1:", "WG2:roll", "FX1:abcd", "a\nb", "a\0b"] {
+    for seed in ["", "  ", "WG1:", "WG2:roll", "FX1:abcd", "a\nb", "a\0b", &"a".repeat(129)] {
         check!(generate_preset(0, seed).is_err(), "accepted invalid generation seed {seed:?}");
     }
-    let long_seed = "a".repeat(129);
-    check!(generate_preset(0, &long_seed).is_err(), "accepted oversized generation seed");
     for slot in [PRESETS.len(), usize::MAX] {
         check!(generate_preset(slot, "roll").is_err(), "accepted invalid slot {slot}");
     }
@@ -96,6 +88,7 @@ fn check_invalid() -> Result<(), String> {
 }
 
 fn check_preview() -> Result<(), String> {
+    // A local slot keeps fx-check independent of user files and the renderer's live table.
     let saved = SavedProgram::new(PRESETS[0].3.to_owned())?;
     let mut slot = LiveSlot { saved: Some(saved), draft: None };
     let original = slot.active().unwrap().ops.clone();

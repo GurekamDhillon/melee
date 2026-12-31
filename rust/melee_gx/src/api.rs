@@ -278,7 +278,7 @@ enum Job {
     /// A frame nobody shows (a rollback's resimulated one): its Vecs become the decoder's spares, the rest is freed here.
     Recycle(Vec<crate::draw::DrawCmd>, Option<crate::render::Packed>),
     /// GXCopyDisp: hand the draws decoded so far over as a frame (its ticket and tag).
-    End(Option<std::sync::Arc<melee_core::pose::PoseFrame>>, u64, u64),
+    End(Option<std::sync::Arc<melee_core::pose::PoseFrame>>, u64, u64, Option<std::sync::Arc<[u8]>>),
 }
 
 /// The decode thread: it owns the `GxState` while async decoding is on.
@@ -313,6 +313,7 @@ pub struct Gx {
     pub chunk: usize,
     /// The pose record of the frame being built (set before GXCopyDisp), and of the frame last taken.
     pub frame_pose: Option<std::sync::Arc<melee_core::pose::PoseFrame>>,
+    pub(crate) frame_fx: Option<std::sync::Arc<[u8]>>,
     pub pose: Option<std::sync::Arc<melee_core::pose::PoseFrame>>,
     sh: Shadow,
     saved: Option<Shadow>,
@@ -349,6 +350,7 @@ impl Gx {
             frame_tag: 0,
             chunk: 0,
             frame_pose: None,
+            frame_fx: None,
             pose: None,
             sh: Shadow::default(),
             saved: None,
@@ -489,7 +491,7 @@ impl Gx {
                             st.end_unshown_frame();
                             true
                         }
-                        Job::End(pose, ticket, tag) => {
+                        Job::End(pose, ticket, tag, match_fx) => {
                             // closing the frame (the draw list, pipeline warm-up, the packing) touches only this thread's
                             // state and the system heap: snapshot work need not wait for it (rv25 M5)
                             ungate();
@@ -502,7 +504,10 @@ impl Gx {
                                     st.spares.list = f.recycle.take_list(st.draws_hint + st.draws_hint / 8);
                                 }
                             }
-                            let draws = st.take_draws();
+                            let mut draws = st.take_draws();
+                            if let Some(first) = draws.first_mut() {
+                                first.match_fx = match_fx;
+                            }
                             let packed = match f {
                                 Some(f) => {
                                     f.warm(&draws);
@@ -556,11 +561,12 @@ impl Gx {
             if self.discard {
                 // no frame comes of a discarded one (an empty frame here could be the newest the present takes)
                 self.frame_pose = None;
+                self.frame_fx = None;
                 let _ = w.tx.send(Job::EndUnshown);
                 return;
             }
             w.sent += 1;
-            let _ = w.tx.send(Job::End(self.frame_pose.take(), w.sent, self.frame_tag));
+            let _ = w.tx.send(Job::End(self.frame_pose.take(), w.sent, self.frame_tag, self.frame_fx.take()));
         }
     }
     /// Async mode: the ticket of the newest frame closed so far (0: none, or not async). A discarded frame closes none.

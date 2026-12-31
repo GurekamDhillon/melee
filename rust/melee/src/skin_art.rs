@@ -102,6 +102,15 @@ pub fn png_to_gxtex(png: &[u8], size: (u32, u32)) -> Result<Vec<u8>, String> {
     gxtex_rgb5a3(size.0, size.1, &px)
 }
 
+/// A `.gxtex` of [`gxtex_rgb5a3`] as a PNG.
+pub fn gxtex_to_png(g: &[u8]) -> Result<Vec<u8>, String> {
+    let be = |o: usize| g.get(o..o + 4).map_or(0, |b| u32::from_be_bytes(b.try_into().unwrap()));
+    let (w, h) = (be(12), be(16));
+    let texels = g.get(64..).filter(|t| be(8) == GX_TF_RGB5A3 && w <= 1024 && h <= 1024 && t.len() >= (w * h * 2) as usize);
+    let px = melee_gx::texture::convert_texture(GX_TF_RGB5A3, w, h, 1, texels.ok_or("not a picture of ours")?);
+    crate::frame_dump::encode_png(w, h, &px.data, false)
+}
+
 #[cfg(test)]
 pub(crate) fn test_png(w: u32, h: u32, f: &dyn Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
     let mut v = Vec::new();
@@ -184,6 +193,13 @@ mod tests {
             let want = expand(rgb5a3(px[i * 4], px[i * 4 + 1], px[i * 4 + 2], px[i * 4 + 3]));
             assert_eq!(&c.data[i * 4..i * 4 + 4], &want, "texel {} {}", i as u32 % w, i as u32 / w);
         }
+    }
+
+    #[test]
+    fn a_portrait_goes_to_a_png_and_back() {
+        let g = png_to_gxtex(&test_png(24, 24, &|x, y| [x as u8 * 8, y as u8 * 8, 90, if x > y { 255 } else { 0 }]), STOCK_SIZE).unwrap();
+        assert_eq!(png_to_gxtex(&gxtex_to_png(&g).unwrap(), STOCK_SIZE).unwrap(), g);
+        assert!(gxtex_to_png(&g[..100]).is_err() && gxtex_to_png(b"GXTX").is_err());
     }
 
     #[test]

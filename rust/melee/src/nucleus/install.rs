@@ -477,7 +477,7 @@ pub fn install_costumes(mods: &Path, post: &Post, files: Vec<CostumeIn>, gate: G
             first_err = "This skin is blocked.".into();
             continue;
         }
-        let prov = crate::skin_store::Provenance { title: costume_name(post.title, &f.color, several), author: post.author.to_string(), page_url: post.page.to_string() };
+        let prov = crate::skin_store::Provenance { title: costume_name(post.title, &f.color, several), author: post.author.to_string(), page_url: post.page.to_string(), ..Default::default() };
         match crate::skin_store::write_mod(mods, &src, &prov, &f.data, partner.as_ref().map(|p| p.0.data.as_slice()), f.csp.as_deref(), f.stock.as_deref(), gate) {
             Ok((dir, _, like)) => {
                 let id = crate::skin_store::mod_id(&src);
@@ -1055,7 +1055,7 @@ pub mod tests {
         };
         assert_eq!((loose(1, "Slow Waltz"), loose(2, "Fast Waltz")), (String::new(), "Turned off Slow Waltz: not usable with this mod.".to_string()));
         assert!(!enabled_query(&t.0, "nucleus-1-audio").unwrap() && enabled_query(&t.0, "nucleus-2-audio").unwrap());
-        let zip = crate::cosmetics_import::tests::zip(&[("mods/pack/mod.json", b"{}"), ("mods/pack/files/audio/x.hps", &tune())]);
+        let zip = crate::cosmetics_import::zip(&[("mods/pack/mod.json", b"{}"), ("mods/pack/files/audio/x.hps", &tune())]);
         let r = install_bundle(&t.0, &post(3), crate::cosmetics_import::Zip::parse(zip).unwrap(), &mut env, &mut |_| {}).unwrap();
         assert_eq!((r.note.as_str(), r.good), ("Turned off Fast Waltz: not usable with this mod.", 1));
         assert!(!enabled_query(&t.0, "nucleus-2-audio").unwrap() && enabled_query(&t.0, "pack").unwrap());
@@ -1212,7 +1212,7 @@ pub mod tests {
     fn a_dropped_file_goes() {
         let t = super::super::installed::tests::Tmp::new("dropped");
         let put = |files: &[(&str, &[u8])], gate: Gate| {
-            let zip = crate::cosmetics_import::Zip::parse(crate::cosmetics_import::tests::zip(files)).unwrap();
+            let zip = crate::cosmetics_import::Zip::parse(crate::cosmetics_import::zip(files)).unwrap();
             install_bundle(&t.0, &post(3), zip, &mut Env { reference: &mut |_| None, gate }, &mut |_| {})
         };
         let v1: [(&str, &[u8]); 3] = [("mods/p/mod.json", b"{}"), ("mods/p/files/a.dat", b"a"), ("mods/p/files/b.dat", b"b")];

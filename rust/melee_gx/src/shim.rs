@@ -490,10 +490,15 @@ impl GxShim {
             self.gx.state.warnings.clear();
             self.gx.state.end_unshown_frame();
             self.gx.frame_pose = None;
+            self.gx.frame_fx = None;
             self.stats.copies = self.stats.copies.wrapping_add(1);
             return;
         }
-        let draws = self.gx.state.take_draws();
+        let mut draws = self.gx.state.take_draws();
+        let match_fx = self.gx.frame_fx.take();
+        if let Some(first) = draws.first_mut() {
+            first.match_fx = match_fx;
+        }
         if std::env::var_os("MELEE_GX_WARN").is_some() { for w in &self.gx.state.warnings { eprintln!("gx warn: {w}"); } }
         self.gx.state.warnings.clear();
         if let Ok(v) = std::env::var("MELEE_GX_DRAWLOG") {

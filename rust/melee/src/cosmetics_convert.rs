@@ -85,7 +85,7 @@ fn slot_of(file: &str) -> Option<(usize, usize)> {
 }
 
 /// Nana -> Popo, Sheik -> Zelda; anyone else is their own.
-fn main_of(fk: usize) -> usize {
+pub(crate) fn main_of(fk: usize) -> usize {
     [10, 19].into_iter().find(|&m| partner_of(m) == Some(fk)).unwrap_or(fk)
 }
 
@@ -168,7 +168,7 @@ impl Old<'_> {
         let key = install_key(&src);
         if let Some(e) = self.approved.iter().find(|e| install_key(&e.source) == key) {
             src = e.source;
-            prov = Provenance { title: e.title.clone(), author: e.author.clone(), page_url: e.page_url.clone() };
+            prov = Provenance { title: e.title.clone(), author: e.author.clone(), page_url: e.page_url.clone(), ..Default::default() };
         }
         // here already: the same bytes or its other half made it, or it came from Nucleus (on or off, as the player has it)
         let site = format!("skins-nucleus-{key}");
@@ -283,7 +283,7 @@ pub fn start_at_launch(mods: PathBuf, iso: Option<String>) {
 }
 
 /// The rows of `ck` by the key of the mod each came from ([`install_key`]): a pick is by hash, whoever made the slot.
-fn rows(ck: i32) -> Vec<(String, u8)> {
+pub fn rows(ck: i32) -> Vec<(String, u8)> {
     skins_host::SkinRowsCK(ck).iter().filter_map(|r| Some((install_key(&r.source?), r.costume))).collect()
 }
 

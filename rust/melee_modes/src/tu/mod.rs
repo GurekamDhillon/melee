@@ -178,6 +178,8 @@ pub mod lb_0219;
 pub mod mncharsel;
 pub mod skins_view;
 pub mod looks;
+pub mod mnfigure;
+pub mod wardrobe;
 mod mnlooks;
 pub mod nucleus_card;
 pub mod menu_parts;

@@ -722,6 +722,9 @@ pub struct Renderer {
     /// of every pass, so an EFB copy between passes reads the resolved image).
     pub(crate) msaa: Option<wgpu::Texture>,
     bgl_storage: wgpu::BindGroupLayout,
+    fx_ops: wgpu::Buffer,
+    fx_ops_gen: u64,
+    match_fx: Option<(std::sync::Arc<[u8]>, wgpu::Buffer)>,
     bgl_uniform: wgpu::BindGroupLayout,
     bgl_textures: wgpu::BindGroupLayout,
     /// Group 3, the immediates' uniform block, when there are no push constants ([`imm_ubo`]).
@@ -1518,7 +1521,12 @@ impl PipeFactory {
         let _ = std::thread::Builder::new().name("pipeline warm".into()).spawn(move || {
             lower_thread_priority();
             let t = std::time::Instant::now();
-            let list = std::sync::Arc::new(warmlist::load());
+            let mut list = warmlist::load();
+            // no run has recorded these before the first costume with its own effects
+            if std::env::var_os("MELEE_CLOSET_VS").is_some() || std::env::var_os("MELEE_CLOSET").is_some() {
+                list.extend(crate::own_fx::pipelines());
+            }
+            let list = std::sync::Arc::new(list);
             let n = list.len();
             let workers = std::thread::available_parallelism().map_or(2, |p| (p.get() / 4).clamp(1, 4));
             let next = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1623,7 +1631,7 @@ impl PipeFactory {
         let wgsl_hash = match known {
             Some(h) => h,
             None => {
-                let h = fnv(crate::shader::build_shader_source(&pc.shader, u32::MAX).as_bytes());
+                let h = fnv(crate::own_fx::shader_source(&pc.shader).as_bytes());
                 self.wgsl_hashes.lock().unwrap().insert(pc.shader.clone(), h);
                 h
             }
@@ -1645,7 +1653,7 @@ impl PipeFactory {
         if let Some(p) = self.sil_pipelines.lock().unwrap().get(&key) {
             return Ok(p.clone());
         }
-        let src = crate::shader::build_shader_source(&pc.shader, u32::MAX);
+        let src = crate::own_fx::shader_source(&pc.shader);
         let flat = crate::silhouette::flat_wgsl_cut(&src, sil.color_of(class), crate::silhouette::Cut::of(class, pc)).ok_or_else(|| "silhouette: no fragment output to replace".to_string())?;
         let wgsl = adapt_wgsl(&flat);
         let (pipeline, errs) = guarded(|| {
@@ -1713,7 +1721,7 @@ impl PipeFactory {
         // the warm thread's start-up compiles are no frame's work: kept out of the frame profile
         let _z = melee_core::tracy::zone("pipeline create");
         let prof = (melee_core::frameprof::on() && !warmlist::WARMING.with(|w| w.get()) && !warmlist::ASYNC.with(|w| w.get())).then(std::time::Instant::now);
-        let src = crate::shader::build_shader_source(&pc.shader, u32::MAX);
+        let src = crate::own_fx::shader_source(&pc.shader);
         let wgsl = adapt_wgsl(&src);
         // one shader module per WGSL source, shared by every pipeline made from it (see `modules`)
         let shared = self.modules.lock().unwrap().get(&wgsl_hash).cloned();
@@ -1960,6 +1968,7 @@ struct FrameCache {
     gi: Option<GpuBuf>,
     gu: Option<GpuBuf>,
     storage_bg: Option<wgpu::BindGroup>,
+    fx_binding: Option<wgpu::Buffer>,
     uniform_bg: Option<(wgpu::BindGroup, u64)>,
     max_uniform: u64,
     /// No push constants ([`imm_ubo`]): the draws' immediate blocks, one 256-byte slot per change, its GPU copy and
@@ -2209,7 +2218,14 @@ impl Renderer {
         };
         let bgl_storage = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("GX storage"),
-            entries: &[storage(0), storage(1)],
+            entries: &[storage(0), storage(1), storage(2)],
+        });
+        use wgpu::util::DeviceExt;
+        let fx_ops_gen = crate::own_fx::cards::generation();
+        let fx_ops = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Workshop instructions"),
+            contents: &crate::own_fx::cards::buffer(),
+            usage: wgpu::BufferUsages::STORAGE,
         });
         let bgl_uniform = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("GX uniform"),
@@ -2308,6 +2324,9 @@ impl Renderer {
             depth,
             msaa,
             bgl_storage,
+            fx_ops,
+            fx_ops_gen,
+            match_fx: None,
             bgl_uniform,
             bgl_textures,
             bgl_imm,
@@ -3029,13 +3048,40 @@ impl Renderer {
             }
         }
         drop(zb);
-        if regroup || fc.storage_bg.is_none() {
+        let fx_gen = crate::own_fx::cards::generation();
+        if fx_gen != self.fx_ops_gen {
+            use wgpu::util::DeviceExt;
+            self.fx_ops = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Workshop instructions"),
+                contents: &crate::own_fx::cards::buffer(),
+                usage: wgpu::BufferUsages::STORAGE,
+            });
+            self.fx_ops_gen = fx_gen;
+            regroup = true;
+        }
+        let fx = if let Some(bytes) = draws.first().and_then(|d| d.match_fx.as_ref()) {
+            if self.match_fx.as_ref().is_none_or(|(old, _)| !std::sync::Arc::ptr_eq(old, bytes)) {
+                use wgpu::util::DeviceExt;
+                let gpu = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Match Workshop instructions"),
+                    contents: bytes,
+                    usage: wgpu::BufferUsages::STORAGE,
+                });
+                self.match_fx = Some((bytes.clone(), gpu));
+            }
+            &self.match_fx.as_ref().unwrap().1
+        } else {
+            &self.fx_ops
+        };
+        if regroup || fc.fx_binding.as_ref() != Some(fx) {
+            fc.fx_binding = Some(fx.clone());
             fc.storage_bg = Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("GX storage"),
                 layout: &self.bgl_storage,
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: fc.gv.as_ref().unwrap().buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: fc.ga.as_ref().unwrap().buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: fx.as_entire_binding() },
                 ],
             }));
         }
@@ -3868,6 +3914,12 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) c: vec4<f32> };
     /// (readback.rs); returns the frames whose readback has finished meanwhile, oldest first.
     pub fn readback_submit(&self, ring: &mut crate::readback::Ring, tag: u32) -> Result<Vec<crate::readback::Captured>, String> {
         ring.submit(&self.device, &self.queue, &self.color, self.width, self.height, tag)
+    }
+
+    /// The same for what the last EFB copy to `dest` made, at the internal resolution.
+    pub fn readback_copy(&self, ring: &mut crate::readback::Ring, dest: u64, tag: u32) -> Result<Vec<crate::readback::Captured>, String> {
+        let t = &self.efb_copies.get(&dest).ok_or("no such copy")?._tex;
+        ring.submit(&self.device, &self.queue, t, t.width(), t.height(), tag)
     }
 
     /// The finished readbacks of `ring` (`wait`: all of them, waiting for the GPU).

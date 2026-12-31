@@ -1,180 +1,133 @@
-//! Deterministic `WG1` procedural seed generator for all five Workshop presets.
-use super::super::Drawing;
-use super::{from_text, PRESETS};
+use super::{PRESETS, from_text};
+use melee_core::hash::StateHasher;
 
-/// Simple deterministic PRNG (SplitMix64) so identical seeds produce byte-identical `.fx`.
-struct Rng(u64);
+const SEED_VERSION: &str = "WG1";
+const MAX_SEED_BYTES: usize = 128;
 
-impl Rng {
-    fn from_seed(slot: usize, seed: &str) -> Self {
-        let mut h = 0xcbf2_9ce4_8422_2325u64 ^ (slot as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        for b in seed.as_bytes() {
-            h ^= *b as u64;
-            h = h.wrapping_mul(0x0100_0000_01b3);
-        }
-        Self(h)
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    fn f32(&mut self, lo: f32, hi: f32) -> f32 {
-        let t = ((self.next_u64() >> 40) as f32) / ((1u64 << 24) as f32);
-        lo + (hi - lo) * t
-    }
-
-    fn pick(&mut self, n: usize) -> usize {
-        (self.next_u64() as usize) % n
-    }
-}
-
-fn r(v: f32) -> f32 {
-    (v * 1000.0).round() / 1000.0
-}
-
-fn normalize_seed(seed: &str) -> Result<&str, String> {
-    let trimmed = seed.trim();
-    if trimmed.is_empty() || trimmed.len() > 128 || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
-        return Err("seed must be 1..128 printable UTF-8 bytes".into());
-    }
-    if let Some(rest) = trimmed.strip_prefix("WG1:") {
-        if rest.is_empty() {
-            return Err("empty WG1: seed".into());
-        }
-        return Ok(rest);
-    }
-    if trimmed.starts_with("WG") && trimmed.contains(':') {
-        return Err(format!("unsupported generator seed version in {trimmed:?}"));
-    }
-    if trimmed.starts_with("FX1:") {
-        return Err("use decode_seed for FX1: codes".into());
-    }
-    Ok(trimmed)
-}
-
-/// Generates a deterministic, validated, editable `.fx` source for `PRESETS[slot]`.
+/// Generates editable, validated .fx source for a zero-based [`PRESETS`] slot.
+/// Plain text selects the same layout as `WG1:<text>`. Seeds are case-sensitive, trimmed UTF-8
+/// (1–128 bytes), and shared source from [`super::encode_seed`] round-trips byte for byte.
 pub fn generate_preset(slot: usize, seed: &str) -> Result<String, String> {
-    let (name, family, _, built_in) = PRESETS.get(slot).copied().ok_or_else(|| format!("invalid preset slot {slot}"))?;
-    let clean = normalize_seed(seed)?;
-    let mut rng = Rng::from_seed(slot, clean);
-    let variant = rng.pick(3);
-
-    let mut out = format!("fx 1\n# Generated {name} (WG1:{clean})\n");
-    match family {
-        Drawing::Shine => {
-            let main_r = r(rng.f32(0.56, 0.80));
-            let inner_r = r(rng.f32(0.28, 0.46));
-            let e_lo = r(rng.f32(0.012, 0.022));
-            let e_hi = r(rng.f32(0.032, 0.060));
-            let g_lo = r(rng.f32(0.20, 0.45));
-            let g_hi = r(rng.f32(0.85, 1.35));
-            let reps = [4, 6, 8][variant];
-            let spin = r(rng.f32(0.03, 0.11));
-            out.push_str(&format!(
-                "hex {main_r}\nedge width:{e_lo}:{e_hi}\nfill front 1 1\nglow back 0.25 glow:{g_lo}:{g_hi}\n"
-            ));
-            match variant {
-                0 => out.push_str(&format!(
-                    "spin -{spin}\nring {inner_r} age:0.015:0.055\nfill back 0.65 0.9\n"
-                )),
-                1 => out.push_str(&format!(
-                    "reset_uv\nspin {spin}\nrepeat {reps}\noffset {} 0\nscale 0.34 0.14\nhex 0.52\nfill front 1.25 0.9\n",
-                    r(rng.f32(0.56, 0.78))
-                )),
-                _ => out.push_str(&format!(
-                    "reset_uv\nspin {spin}\nrepeat {reps}\noffset {} 0\ndisk {}\nfill front 1.55 0.95\n",
-                    r(rng.f32(0.62, 0.82)),
-                    r(rng.f32(0.06, 0.11))
-                )),
-            }
-            out.push_str("reset_uv\nrotate trail:0:1.6\nhex 0.32\nedge 0.018\nfill back 0.85 0.85\n");
+    let &(name, ..) = PRESETS.get(slot).ok_or("invalid Workshop preset")?;
+    let seed = seed.trim();
+    let seed = match seed.split_once(':') {
+        Some((SEED_VERSION, text)) => text.trim(),
+        Some((version, _)) if version.starts_with("FX") && version[2..].bytes().all(|b| b.is_ascii_digit()) => {
+            return Err("use FX1 share codes to import .fx source".into());
         }
-        Drawing::Laser => {
-            let w_lo = r(rng.f32(0.11, 0.20));
-            let w_hi = r(rng.f32(0.24, 0.42));
-            let g_lo = r(rng.f32(0.35, 0.60));
-            let g_hi = r(rng.f32(1.00, 1.65));
-            let freq = r(rng.f32(2.0, 5.5));
-            let amp = r(rng.f32(0.03, 0.11));
-            out.push_str(&format!(
-                "beam width:{w_lo}:{w_hi}\nfill back 1.8 1\nglow back 1.1 glow:{g_lo}:{g_hi}\n"
-            ));
-            match variant {
-                0 => out.push_str(&format!(
-                    "warp trail:{freq}:{} age:{amp}:{}\nbeam {}\nedge 0.02\nfill back 0.75 0.9\n",
-                    r(freq + 3.0),
-                    r(amp + 0.05),
-                    r(rng.f32(0.28, 0.48))
-                )),
-                1 => out.push_str(&format!(
-                    "reset_uv\nscroll age:0:{} 0\nbeam {}\nglow back 0.45 glow:0.2:0.9\nfill back 0.35 0.5\n",
-                    r(rng.f32(0.28, 0.55)),
-                    r(rng.f32(0.55, 0.85))
-                )),
-                _ => out.push_str(&format!(
-                    "reset_uv\nrepeat 2\noffset 0 {}\nbeam age:{w_lo}:{w_hi}\nedge trail:0.012:0.036\nfill back 0.85 0.8\n",
-                    r(rng.f32(0.18, 0.34))
-                )),
-            }
+        Some((version, _)) if version.starts_with("WG") && version[2..].bytes().all(|b| b.is_ascii_digit()) => {
+            return Err("unsupported Workshop seed version".into());
         }
-        Drawing::FireBird => {
-            let sx = r(rng.f32(0.70, 1.05));
-            let sy = r(rng.f32(1.10, 1.45));
-            let wing = r(rng.f32(0.36, 0.56));
-            let rot = r(rng.f32(0.30, 0.62));
-            let r_lo = r(rng.f32(0.22, 0.34));
-            let r_hi = r(rng.f32(0.46, 0.68));
-            out.push_str(&format!(
-                "scale {sx} {sy}\noffset 0 -0.1\nhex 0.42\nfill back 1.6 1\nglow back 1.0 glow:0.45:1.35\n"
-            ));
-            match variant {
-                0 => out.push_str(&format!(
-                    "reset_uv\nrepeat 2\noffset {wing} 0.08\nrotate {rot}\nscale 0.46 1.25\nhex 0.36\nfill back 0.95 0.9\n"
-                )),
-                1 => out.push_str(&format!(
-                    "reset_uv\nrepeat 4\noffset {wing} 0.0\nrotate {rot}\ndisk {}\nfill back 1.15 0.85\n",
-                    r(rng.f32(0.09, 0.16))
-                )),
-                _ => out.push_str(&format!(
-                    "reset_uv\nscale 0.65 1.55\noffset 0 0.18\ndisk 0.28\nedge 0.026\nfill back 1.3 0.9\n"
-                )),
-            }
-            out.push_str(&format!("reset_uv\nring age:{r_lo}:{r_hi} trail:0.02:0.06\nfill back 0.65 0.65\n"));
-        }
-        Drawing::Aura => {
-            let blades = [6, 8, 10][variant];
-            let spin = r(rng.f32(0.05, 0.14));
-            let r_lo = r(rng.f32(0.16, 0.26));
-            let r_hi = r(rng.f32(0.28, 0.44));
-            out.push_str(&format!(
-                "ring age:{r_lo}:{r_hi} trail:0.02:0.058\nfill back 1.75 1\nglow back 1.05 glow:0.35:1.25\n"
-            ));
-            match variant {
-                0 => out.push_str(&format!(
-                    "spin -{spin}\nrepeat {blades}\noffset {} 0\nscale 0.52 0.14\ndisk 0.48\nfill back 1.0 0.9\n",
-                    r(rng.f32(0.42, 0.58))
-                )),
-                1 => out.push_str(&format!(
-                    "spin {spin}\nrepeat {blades}\noffset {} 0\nhex 0.18\nedge 0.018\nfill back 1.15 0.85\n",
-                    r(rng.f32(0.46, 0.64))
-                )),
-                _ => out.push_str(&format!(
-                    "reset_uv\nspin {spin}\nrotate 0.393\nrepeat {blades}\noffset {} 0\ndisk 0.075\nfill back 1.6 0.95\n",
-                    r(rng.f32(0.56, 0.78))
-                )),
-            }
-        }
-        _ => return Err("slot is not a generator family".into()),
+        _ => seed,
+    };
+    if seed.is_empty() || seed.len() > MAX_SEED_BYTES || seed.chars().any(char::is_control) {
+        return Err("enter 1–128 bytes of seed text without control characters".into());
     }
 
-    if out == built_in {
-        out.push_str("# variant\n");
+    // Freeze the v1 recipes, hash inputs and RNG so a seed keeps its appearance across builds.
+    let mut hash = StateHasher::new();
+    for part in [SEED_VERSION, name, seed] {
+        hash.write(part.as_bytes());
+        hash.write(&[0]);
     }
-    from_text(&out)?;
-    Ok(out)
+    let mut rng = SeedRng(hash.finish());
+    let motif = rng.pick(0, 2);
+    let size = rng.hundredths(65, 76);
+    let spin = rng.hundredths(3, 9) * if rng.pick(0, 1) == 0 { -1.0 } else { 1.0 };
+    let tone = rng.hundredths(38, 92);
+    let detail = match name {
+        "reflector.fx" => reflector(motif, &mut rng, size, spin, tone),
+        "prism.fx" => prism(motif, &mut rng, size, spin, tone),
+        "plasma.fx" => plasma(motif, &mut rng, tone),
+        "flame.fx" => flame(motif, &mut rng, size, spin, tone),
+        "vortex.fx" => vortex(motif, &mut rng, size, spin, tone),
+        _ => return Err("Workshop preset has no generator".into()),
+    };
+    let source = format!("fx 1\n# {SEED_VERSION} / {name}\n{detail}");
+    from_text(&source)?;
+    Ok(source)
+}
+
+struct SeedRng(u64);
+
+impl SeedRng {
+    fn pick(&mut self, min: u32, max: u32) -> u32 {
+        // SplitMix64, with explicit wrapping and only integer draws.
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let n = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let n = (n ^ (n >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        min + ((n ^ (n >> 31)) % u64::from(max - min + 1)) as u32
+    }
+
+    fn hundredths(&mut self, min: u32, max: u32) -> f32 {
+        self.pick(min, max) as f32 / 100.0
+    }
+}
+
+fn reflector(motif: u32, rng: &mut SeedRng, size: f32, spin: f32, tone: f32) -> String {
+    let inner = rng.hundredths(34, 49);
+    let inset = match motif {
+        0 => format!("hex {inner:.2}\nedge 0.035"),
+        1 => format!("ring {inner:.2} 0.045"),
+        _ => format!("scale 0.68 1.12\nhex {inner:.2}\nedge 0.045"),
+    };
+    format!(
+        "# Lattice rim\nhex {size:.2}\nedge width:0.018:0.05\nfill front 1.3 0.92\nglow back {tone:.2} glow:0.25:0.95\n\
+         # Inset and moving corner ticks\nspin {spin:.2}\n{inset}\nfill back {tone:.2} age:0.94:0.62\n\
+         reset_uv\nspin {spin:.2}\nrepeat 6\noffset {size:.2} 0\nscale 0.24 0.11\ndisk 0.46\nfill front 1.6 0.93\n"
+    )
+}
+
+fn prism(motif: u32, rng: &mut SeedRng, size: f32, spin: f32, tone: f32) -> String {
+    let count = [3, 5, 6][motif as usize];
+    let stretch = rng.hundredths(25, 40);
+    let crystal = ["hex 0.48\nedge 0.07", "hex 0.48", "disk 0.44\nedge 0.09"][motif as usize];
+    format!(
+        "# Prism eye\nring age:0.26:0.39 width:0.025:0.065\nfill back {tone:.2} 0.78\nglow back 0.95 glow:0.35:0.95\n\
+         # Orbiting crystals\nspin {spin:.2}\nrepeat {count}\noffset {size:.2} 0\nrotate 0.33\nscale {stretch:.2} 0.20\n\
+         {crystal}\nfill front 1.42 0.92\nedge 0.026\nfill front 1.85 cycle:0.6:0.95\n"
+    )
+}
+
+fn plasma(motif: u32, rng: &mut SeedRng, tone: f32) -> String {
+    let frequency = rng.hundredths(280, 720);
+    let radius = rng.hundredths(24, 38);
+    let shell = match motif {
+        0 => format!("warp {frequency:.2} age:0.03:0.14\nbeam width:0.28:0.57\nedge 0.04\nfill back {tone:.2} 0.92"),
+        1 => format!("offset 0 {radius:.2}\nbeam 0.066\nfill back {tone:.2} 0.84\n\
+                      reset_uv\noffset 0 -{radius:.2}\nbeam 0.066\nfill back {tone:.2} 0.84"),
+        _ => format!("noise {frequency:.2}\nbeam width:0.34:0.58\nfill back {tone:.2} noise:0.18:0.70"),
+    };
+    format!(
+        "# Plasma sheath\n{shell}\nglow back {tone:.2} glow:0.25:0.75\n\
+         # Unbroken beam core\nreset_uv\nbeam width:0.09:0.22\nfill back 1.55 cycle:0.72:0.98\n"
+    )
+}
+
+fn flame(motif: u32, rng: &mut SeedRng, size: f32, spin: f32, tone: f32) -> String {
+    let body = rng.hundredths(31, 44);
+    let plume = match motif {
+        0 => "repeat 2\noffset 0.47 0.05\nrotate 0.42\nscale 0.65 1.13\nhex 0.34",
+        1 => "offset 0 -0.22\nscale 0.56 1.46\ndisk 0.44\nedge 0.05",
+        _ => "repeat 3\noffset 0.46 0\nscale 0.84 0.32\nhex 0.38\nedge 0.06",
+    };
+    format!(
+        "# Ember halo and flame plumes\nring age:0.39:{size:.2} width:0.02:0.05\nfill back {tone:.2} 0.59\n\
+         reset_uv\nspin {spin:.2}\n{plume}\nfill back {tone:.2} trail:0.66:0.96\n\
+         # Hot center\nreset_uv\nscale 0.73 1.21\nhex {body:.2}\nglow back 1.13 glow:0.4:0.9\nfill back 1.55 age:0.9:0.7\n"
+    )
+}
+
+fn vortex(motif: u32, rng: &mut SeedRng, size: f32, spin: f32, tone: f32) -> String {
+    let count = [4, 6, 8][motif as usize];
+    let blade = ["disk 0.46", "ring 0.31 0.09", "hex 0.46"][motif as usize];
+    let stretch = rng.hundredths(44, 59);
+    let reverse = -spin;
+    format!(
+        "# Turbine blades\nspin {spin:.2}\nrepeat {count}\noffset 0.47 0.06\nrotate 0.43\nscale {stretch:.2} 0.22\n\
+         {blade}\nfill back {tone:.2} trail:0.64:0.98\n\
+         # Eye and counter-rotating beads\nreset_uv\nring age:0.17:0.30 width:0.022:0.062\n\
+         fill back 1.59 0.92\nglow back 1.03 glow:0.4:1.0\n\
+         spin {reverse:.2}\nrepeat {count}\noffset {size:.2} 0\ndisk 0.062\nfill back 1.34 cycle:0.59:0.91\n"
+    )
 }

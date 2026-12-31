@@ -113,6 +113,26 @@ impl Zip {
     }
 }
 
+/// A ZIP of `files`, stored as they are.
+pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let (mut out, mut list) = (Vec::new(), Vec::new());
+    for (name, data) in files {
+        let at = out.len() as u32;
+        // version 2.0, no flags, stored, 1980-01-01
+        let mut head = vec![20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0];
+        let crc = !data.iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| c >> 1 ^ 0xEDB8_8320 * (c & 1)));
+        // the last one is two: the name's length and that of nothing more
+        for v in [crc, data.len() as u32, data.len() as u32, name.len() as u32] {
+            head.extend_from_slice(&v.to_le_bytes());
+        }
+        list.extend([&b"PK\x01\x02\x14\0"[..], &head, &[0; 10], &at.to_le_bytes(), name.as_bytes()].concat());
+        out.extend([&b"PK\x03\x04"[..], &head, name.as_bytes(), data].concat());
+    }
+    let (at, size, n) = (out.len() as u32, list.len() as u32, files.len() as u16);
+    out.extend([&list[..], b"PK\x05\x06\0\0\0\0", &n.to_le_bytes(), &n.to_le_bytes(), &size.to_le_bytes(), &at.to_le_bytes(), &[0, 0]].concat());
+    out
+}
+
 fn base(name: &str) -> &str {
     name.rsplit(['/', '\\']).next().unwrap_or(name)
 }
@@ -835,38 +855,12 @@ pub(crate) mod tests {
         assert!(e.contains("at most"), "{e}");
     }
 
-    /// A stored (method 0) ZIP of `files`.
-    pub fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let (mut out, mut cd) = (Vec::new(), Vec::new());
-        for (n, b) in files {
-            let off = out.len() as u32;
-            out.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
-            out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            out.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            out.extend_from_slice(&[0, 0]);
-            out.extend_from_slice(n.as_bytes());
-            out.extend_from_slice(b);
-            cd.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
-            cd.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(b.len() as u32).to_le_bytes());
-            cd.extend_from_slice(&(n.len() as u16).to_le_bytes());
-            cd.extend_from_slice(&[0; 12]);
-            cd.extend_from_slice(&off.to_le_bytes());
-            cd.extend_from_slice(n.as_bytes());
-        }
-        let at = out.len() as u32;
-        out.extend_from_slice(&cd);
-        out.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
-        out.extend_from_slice(&[0, 0, 0, 0]);
-        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
-        out.extend_from_slice(&(cd.len() as u32).to_le_bytes());
-        out.extend_from_slice(&at.to_le_bytes());
-        out.extend_from_slice(&[0, 0]);
-        out
+    #[test]
+    fn a_zip_comes_back_and_has_its_checksums() {
+        let z = zip(&[("a.txt", b"123456789"), ("b/c.txt", b"")]);
+        assert_eq!(le32(&z, 14), Some(0xCBF4_3926), "the one every other program works out for it");
+        let z = Zip::parse(z).unwrap();
+        assert_eq!(z.entries.iter().map(|e| (e.name.as_str(), z.read(e).unwrap())).collect::<Vec<_>>(), [("a.txt", b"123456789".to_vec()), ("b/c.txt", vec![])]);
     }
 
     fn png1() -> Vec<u8> {

@@ -40,6 +40,8 @@ mod cosmetics;
 mod cosmetics_convert;
 mod slippi_menus;
 mod cosmetics_import;
+mod dat_copy;
+mod wardrobe;
 mod skin_exchange;
 mod skin_map;
 mod skin_seed;
@@ -672,7 +674,7 @@ fn main() -> ExitCode {
     melee_core::frameprof::finish(); // the profiler's last report (a no-op unless MELEE_PROFILE started it)
     // YouGame: the last saves go up before the process (and with it the bridge) ends.
     melee_platform::yougame_saves::finish(std::time::Duration::from_secs(3));
-    code
+    if code == ExitCode::SUCCESS && wardrobe::room::fight_requested() { ExitCode::from(42) } else { code }
 }
 fn main_inner() -> ExitCode {
     crate::desynccap::install_hook();
@@ -891,6 +893,13 @@ fn main_inner() -> ExitCode {
             }
             Err(e) => {
                 println!("FAIL gx ticket check: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("fx-check") => match melee_gx::own_fx::check::run() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("FAIL Workshop: {e}");
                 ExitCode::FAILURE
             }
         },

@@ -334,6 +334,8 @@ the step and sends the player's move.
 
   and reads a snapshot with `try_lock` (a busy lock skips the frame's update, it never waits).
 - During a match the thread does nothing but keep its last state (no polls), so nothing competes with the fight.
+  Two small threads do send then: `ladder-live` (the game's bytes, `ladder_live.rs`) and `ladder-beat` (one short POST
+  every 20 s and at a change of state: the site's count of players online and the stream's list; its answer is unused).
 - The browser is opened by a spawned process; the loopback listener runs on the worker thread with a 3 minute limit.
 
 ## On-screen strings (for owner approval)

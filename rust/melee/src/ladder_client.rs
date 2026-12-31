@@ -3,6 +3,8 @@
 //! queue, and the status polls. The game thread never waits on it: it sends a [`Cmd`] over a channel and reads the
 //! last [`View`] with `try_lock` (a busy lock skips that frame's read).
 //!
+//! The heartbeat ([`beat_loop`], its own thread) is the one call made in fights besides the live push.
+//!
 //! Polls: every [`POLL_QUEUED`] while queued or waiting, every [`POLL_MATCHED`] while matched, every [`POLL_IDLE`] while
 //! signed in and idle (a bracket set can become ready at any time), none while signed out or in an online fight
 //! ([`Cmd::InMatch`]); the account is looked up once at start and after a sign-in. An offline fight (training, a CPU)
@@ -48,6 +50,8 @@ pub const POLL_PICK: Duration = Duration::from_secs(1);
 pub const POLL_STAGE: Duration = Duration::from_secs(2);
 /// Signed in and idle: often enough to notice a bracket set becoming ready.
 pub const POLL_IDLE: Duration = Duration::from_secs(20);
+/// How often the game tells the site it is there while nothing changes (the site counts it for 60 s).
+const BEAT: Duration = Duration::from_secs(20);
 /// With nothing to poll the thread still wakes this often (token upkeep).
 const IDLE_WAKE: Duration = Duration::from_secs(60);
 
@@ -500,8 +504,56 @@ pub fn start() {
         let cancel = Arc::new(AtomicBool::new(false));
         let (v, c) = (view.clone(), cancel.clone());
         let _ = std::thread::Builder::new().name("ladder".into()).spawn(move || Worker::new(v, c).run(rx));
+        let _ = std::thread::Builder::new().name("ladder-beat".into()).spawn(beat_loop);
         Handle { tx: Mutex::new(tx), view, cancel }
     });
+}
+
+/// What the game is doing, as the site's heartbeat body (site docs/ladder.md, "Who is online").
+fn beat_body() -> String {
+    use melee_modes::tu::slippi_css as sc;
+    let set = current_set();
+    let at = if PROC_FIGHT.load(Ordering::Relaxed) {
+        "game"
+    } else if set != 0 {
+        match (sc::on_sss(), sc::active()) {
+            (true, _) => "stage",
+            (_, true) => "select",
+            _ => "between",
+        }
+    } else {
+        match view_now().map(|v| v.queue) {
+            Some(Queue::Queued { .. } | Queue::Waiting(_) | Queue::Matched(_)) => "queue",
+            _ => "menu",
+        }
+    };
+    match set {
+        0 => format!(r#"{{"at":"{at}"}}"#),
+        _ => format!(r#"{{"at":"{at}","set":{set},"game":{}}}"#, peek_game_no(set)),
+    }
+}
+
+/// `busy=1`: a site from before the heartbeat ignores the body, and must not take it for the ready check.
+fn beat(base: &Base, token: &str, body: &str) -> Result<(u16, Option<Json>), String> {
+    ladder_api::call_raw(base, "POST", "/ladder/api/presence?busy=1", token, "application/json", &[], body.as_bytes())
+}
+
+/// The heartbeat's thread: every [`BEAT`] and at each change while signed in, in fights too, so the site's count and
+/// its stream know who is here. For display only: no answer or failure matters, and it never touches the view.
+fn beat_loop() {
+    let base = ladder_api::base();
+    let mut sent = (String::new(), Instant::now());
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+        let body = beat_body();
+        if body == sent.0 && sent.1.elapsed() < BEAT {
+            continue;
+        }
+        if let Some(t) = bearer_now() {
+            let _ = beat(&base, &t, &body);
+            sent = (body, Instant::now());
+        }
+    }
 }
 
 /// TEST ONLY: parse `MELEE_LADDER_TEST_VIEW`, `;`-separated `key=value` items, for screenshots of the ladder menus:
@@ -2689,6 +2741,24 @@ mod tests {
         assert_eq!(last_connect(), Some(c));
         IN_SET.store(0, Ordering::Relaxed);
         CUR_CONNECT.with(|k| *k = None);
+    }
+
+    /// The heartbeat says what the game does, in the words the site reads (its `ladder/online.rs`).
+    #[test]
+    fn the_heartbeat_names_the_state_and_the_set() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert_eq!(beat_body(), r#"{"at":"menu"}"#);
+        IN_SET.store(99_104, Ordering::Relaxed);
+        assert_eq!(beat_body(), r#"{"at":"between","set":99104,"game":1}"#);
+        PROC_FIGHT.store(true, Ordering::Relaxed);
+        let body = beat_body();
+        PROC_FIGHT.store(false, Ordering::Relaxed);
+        IN_SET.store(0, Ordering::Relaxed);
+        assert_eq!(body, r#"{"at":"game","set":99104,"game":1}"#);
+        let (port, site) = little_site(vec![("204 No Content", "")]);
+        assert_eq!(beat(&Base::loopback(port), "tok", &body).map(|r| r.0), Ok(204));
+        let req = &site.join().unwrap()[0];
+        assert!(req.starts_with("POST /ladder/api/presence?busy=1 ") && req.ends_with(&body), "{req}");
     }
 
     /// Bug 3 (Dec 6): the set's score and end come from the site's answers, never a local count.

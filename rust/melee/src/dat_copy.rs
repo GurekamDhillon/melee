@@ -98,7 +98,7 @@ impl<'a> Copier<'a> {
     }
 
     /// How long the thing at `at` is, and the pointers in it. Err: something in it would stop the game.
-    fn shape(&self, k: Kind, at: u32) -> Result<(u32, Vec<(u32, Kind)>), String> {
+    pub(crate) fn shape(&self, k: Kind, at: u32) -> Result<(u32, Vec<(u32, Kind)>), String> {
         let f = self.from;
         let has = |o: u32, what: &str| f.ptr(at + o)?.map(|_| ()).ok_or(format!("{what} is missing"));
         // how many of a list's entries, `size` bytes each, begin with a pointer

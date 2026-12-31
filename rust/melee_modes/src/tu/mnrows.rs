@@ -174,6 +174,15 @@ pub unsafe fn finish_now() {
     GOBJS = [null_mut(); 3];
 }
 
+// Once there are more rows than plates, keep the selection near the middle
+// while the rows travel past it. At either end the cursor can reach the edge.
+fn scroll(at: &mut Cursor, to: usize, count: usize, shown: usize) -> isize {
+    let old = at.top;
+    at.go(to, count, shown);
+    at.top = at.cur.saturating_sub(shown / 2).min(count.saturating_sub(shown));
+    at.top as isize - old as isize
+}
+
 unsafe fn change_layout(gobj: *mut HSD_GObj, row: usize) {
     super::menu_rows::reopen(row);
     leave();
@@ -240,7 +249,13 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         }
         None
     } else if up != 0 && !v.lines.is_empty() {
-        v.at.go(next(&v.lines, v.at.cur, up), v.lines.len(), v.s.shown);
+        let to = next(&v.lines, v.at.cur, up);
+        if hub {
+            let shift = scroll(&mut v.at, to, v.lines.len(), v.s.shown);
+            if core::ptr::eq(v.s, &super::menu_rows::HUB) { super::menu_rows::slide(shift); }
+        } else {
+            v.at.go(to, v.lines.len(), v.s.shown);
+        }
         sfxMove();
         None
     } else if side != 0 {
@@ -356,6 +371,11 @@ impl View {
 
     unsafe fn build(&mut self) {
         if core::ptr::eq(self.s, &super::menu_rows::HUB) {
+            let mut column = TABLE;
+            column[2] = -6.5; // above and below the stack
+            arrows(addr_of_mut!(GOBJS[ARROWS]), column);
+            let tree = (*GOBJS[ARROWS]).hsd_obj.cast();
+            super::hsd::HSD_JObjSetScaleY(tree, (*tree).scale.y * 1.44);
             self.draw();
             return super::menu_rows::build();
         }
@@ -388,6 +408,8 @@ impl View {
 
     unsafe fn draw(&mut self) {
         if core::ptr::eq(self.s, &super::menu_rows::HUB) {
+            point(GOBJS[ARROWS], &self.at, self.lines.len(), self.s.shown);
+            tint((*GOBJS[ARROWS]).hsd_obj.cast());
             return super::menu_rows::window(&self.lines, &self.at);
         }
         if let Head::Strip(names, at) = (self.s.head)() {
@@ -559,6 +581,23 @@ unsafe extern "C" fn model_leave(g: *mut HSD_GObj) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn vertical_scroll_keeps_the_selection_visible() {
+        for shown in [6, 7] {
+            let mut at = Cursor::default();
+            for n in 0..17 {
+                let shift = scroll(&mut at, n, 17, shown);
+                assert!((0..=1).contains(&shift));
+                assert!((at.top..at.top + shown).contains(&n));
+            }
+            assert_eq!(at.top, 17 - shown);
+            for n in (0..17).rev() {
+                assert!((-1..=0).contains(&scroll(&mut at, n, 17, shown)));
+            }
+            assert_eq!(at, Cursor::default());
+        }
+    }
+
     use super::*;
     use core::cell::{Cell, RefCell};
 

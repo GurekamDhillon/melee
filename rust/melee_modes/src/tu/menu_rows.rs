@@ -355,7 +355,39 @@ pub(super) unsafe fn build() {
     kind.selection_count = SLOTS as u8;
     kind.think = None;
     mnmain::mn_803EB6B0[PLATES as usize] = kind;
-    mnmain::ext::HSD_GObj_80390CD4(mnmain::mn_8022B3A0(1));
+    let g = mnmain::mn_8022B3A0(1);
+    mnmain::ext::HSD_GObj_80390CD4(g);
+    let menu = &*(*g).user_data.cast::<MainMenuData>();
+    REST = core::array::from_fn(|i| {
+        let j = &*menu.tree[mn_803EAE68[i] as usize];
+        (j.translate.x, j.translate.y)
+    });
+    MOTION = 0;
+}
+
+static mut REST: [(f32, f32); SLOTS] = [(0.0, 0.0); SLOTS];
+static mut MOTION: i32 = 0;
+const TRAVEL: i32 = 7;
+
+pub(super) unsafe fn slide(shift: isize) {
+    // A wrap or a jump over disabled entries snaps to the resting positions.
+    if shift != 0 { MOTION = if shift.abs() == 1 { shift as i32 * TRAVEL } else { 1 }; }
+}
+
+// Interpolate the disc's staggered positions, leaving each button's own
+// highlight and cursor animation on its child joint.
+unsafe fn glide(holder: *mut HSD_JObj, i: usize) {
+    use super::hsd::{HSD_JObjSetTranslateX, HSD_JObjSetTranslateY};
+    let (x, y) = REST[i];
+    let dir = MOTION.signum() as isize;
+    let other = i.checked_add_signed(dir).filter(|&j| j < SLOTS);
+    let (from_x, from_y) = other.map(|j| REST[j]).unwrap_or_else(|| {
+        let (_, neighbor_y) = REST[if i == 0 { 1 } else { SLOTS - 2 }];
+        (x + (y - neighbor_y).abs() * 0.45, y + (y - neighbor_y) * 0.65)
+    });
+    let t = ((MOTION.abs() - 1) as f32 / TRAVEL as f32).powi(2);
+    HSD_JObjSetTranslateX(holder, x + (from_x - x) * t);
+    HSD_JObjSetTranslateY(holder, y + (from_y - y) * t);
 }
 
 unsafe fn plates(menu: &mut MainMenuData) {
@@ -363,6 +395,7 @@ unsafe fn plates(menu: &mut MainMenuData) {
     for (i, slot) in WINDOW.iter_mut().enumerate() {
         let (line, pic) = slot.as_mut().unwrap();
         let holder = menu.tree[mn_803EAE68[i] as usize];
+        if MOTION != 0 { glide(holder, i); }
         if line.key.is_empty() {
             (*holder).flags &= !mnmain::DRAW_BITS;
             continue
@@ -374,6 +407,7 @@ unsafe fn plates(menu: &mut MainMenuData) {
             strip.imagedesc = pic.desc();
         }
     }
+    MOTION -= MOTION.signum();
     if let Some(t) = first_tobj(menu.tree[22]).as_mut() {
         t.imagedesc = PREVIEW.as_mut().unwrap().desc();
     }

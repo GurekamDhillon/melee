@@ -155,6 +155,7 @@ unsafe fn leave() {
 pub unsafe fn tick() {
     drop_view(false);
     super::menu_rows::transition();
+    super::menu_rows::hint_tick();
 }
 
 unsafe fn drop_view(now: bool) {
@@ -163,6 +164,7 @@ unsafe fn drop_view(now: bool) {
 
 /// The scene is ending under the page, or a page is opened before the last one was cleared away: free everything now.
 pub unsafe fn finish_now() {
+    super::menu_rows::hint_free();
     if VIEW.is_none() {
         return;
     }
@@ -289,7 +291,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
 }
 
 // layout, in menu units (y up), as mnnucleus.rs has it
-const CYAN: GXColor = GXColor { r: 46, g: 224, b: 240, a: 255 };
+pub(super) const CYAN: GXColor = GXColor { r: 46, g: 224, b: 240, a: 255 };
 const TOP_Y: f32 = 4.0;
 const STEP_Y: f32 = 2.6;
 

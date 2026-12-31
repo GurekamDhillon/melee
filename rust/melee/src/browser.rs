@@ -737,7 +737,7 @@ impl RetailPlay {
             };
             let pieces = home.join("pieces");
             let _ = std::fs::create_dir_all(&pieces);
-            cmd.env("MELEE_CLOSET", pieces).env("MELEE_CLOSET_HOME", home).env("MELEE_CLOSET_DIRECT", "1").env("MELEE_WIDESCREEN", "0"); // the room is laid out for 4:3
+            cmd.env("MELEE_CLOSET", pieces).env("MELEE_CLOSET_HOME", home).env("MELEE_CLOSET_DIRECT", "1");
         }
         if what == "replay" {
             cmd.env(REPLAY_BACK, "1");

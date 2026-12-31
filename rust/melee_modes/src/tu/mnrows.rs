@@ -125,7 +125,9 @@ pub fn up(s: &Screen) -> bool {
 pub unsafe fn open(s: &'static Screen, row: usize, delay: u8) {
     finish_now();
     SCREEN = Some(s);
-    if mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some() {
+    if core::ptr::eq(s, &super::menu_rows::HUB) && mn_804A04F0.cur_menu as i32 != MENU_KIND_MAIN as i32 {
+        if FROM.0 != MENU_KIND_MAIN as i32 { FROM = (MENU_KIND_MAIN as i32, 0); }
+    } else if mn_803EB6B0[mn_804A04F0.cur_menu as usize].think.is_some() {
         FROM = (mn_804A04F0.cur_menu as i32, mn_804A04F0.hovered_selection);
     }
     mn_804D6BC8.cooldown = 5;
@@ -152,6 +154,7 @@ unsafe fn leave() {
 /// Once a frame from the menu scene, as the Nucleus page's.
 pub unsafe fn tick() {
     drop_view(false);
+    super::menu_rows::transition();
 }
 
 unsafe fn drop_view(now: bool) {
@@ -178,12 +181,22 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
     let on = |b: _MenuInput| pad & b as u32 != 0;
     let pick = |a: _MenuInput, b: _MenuInput| on(b) as i32 - on(a) as i32;
     let table = v.s.shown == LINES;
-    if on(MenuInput_Back) || on(MenuInput_StartButton) && !table || super::mnsettings::asked() {
+    let hub = core::ptr::eq(v.s, &super::menu_rows::HUB);
+    let shoulder = on(MenuInput_LTrigger) || on(MenuInput_RTrigger);
+    if hub && on(MenuInput_Back) && super::menu_rows::parent() {
+        sfxBack();
+        return;
+    }
+    if hub && shoulder || on(MenuInput_Back) || on(MenuInput_StartButton) && !table || super::mnsettings::asked() {
         sfxBack();
         let back = v.s.back;
         leave();
         if let Some(back) = back {
             back();
+            return HSD_GObjFree(gobj);
+        }
+        if !hub && super::menu_rows::returning() {
+            super::menu_rows::resume();
             return HSD_GObjFree(gobj);
         }
         mn_804A04F0.entering_menu = 0;
@@ -225,6 +238,9 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
             Then::Gone => {
                 sfxForward();
                 leave();
+                if super::menu_rows::online() {
+                    return super::slippi_online::open_from_1p();
+                }
                 return HSD_GObjFree(gobj);
             }
         }
@@ -234,6 +250,7 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
 }
 
 // layout, in menu units (y up), as mnnucleus.rs has it
+const CYAN: GXColor = GXColor { r: 46, g: 224, b: 240, a: 255 };
 const TOP_Y: f32 = 4.0;
 const STEP_Y: f32 = 2.6;
 
@@ -321,7 +338,7 @@ impl View {
             arrows(addr_of_mut!(GOBJS[ARROWS]), TABLE);
         }
         let y = -look(self.s).head_y - 16.0 * TABS_FONT;
-        self.head = text(TABS_X, y, TABS_FONT, GOLD);
+        self.head = text(TABS_X, y, TABS_FONT, if core::ptr::eq(self.s, &super::menu_rows::HUB) { CYAN } else { GOLD });
         self.side = text(COUNT_X, y, TABS_FONT, CREAM);
         (*self.side).default_alignment = 2;
         match (self.s.head)() {
@@ -369,7 +386,7 @@ impl View {
             show(r.arrows, lit && line.step);
             put(r.label, 0, &mut r.shown.0, &line.label);
             put(r.value, 0, &mut r.shown.1, &line.value);
-            HSD_SisLib_803A74F0(r.label, 0, if lit { &BLACK } else if line.off { &OFF } else { &UNLIT });
+            HSD_SisLib_803A74F0(r.label, 0, if lit { &BLACK } else if line.off { &OFF } else if core::ptr::eq(self.s, &super::menu_rows::HUB) { &CYAN } else { &UNLIT });
             HSD_SisLib_803A74F0(r.value, 0, if line.off { &OFF } else { &WHITE });
         }
         let line = self.lines.get(self.at.cur).unwrap_or(&none);
@@ -450,6 +467,31 @@ unsafe extern "C" fn model_run(g: *mut HSD_GObj) {
             mn_8022ED6C(r.arrows, &raw mut value_arrow_anim);
             mn_8022ED6C(r.arrow, &raw mut submenu_arrow_anim);
         }
+        if core::ptr::eq(v.s, &super::menu_rows::HUB) {
+            tint(r.plate);
+            tint(r.glow);
+        }
+    }
+}
+
+// The animated materials are local to the page. Set the teal intensity after animation.
+unsafe fn tint(j: *mut HSD_JObj) {
+    if j.is_null() { return }
+    let mut d = super::mncharsel::ext::HSD_JObjGetDObj(j);
+    while let Some(obj) = d.as_ref() {
+        if let Some(mat) = obj.mobj.as_ref().and_then(|m| m.mat.as_mut()) {
+            let c = &mut mat.diffuse;
+            let bright = c.r.max(c.b).max(c.g);
+            c.r = bright / 6;
+            c.g = bright - bright / 8;
+            c.b = bright;
+        }
+        d = obj.next;
+    }
+    let mut child = (*j).child;
+    while !child.is_null() {
+        tint(child);
+        child = (*child).next;
     }
 }
 

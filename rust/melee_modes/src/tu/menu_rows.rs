@@ -1,10 +1,9 @@
-//! port: rows of ours on the menus made of plates (mnmain.rs), and what they ask the host to start. Retail's rows keep
-//! their numbers: ours take the one after the last, or one that retail hides.
+//! Melee.rs shoulder menu and presentation mod entries.
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use super::menu_parts::{glyphs, i4, joint_no, Picture};
-use super::mnmain::ext::{lbAudioAx_80024030, HSD_GObjFree};
-use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, mn_804A04F0, sfxForward, MainMenuData};
+use super::mnmain::ext::HSD_GObjFree;
+use super::mnmain::{mn_80229A04, mn_803EAE68, mn_803EAE7C, sfxForward, MainMenuData};
 use super::mnrows::Line;
 use super::mnsettings;
 use super::nucleus_card::first_tobj;
@@ -17,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::vec::Vec;
 
-/// The NUCLEUS row's number, and its light's (`mn_8022BFBC`).
+/// The Nucleus panel light (`mn_8022BFBC`).
 pub const NUCLEUS_SEL: i32 = 5;
 
 /// The host's word on whose game this is, before a menu asks: a player's has our rows.
@@ -41,91 +40,171 @@ fn rows_on(said: Option<&str>, player: bool) -> bool {
     }
 }
 
-pub struct Extra {
-    pub kind: i32, // the menu, and the row's number there
-    pub sel: i32,
-    pub label: &'static str,
-    pub line: fn() -> &'static str, // for the description bar, read when the cursor comes to the row
-    /// A row may turn grey, but not come or go, while its menu is up: the plates are built with the menu.
-    pub shown: fn() -> Shown,
-    pub open: unsafe fn() -> bool, // A. true: a page of ours has the menu now
-    panel: AnimLoopSettings,       // the picture under "Next Screen", one of the disc's
-}
+use super::mnrows::{self, Head, Screen, Then};
+use super::nucleus_page::Tab;
+use std::cell::RefCell;
 
-#[derive(PartialEq, Debug)]
-pub enum Shown {
-    Hidden,
-    Grey, // it keeps its place, and its line says why
-    On,
-}
+pub(super) static HUB: Screen = Screen {
+    name: "Melee.rs", light: NUCLEUS_SEL, shown: 7,
+    head: || Head::Words("Melee.rs".into(), "L / R   Main Menu".into()),
+    lines, press: |_, line| unsafe { select(line) }, back: None,
+};
 
-/// The line of a row that restarts the game, and what it is while nothing can.
-fn line_or_closed(line: &'static str) -> &'static str {
-    host().and_then(|h| (h.closed)()).unwrap_or(line)
+#[derive(Default)]
+struct Menu {
+    entries: BTreeMap<(u16, u32), (u32, i32, Line)>,
+    folder: Option<(u16, u32)>,
+    picked: BTreeMap<u16, u32>,
+    last: usize,
+    pending: Option<Action>,
+    returning: bool,
 }
-fn restarts() -> Shown {
-    match host() {
-        None => Shown::Hidden,
-        Some(h) => if (h.closed)().is_some() { Shown::Grey } else { Shown::On },
-    }
-}
+enum Action { Hub, Online, Toybox, Workshop, Settings, Replays }
+thread_local! { static MENU: RefCell<Menu> = RefCell::default(); }
 
-static EXTRAS: [Extra; 4] = [
-    Extra { kind: MENU_KIND_MAIN as i32, sel: NUCLEUS_SEL, label: "Nucleus", line: || "Browse mods from SSBM Nucleus.", shown: || Shown::On, open: super::mnnucleus::open, panel: picture(3250.0) },
-    Extra {
-        kind: MENU_KIND_1P as i32,
-        sel: 5,
-        label: "LAB",
-        line: || line_or_closed("Practice tools. Restarts the game."),
-        shown: || if host().is_some_and(|h| (h.lab)()) { restarts() } else { Shown::Hidden },
-        open: || {
-            let _ = host().map(|h| (h.start)(Start::Lab)); // On: nothing refuses it
-            false
-        },
-        panel: picture(600.0),
-    },
-    Extra { kind: MENU_KIND_SETTINGS as i32, sel: 3, label: "Game Settings", line: || "Video, audio, controls and more.", shown: || Shown::On, open: mnsettings::open, panel: picture(1350.0) },
-    Extra { kind: MENU_KIND_DATA as i32, sel: 5, label: "Replays", line: || line_or_closed("Watch your saved matches."), shown: restarts, open: super::mnreplays::open, panel: picture(3200.0) },
-];
-
-/// Our row at this number of this menu. None: it is retail's, or ours is hidden.
-pub fn at(kind: i32, sel: i32) -> Option<&'static Extra> {
-    EXTRAS.iter().find(|e| nucleus_enabled() && (e.kind, e.sel) == (kind, sel) && (e.shown)() != Shown::Hidden)
-}
-
-/// The disc's picture that begins at this frame of the panel's animation: 20 frames of coming in, then its loop.
-const fn picture(start_frame: f32) -> AnimLoopSettings {
-    AnimLoopSettings { start_frame, end_frame: start_frame + 49.0, loop_frame: start_frame + 20.0 }
-}
-
-/// The picture of a menu's row; `disc`: the menu's own, one for each of retail's rows.
-pub unsafe fn panel(kind: i32, sel: i32, disc: *mut AnimLoopSettings) -> *mut AnimLoopSettings {
-    at(kind, sel).map_or(disc.offset(sel as isize), |e| &raw const e.panel as *mut _)
-}
-
-/// How many numbers a menu's cursor goes through.
-pub fn count(kind: i32, retail: i32) -> i32 {
-    retail + at(kind, retail).is_some() as i32
-}
-
-/// Each menu's think, once it has read its buttons: A on a row of ours, or F1 for Game Settings. true: return at once.
-pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
-    let row = if mnsettings::asked() {
-        at(MENU_KIND_SETTINGS as i32, 3)
-    } else if buttons & MenuInput_Confirm as u32 != 0 {
-        at(kind, mn_804A04F0.hovered_selection as i32)
-    } else {
-        None
-    };
-    let Some(row) = row else { return false };
-    if (row.shown)() == Shown::Grey {
-        lbAudioAx_80024030(3);
-    } else {
-        sfxForward();
-        if (row.open)() {
-            HSD_GObjFree(gp);
+/// Module-local ids. Zero parent puts the entry on the root page. Re-register to update.
+pub fn register(module: u16, id: u32, parent: u32, order: i32, label: String, help: String) -> bool {
+    MENU.with_borrow_mut(|m| {
+        let key = (module, id);
+        if id == 0 || label.trim().is_empty() || label.len() > 48 || help.len() > 160 ||
+            label.chars().chain(help.chars()).any(|c| c.is_control()) ||
+            (!m.entries.contains_key(&key) && m.entries.keys().filter(|k| k.0 == module).count() >= 32) {
+            return false;
         }
+        let mut p = parent;
+        while p != 0 {
+            if p == id { return false }
+            let Some(entry) = m.entries.get(&(module, p)) else { return false };
+            p = entry.0;
+        }
+        let line = Line { key: format!("{module}/{id}"), label, help, ..Default::default() };
+        m.entries.insert(key, (parent, order, line));
+        if let Some(folder) = m.folder {
+            if !m.entries.iter().any(|(k, e)| k.0 == folder.0 && e.0 == folder.1) { m.folder = None }
+        }
+        true
+    })
+}
+
+pub fn picked(module: u16) -> u32 {
+    MENU.with_borrow_mut(|m| m.picked.remove(&module).unwrap_or(0))
+}
+
+pub fn clear(module: u16) {
+    MENU.with_borrow_mut(|m| {
+        m.entries.retain(|k, _| k.0 != module);
+        m.picked.remove(&module);
+        if m.folder.is_some_and(|k| k.0 == module) { m.folder = None }
+    });
+}
+
+fn lines() -> Arc<Vec<Line>> {
+    MENU.with_borrow(|m| {
+        let mut rows = Vec::new();
+        if m.folder.is_none() {
+            let mut add = |key: &str, label: &str, help: &str, off| rows.push(Line {
+                value: match key {
+                    "online" => "Match types",
+                    "toy" => "Installed",
+                    "shop" => "All mods",
+                    "settings" => "Video / Audio / ...",
+                    _ => "",
+                }.into(),
+                key: key.into(), label: label.into(), help: help.into(), off, ..Default::default()
+            });
+            if super::slippi_online::enabled() {
+                add("online", "Online", "Choose an online match type.", false);
+            }
+            let closed = host().and_then(|h| (h.closed)());
+            if host().is_some_and(|h| (h.lab)()) {
+                add("lab", "The Lab", closed.unwrap_or("Practice tools. Restarts the game."), closed.is_some());
+            }
+            add("toy", "Toybox", "Manage installed mods.", false);
+            add("shop", "Workshop", "Browse and install mods from SSBM Nucleus.", false);
+            if host().is_some() {
+                add("replays", "Replays", closed.unwrap_or("Watch saved matches."), closed.is_some());
+            }
+            add("settings", "Game Settings", "Video, audio, controls and more.", false);
+        }
+        let mut extra: Vec<_> = m.entries.iter().filter(|(k, e)| {
+            m.folder == (e.0 != 0).then_some((k.0, e.0))
+        }).collect();
+        extra.sort_by_key(|(_, e)| e.1);
+        for (k, e) in extra {
+            let mut line = e.2.clone();
+            let names: Vec<_> = m.entries.iter().filter(|(i, child)| i.0 == k.0 && child.0 == k.1)
+                .take(3).map(|(_, child)| child.2.label.as_str()).collect();
+            if !names.is_empty() { line.value = names.join(" / "); }
+            rows.push(line);
+        }
+        Arc::new(rows)
+    })
+}
+
+pub(super) fn parent() -> bool {
+    MENU.with_borrow_mut(|m| {
+        let Some(k) = m.folder else { return false };
+        let p = m.entries[&k].0;
+        m.folder = (p != 0).then_some((k.0, p));
+        true
+    })
+}
+
+unsafe fn select(line: &Line) -> Then {
+    let action = match line.key.as_str() {
+        "online" => Action::Online,
+        "toy" => Action::Toybox,
+        "shop" => Action::Workshop,
+        "settings" => Action::Settings,
+        "replays" => Action::Replays,
+        "lab" => return if host().is_some_and(|h| (h.start)(Start::Lab).is_ok()) { Then::Stay } else { Then::Refused },
+        _ => return MENU.with_borrow_mut(|m| {
+            let Some(&k) = m.entries.iter().find(|(_, e)| e.2.key == line.key).map(|(k, _)| k) else { return Then::Refused };
+            if line.value.is_empty() { m.picked.insert(k.0, k.1); } else { m.folder = Some(k); }
+            Then::Stay
+        }),
+    };
+    let last = lines().iter().position(|l| l.key == line.key).unwrap_or(0);
+    MENU.with_borrow_mut(|m| { m.last = last; m.pending = Some(action); m.returning = true; });
+    Then::Gone
+}
+
+pub(super) fn returning() -> bool { MENU.with_borrow(|m| m.returning) }
+pub(super) fn resume() { MENU.with_borrow_mut(|m| m.pending = Some(Action::Hub)); }
+pub(super) fn online() -> bool {
+    MENU.with_borrow_mut(|m| {
+        if !matches!(m.pending, Some(Action::Online)) { return false }
+        m.pending = None;
+        true
+    })
+}
+
+// Wait for the outgoing think object to release its slot before building another rows page.
+pub(super) unsafe fn transition() {
+    match MENU.with_borrow_mut(|m| m.pending.take()) {
+        Some(Action::Hub) => {
+            let last = MENU.with_borrow_mut(|m| { m.returning = false; m.last });
+            mnrows::open(&HUB, last, 0);
+        }
+        Some(Action::Toybox) => { super::mnnucleus::open(Tab::Installed); }
+        Some(Action::Workshop) => { super::mnnucleus::open(Tab::All); }
+        Some(Action::Settings) => { mnsettings::open(); }
+        Some(Action::Replays) => { super::mnreplays::open(); }
+        _ => {}
     }
+}
+
+pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
+    if !nucleus_enabled() { return false }
+    if mnsettings::asked() {
+        MENU.with_borrow_mut(|m| m.returning = false);
+        mnsettings::open();
+    } else if kind == MENU_KIND_MAIN as i32 && buttons & (MenuInput_LTrigger | MenuInput_RTrigger) as u32 != 0 {
+        MENU.with_borrow_mut(|m| { m.folder = None; m.returning = false; });
+        mnrows::open(&HUB, 0, 20);
+    } else { return false }
+    sfxForward();
+    HSD_GObjFree(gp);
     true
 }
 
@@ -161,16 +240,37 @@ pub fn host() -> Option<&'static Host> {
 const LABEL_W: usize = 176;
 const LABEL_H: usize = 30;
 
+/// The panel's I4 title, using the same glyphs as the Ladder plate.
+pub(super) unsafe fn hub_title() -> *mut HSD_ImageDesc {
+    static mut TITLE: Option<Picture> = None;
+    if HSD_SisLib_FontAtlas.is_null() { return core::ptr::null_mut() }
+    TITLE.get_or_insert_with(|| {
+        let mut picture = Picture::new(168, 28, GX_TF_I4 as u32);
+        let font = core::slice::from_raw_parts(HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS);
+        let label = paint("Melee.rs", false, font);
+        let mut out = vec![0; 168 * 32 / 2];
+        for y in 0..28 {
+            for x in 0..168 {
+                let (u, v) = (x + 4, y + 1);
+                let (index, shift) = i4(168, x, y);
+                let ink = label[v / 4 * 704 + u / 8 * 32 + v % 4 * 8 + u % 8] & 15;
+                out[index] |= ink << shift;
+            }
+        }
+        picture.write(&out);
+        picture
+    }).desc()
+}
+
 /// Puts our words on the plates of a menu: when it is built, and each frame from then on, as a move of the cursor brings the
 /// disc's picture back and a row can turn grey.
 pub(super) unsafe fn labels(menu: *mut MainMenuData) {
     // not in a SysStatic: a rewind takes the map and the memory it owns back together
     static mut MADE: BTreeMap<(&str, bool), Picture> = BTreeMap::new();
     let kind = (*menu).menu_kind as i32;
-    let ours = EXTRAS.iter().filter(|e| e.kind == kind && at(kind, e.sel).is_some()).map(|e| (e.sel, e.label, (e.shown)() == Shown::Grey));
     // Slippi's Ranked is our ladder
     let ladder = (kind == MENU_KIND_8 as i32 && LADDER_ON.load(Relaxed)).then(|| (row_of(MODE_RANKED) as i32, "Ladder", false));
-    for (sel, words, grey) in ours.chain(ladder) {
+    for (sel, words, grey) in ladder.into_iter() {
         let plate = (*menu).tree[mn_803EAE68[mn_80229A04(kind as _, sel) as usize] as usize];
         let Some(strip) = first_tobj(joint_no((*plate).child, mn_803EAE7C[1] as i32)).as_mut() else { continue };
         let picture = MADE.entry((words, grey)).or_insert_with(|| {
@@ -226,10 +326,8 @@ fn paint(words: &str, grey: bool, font: &[TextGlyphTexture]) -> Vec<u8> {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::mnmain::{ext::H_lbAudioAx_80024030, mn_803EB6B0};
     use super::*;
     use core::cell::{Cell, RefCell};
-    use core::ptr::null_mut;
 
     thread_local! {
         pub static SWITCH: Cell<Option<bool>> = const { Cell::new(None) };
@@ -255,16 +353,6 @@ pub(super) mod tests {
         }
     }
 
-    #[test]
-    fn our_rows_stand_where_retail_has_none() {
-        for (i, e) in EXTRAS.iter().enumerate() {
-            let retail = unsafe { mn_803EB6B0[e.kind as usize].selection_count as i32 };
-            // the one after retail's last, or the one mn_80229938 hides
-            assert!(e.sel == retail || (e.kind, e.sel) == (4, 3), "{}", e.label);
-            assert!(EXTRAS[..i].iter().all(|o| (o.kind, o.sel) != (e.kind, e.sel)), "{}", e.label);
-        }
-    }
-
     /// The disc's English labels stand in rows 4 to 24, or 3 to 27 with a letter that hangs below the line (the text font's
     /// hang a row less), their middle at column 87.5 and at most 172 wide, in a strip of 176 by 30.
     #[test]
@@ -275,7 +363,7 @@ pub(super) mod tests {
                 let (at, sh) = i4(32, n % 32, n / 32);
                 block.data[at] |= 15 << sh;
             }
-            for words in EXTRAS.iter().map(|e| e.label).chain(["Ladder", "Game Settings"]) {
+            for words in ["Ladder"] {
                 let [gx, grey] = [false, true].map(|grey| paint(words, grey, &[block; HSD_SISLIB_FONT_GLYPHS]));
                 assert!(gx.iter().zip(grey).all(|(on, off)| (on & 15, on >> 5) == (off & 15, off >> 4)), "{words}: grey is half as strong");
                 let px = |n: usize| gx[(n / 176 / 4 * 22 + n % 176 / 8) * 32 + n / 176 % 4 * 8 + n % 8];
@@ -290,32 +378,18 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn off_means_retail() {
-        switch(false);
-        for e in &EXTRAS {
-            assert!(at(e.kind, e.sel).is_none() && count(e.kind, e.sel) == e.sel, "{}", e.label);
-        }
+    fn mod_folders_and_picks_are_private() {
         switch(true);
-        for e in &EXTRAS {
-            assert_eq!((at(e.kind, e.sel).is_some(), count(e.kind, e.sel)), (true, e.sel + 1), "{}", e.label);
-        }
-        LAB.set(false);
-        assert!(at(1, 5).is_none(), "the LAB without its mod");
-    }
-
-    #[test]
-    fn a_grey_row_stays_and_says_why() {
-        switch(true);
-        let press = |buttons| unsafe {
-            H_lbAudioAx_80024030 = Some(heard);
-            mn_804A04F0.hovered_selection = 5;
-            (take(null_mut(), 1, buttons as u32), STARTS.get(), HEARD.take())
-        };
-        assert_eq!(press(MenuInput_Down), (false, 0, vec![]));
-        CLOSED.set(Some("Not now."));
-        assert_eq!(at(1, 5).map(|e| (e.line)()), Some("Not now."));
-        assert_eq!(press(MenuInput_Confirm), (true, 0, vec![3]));
-        CLOSED.set(None);
-        assert_eq!(press(MenuInput_Confirm), (true, 1, vec![1]));
+        let add = |module, id, parent| register(module, id, parent, 0, "Test".into(), "Help".into());
+        assert!(add(1, 1, 0) && add(2, 1, 0) && add(1, 2, 1));
+        assert!(!add(1, 1, 2));
+        unsafe { select(lines().iter().find(|l| l.key == "1/1").unwrap()); }
+        assert_eq!(lines().len(), 1);
+        unsafe { select(&lines()[0]); }
+        assert_eq!((picked(2), picked(1), picked(1)), (0, 2, 0));
+        assert!(parent());
+        clear(1);
+        clear(2);
+        assert!(!lines().iter().any(|l| l.key.contains('/')));
     }
 }

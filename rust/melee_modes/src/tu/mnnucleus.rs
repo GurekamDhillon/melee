@@ -15,7 +15,7 @@ use super::looks;
 use super::menu_list::List;
 use super::menu_parts::{desc_at, drop_left, gobj_free, gobj_new, i4, joint_no, places, proc_new, put, text, texts_free, width, Bar, Left, Picture, CREAM, DIM, GOLD, Z};
 use super::menu_rows::NUCLEUS_SEL;
-use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, mn_80229894, HSD_GObjFree, HSD_JObjLoadJoint};
+use super::mnevent::ext::{lbAudioAx_80024030, mn_80229624, HSD_GObjFree, HSD_JObjLoadJoint};
 use super::mnmain::{mn_804A04F0, mn_804D6BC8, MenMainPanel_Top};
 use super::mnnamenew::ext::HSD_JObjAddChild;
 use super::mnrows::{self, Head, Line, Screen, Then, MENU_KIND_ROWS};
@@ -126,11 +126,11 @@ static mut AWAY: Option<Page> = None;
 
 // ---- open, leave
 
-/// The main menu's NUCLEUS row was picked. The caller frees its own think object, as for any page.
-pub unsafe fn open() -> bool {
+/// Open the requested catalog tab from Melee.rs. The caller frees its own think object, as for any page.
+pub unsafe fn open(tab: Tab) -> bool {
     finish_now();
     UP.store(true, Ordering::Relaxed);
-    let page = Page::new(LAST.clone().unwrap_or_default());
+    let page = Page::new(PageQuery { tab, ..Default::default() });
     if let Some(h) = host() {
         (h.open)(&page.query);
     }
@@ -261,8 +261,9 @@ unsafe extern "C" fn think(gobj: *mut HSD_GObj) {
         sfxBack();
         mn_804A04F0.entering_menu = 0;
         leave(false);
-        // frees this object
-        mn_80229894(0, NUCLEUS_SEL as u16, 3);
+        UP.store(false, Ordering::Relaxed);
+        super::menu_rows::resume();
+        HSD_GObjFree(gobj);
         return;
     }
     if v.delay != 0 {
@@ -587,11 +588,12 @@ pub unsafe fn panel_after(panel: *mut HSD_JObj, kind: u8) {
     });
     let (over, title, main) = (tex(84), tex(85), tex(86));
     let images = [over, title].map(|t| (t, if t.is_null() { null_mut() } else { (*t).imagedesc }));
+    let hub = kind == MENU_KIND_ROWS && mnrows::SCREEN.is_some_and(|s| core::ptr::eq(s, &super::menu_rows::HUB));
     if !over.is_null() && !main.is_null() {
         (*over).imagedesc = (*main).imagedesc;
     }
     if !title.is_null() {
-        (*title).imagedesc = title_image(row);
+        (*title).imagedesc = if hub { super::menu_rows::hub_title() } else { title_image(row) };
     }
     PANEL = Some(Panel { parts, images });
 }

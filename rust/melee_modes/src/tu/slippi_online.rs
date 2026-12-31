@@ -265,7 +265,10 @@ pub unsafe extern "C" fn online_menu_think(_gp: *mut HSD_GObj) {
         sfxBack();
         set_reason("");
         mn_804A04F0.entering_menu = 0;
-        eprintln!("online menu: back to the 1P menu");
+        if menu_rows::nucleus_enabled() {
+            menu_rows::resume();
+            return HSD_GObjFree(_gp);
+        }
         mn_80229894(MENU_KIND_1P as s32, SEL_1P_2 as u16, 3);
     } else if buttons & (MenuInput_Up as u32 | MenuInput_Down as u32) != 0 {
         sfxMove();

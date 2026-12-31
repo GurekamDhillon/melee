@@ -116,6 +116,14 @@ enum { GD_UI_SESSION_OFFLINE = 0, GD_UI_SESSION_NETPLAY, GD_UI_SESSION_SYNCTEST,
 int      gd_ui_submit(const void* buf, unsigned len);
 float    gd_ui_measure(const char* s, unsigned len, int role);
 unsigned gd_ui_kit_id(const char* name, unsigned len);
+/* Melee.rs (L/R on Main Menu). Register in gd_ui_init, poll in gd_ui_frame.
+ * Up to 32 ids per module, nonzero. Parent 0 appends to the root. Register parents
+ * first. A parent opens its children. Lower order comes first among mod siblings.
+ * UTF-8 byte lengths, no controls, label 1..48, help 0..160. Returns GD_OK or GD_EINVAL.
+ * Register again to update. Clear and rebuild to change visibility. */
+int      gd_ui_menu_register(unsigned id, unsigned parent, int order, const char* label, unsigned len, const char* help, unsigned help_len);
+unsigned gd_ui_menu_pick(void); /* consumes latest selected leaf id, 0 if none */
+void     gd_ui_menu_clear(void); /* removes this module's entries and pending pick */
 int      gd_ui_log(const char* s, unsigned len);                  /* a log line (headless checks); <= 16 per present */
 unsigned gd_ui_tex_load(const char* path, unsigned len);        /* .png in the mod's package dir, <= 512x512 */
 int      gd_ui_band_rect(float out[6]);                          /* GAP-0: band x,y,w,h and window w,h in pixels */

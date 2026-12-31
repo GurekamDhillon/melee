@@ -299,6 +299,7 @@ impl Shared {
     }
 
     fn release_module(&mut self, module: u16) {
+        melee_modes::tu::menu_rows::clear(module);
         self.caps.retain(|c| c.module != module);
         self.tree.drop_module(module);
         let scenes = &self.scenes;
@@ -463,7 +464,19 @@ fn linker(engine: &Engine, exts: &[Box<dyn PresExtension>]) -> Result<Linker<Pre
         let Ok(t) = core::str::from_utf8(b) else { return 0.0 };
         c.data().ui().borrow().atlas.measure(t, cmd::style(role))
     });
-    // a line in the game's log (headless checks of what a mod showed); at most 16 lines of 160 bytes per present
+    // Presentation mods own their entries and consume selections in gd_ui_frame.
+    f!("gd_ui_menu_register", |c: Caller<'_, PresData>, id: u32, parent: u32, order: i32, name: u32, n: u32, help: u32, h: u32| -> i32 {
+        if n > 48 || h > 160 { return GD_EINVAL }
+        let (Some(label), Some(description)) = (read_str(&c, name, n), read_str(&c, help, h)) else { return GD_EINVAL };
+        if melee_modes::tu::menu_rows::register(c.data().module, id, parent, order, label, description) { GD_OK } else { GD_EINVAL }
+    });
+    f!("gd_ui_menu_pick", |c: Caller<'_, PresData>| -> u32 {
+        melee_modes::tu::menu_rows::picked(c.data().module)
+    });
+    f!("gd_ui_menu_clear", |c: Caller<'_, PresData>| {
+        melee_modes::tu::menu_rows::clear(c.data().module);
+    });
+    // A log line, at most 16 lines of 160 bytes per present.
     f!("gd_ui_log", |c: Caller<'_, PresData>, s: u32, len: u32| -> i32 {
         // off unless MELEE_UI_LOG=1 (a console write is ~0.1 ms: never in a normal present)
         static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -1602,6 +1615,7 @@ impl PresHost {
         if let Some(init) = init {
             let r = self.call(i, |s| init.call(s, ()));
             if r.is_some_and(|v| v != 0) {
+                self.shared.borrow_mut().release_module(i as u16);
                 return Err(format!("gd_ui_init returned {}", r.unwrap()));
             }
         }
@@ -1932,6 +1946,14 @@ impl PresHost {
             st.push_str(&format!("; {name} p50 {a:.1} p99 {b:.1} max {c:.1}"));
         }
         format!("gd_ui: present p50 {a:.1} us p99 {b:.1} us max {c:.1} us over {} presents, {} quads last, {} mods (us{st})", self.timings.n.min(4096), self.last_quads, self.mods.len())
+    }
+}
+
+impl Drop for PresHost {
+    fn drop(&mut self) {
+        for i in 0..self.mods.len() {
+            melee_modes::tu::menu_rows::clear(i as u16);
+        }
     }
 }
 

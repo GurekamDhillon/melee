@@ -1860,9 +1860,6 @@ pub unsafe extern "C" fn mn_80229938(
     mut selection: s32,
 ) -> bool_0 {
     melee_core::ct!("mn_80229938");
-    if menu_rows::at(menu_kind as i32, selection).is_some() {
-        return true_0; // port: a row of ours
-    }
     if menu_kind as ::core::ffi::c_int == MENU_KIND_REG as ::core::ffi::c_int
         && selection == SEL_REG_ALLSTAR as ::core::ffi::c_int
     {
@@ -1888,7 +1885,7 @@ pub unsafe extern "C" fn mn_80229938(
         && selection == SEL_1P_2 as ::core::ffi::c_int
     {
         // Slippi online menus (ShowHidden1pOption): the 1P menu's third row is Online (slippi_online.rs)
-        return super::slippi_online::enabled() as bool_0;
+        return (super::slippi_online::enabled() && !menu_rows::nucleus_enabled()) as bool_0;
     }
     if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int && super::slippi_online::enabled() {
         // Slippi online menus (HandleOnlineLockedOptions)
@@ -1955,13 +1952,7 @@ pub unsafe extern "C" fn mn_80229A7C(
         (*data).description = text;
         (*text).font_size.x = 0.0521f32 as f32_0;
         (*text).font_size.y = 0.0521f32 as f32_0;
-        let ours = menu_rows::at(menu_kind as i32, selection);
-        HSD_SisLib_803A6368(text, *sis_idx.offset(if ours.is_some() { 1 } else { selection } as isize) as s32); // port: ours borrows the menu's second
-        if let Some(row) = ours {
-            // port: our row's own line, in the disc's font: retail's text and line header, our glyphs
-            static mut ROW_BUF: [u8; 256] = [0; 256];
-            (*text).sis_buffer = line_sis((*text).sis_buffer, (row.line)().as_bytes(), &raw mut ROW_BUF as *mut u8);
-        }
+        HSD_SisLib_803A6368(text, *sis_idx.offset(selection as isize) as s32);
         // port: the ladder gate sent the player back with a reason (slippi_online.rs): it stands in the ladder row's
         // description bar while the cursor stays there (SdMenu's text ids cannot hold run-time text)
         if menu_kind as ::core::ffi::c_int == MENU_KIND_8 as ::core::ffi::c_int
@@ -2697,7 +2688,7 @@ pub unsafe extern "C" fn mn_8022ADD8(
                 {
                     anim_loop = &raw mut mn_803EB480;
                 } else {
-                    anim_loop = menu_rows::panel((*data).menu_kind as i32, (*data).hovered_selection as i32, anim_loop2); // port: or ours
+                    anim_loop = anim_loop2.offset((*data).hovered_selection as isize);
                 }
                 cur_frame = mn_8022F298(jobj as *mut HSD_JObj);
                 if selection_changed as u8_0 as ::core::ffi::c_int != false_0
@@ -2935,10 +2926,10 @@ pub unsafe extern "C" fn fn_8022AFEC(mut gp: *mut HSD_GObj) {
 }
 /// port: the bits that make the draw walk draw a joint and go on into its children (jobj.h JOBJ_OPA.. and JOBJ_ROOT_OPA..).
 pub(super) const DRAW_BITS: u32 = 7 << 18 | 7 << 28;
-/// port: a menu's rows, with ours.
+/// Number of retail selection slots, including hidden ones.
 #[inline]
 unsafe fn sel_count(kind: ::core::ffi::c_int) -> ::core::ffi::c_int {
-    menu_rows::count(kind, mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int)
+    mn_803EB6B0[kind as usize].selection_count as ::core::ffi::c_int
 }
 #[inline]
 pub unsafe extern "C" fn GetSelectionFrameOffset(
@@ -3197,7 +3188,7 @@ pub unsafe extern "C" fn mn_8022B3A0(mut state: u8_0) -> *mut HSD_GObj {
     {
         hover_anim = &raw mut mn_803EB480;
     } else {
-        hover_anim = menu_rows::panel((*user_data).menu_kind as i32, (*user_data).hovered_selection as i32, anim_loop); // port: or ours
+        hover_anim = anim_loop.offset((*user_data).hovered_selection as isize);
     }
     HSD_JObjReqAnimAll(hover_jobj, (*hover_anim).start_frame);
     HSD_JObjAnimAll(hover_jobj);

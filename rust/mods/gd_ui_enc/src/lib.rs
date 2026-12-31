@@ -107,6 +107,11 @@ extern "C" {
     pub fn gd_ui_submit(ptr: *const u8, len: u32) -> i32;
     pub fn gd_ui_measure(s: *const u8, len: u32, role: i32) -> f32;
     pub fn gd_ui_kit_id(s: *const u8, len: u32) -> u32;
+    /// Register in gd_ui_init. Use a nonzero local id, parent 0 for the root.
+    pub fn gd_ui_menu_register(id: u32, parent: u32, order: i32, label: *const u8, len: u32, help: *const u8, help_len: u32) -> i32;
+    /// Consume the latest selected leaf in gd_ui_frame, or zero.
+    pub fn gd_ui_menu_pick() -> u32;
+    pub fn gd_ui_menu_clear();
     pub fn gd_ui_log(s: *const u8, len: u32) -> i32;
     pub fn gd_ui_band_rect(out: *mut f32) -> i32;
     pub fn gd_ui_theme(id: i32) -> i32;

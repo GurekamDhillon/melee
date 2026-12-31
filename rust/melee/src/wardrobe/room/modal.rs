@@ -34,6 +34,7 @@ enum Entry {
     Cards,
     Vanilla,
     Fighter(usize),
+    Get,
     Save,
     Exit,
     Reload,
@@ -53,7 +54,10 @@ fn entries(s: &Room, open: Open) -> Vec<Entry> {
         Menu::Item if s.slot >= SLOT_MOVES => vec![Preview, Workshop],
         Menu::Item => vec![],
         Menu::Fighter => (0..CAST_NAMES.len()).map(Fighter).collect(),
-        Menu::Room => vec![Save, Exit, Reload],
+        Menu::Room => {
+            let get = (s.getting.is_none() && !missing(s).is_empty()).then_some(Get);
+            get.into_iter().chain([Save, Exit, Reload]).collect()
+        }
     }
 }
 
@@ -77,6 +81,7 @@ fn label(entry: Entry) -> &'static str {
         Entry::Cards => "Edit cards",
         Entry::Vanilla => "Reset to vanilla",
         Entry::Fighter(ck) => CAST_NAMES[ck],
+        Entry::Get => "Get outfits",
         Entry::Save => "Save as skin",
         Entry::Exit => "Back to menu",
         Entry::Reload => "Reload .fx files",
@@ -134,6 +139,13 @@ unsafe fn run(s: &mut Room, entry: Entry) {
             if s.bench.editing {
                 let demo = move_demo_for(s, s.bench.slot);
                 start_demo(s, Some(demo));
+            }
+        }
+        Entry::Get => {
+            hsd::sfxForward();
+            if let Some(h) = nucleus_page::host() {
+                (h.open)(&nucleus_page::PageQuery { can_install: true, ..Default::default() });
+                s.getting = Some(Fetch { scans: crate::stage_looks::scans(), ..Fetch::default() });
             }
         }
         Entry::Save => {

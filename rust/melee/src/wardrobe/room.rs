@@ -1,5 +1,6 @@
 //! Offline Collection room Toy Box & FX Workshop across all 26 Melee fighters.
-use super::{costume_partner, Closet, Costume, Have, Job, Made, Mix, Shelf, Slot, FIGHTERS, TABLE};
+use super::{Closet, Costume, Have, Job, Made, Mix, Shelf, Slot, FIGHTERS, TABLE};
+use melee_data::modreg::ModSet;
 use crate::setflow::paint::{measure, Canvas, Font, TextStyle};
 use melee_engine::figure::Action;
 use melee_gx::{readback::Captured, GxColor};
@@ -7,6 +8,7 @@ use melee_modes::tu::{
     gmscdata, hsd, mncharsel,
     mnevent::ext::{HSD_JObjAnimAll, HSD_JObjReqAnimAll},
     mnfigure,
+    nucleus_page::{self, Net, State},
 };
 use melee_modhost::ui::fighter_art::Pic;
 use melee_runtime::tu::{archive, cobj, cobj_world, controller, gobj, gobj_native, gobjgxlink, gobjproc, gobjuserdata, jobj, lbarchive, lobj};
@@ -26,7 +28,7 @@ use bench::{
     decode_tune, encode_tune, is_native_spacie, tune_gx, tune_palette, Bench, Tune, CAST_MOVES, CAST_NAMES, CAST_TABS, CK_TO_FK, SPECIAL_ACTIONS,
 };
 
-/// The room's pieces, saved mixes and effect files.
+/// The room's saved mixes and effect files.
 fn home() -> PathBuf {
     crate::data_home::dir().unwrap_or_default().join("toybox")
 }
@@ -309,14 +311,16 @@ fn item_token(item: &Item) -> String {
     }
 }
 
-fn piece_file(dir: &Path, fk: usize, line_key: &str) -> PathBuf {
-    let sub = dir.join(FIGHTERS[fk].pl).join(format!("{line_key}.dat"));
-    if sub.is_file() || fk != 22 {
-        sub
-    } else {
-        let root = dir.join(format!("{line_key}.dat"));
-        if root.is_file() { root } else { sub }
-    }
+/// The outfits that are installed, the ones the select's wardrobe page has too.
+fn outfits(mods: &Path) -> Vec<Have> {
+    super::installed(mods, &ModSet::load_with(mods, false, None)).0
+}
+
+/// The Nucleus posts with an outfit for this fighter that isn't installed.
+fn missing(s: &Room) -> Vec<i64> {
+    let lacks = |line| !s.have.iter().any(|h| (h.outfit.line, h.outfit.fighter) == (line, s.fk));
+    let exists = |line| TABLE.outfits.iter().any(|o| (o.line, o.fighter) == (line, s.fk));
+    TABLE.lines.iter().enumerate().filter(|&(i, _)| exists(i) && lacks(i)).map(|(_, l)| l.post).collect()
 }
 
 fn resolve_move_token(move_slot: usize, token: &str) -> Option<[GxColor; 3]> {
@@ -330,24 +334,12 @@ fn resolve_move_token(move_slot: usize, token: &str) -> Option<[GxColor; 3]> {
 }
 
 /// The worn pieces as a skin of their own, as the select's wardrobe saves one: it is listed there with its portrait and stock
-/// icon, and has a zip for Slippi. The pieces are installed too, for the select's wardrobe page.
+/// icon, and has a zip for Slippi.
 fn make_skin(s: &Room, portrait: Option<Captured>) -> Result<String, String> {
-    let mods = crate::skin_store::player_mods_dir().ok_or("no mods folder (MELEE_MODS_DIR)")?;
     let row = snapshot_current_worn(s);
     let mix: Mix = std::array::from_fn(|i| TABLE.lines.iter().position(|l| l.key == row[i]));
     let mut closet = Closet::default();
-    for fk in std::iter::once(s.fk).chain(costume_partner(s.fk)) {
-        for (line, key) in mix.iter().filter_map(|l| *l).map(|l| (l, TABLE.lines[l].key)) {
-            let file = piece_file(&s.dir, fk, key);
-            let Some(outfit) = TABLE.outfits.iter().rfind(|o| (o.line, o.fighter) == (line, fk)).filter(|_| file.is_file()) else { continue };
-            closet.have.push(Have { outfit, file });
-        }
-    }
-    for h in closet.have.iter().filter(|h| h.outfit.fighter == s.fk) {
-        if let Some(src) = super::source(h.outfit.line, s.fk) {
-            install_piece(&mods, &s.dir, s.fk, h.outfit.line, src);
-        }
-    }
+    closet.have = s.have.clone();
     let mix = closet.held(s.fk, &mix);
     if mix == Mix::default() {
         return Err("Wear a piece first".into());
@@ -355,29 +347,9 @@ fn make_skin(s: &Room, portrait: Option<Captured>) -> Result<String, String> {
     let job = Job { port: 0, made: Made { port: 0, fighter: s.fk, mix }, bodies: closet.pieces(s.fk, &mix), portrait };
     let _sys = melee_engine::arena::SysScope::enter();
     let disc = &mut melee_engine::host::Host::get().disc;
-    let skin = Shelf::default().make(&mods, &job, &mut |name| disc.read_vanilla(name).ok());
-    crate::stage_looks::changed(&mods);
+    let skin = Shelf::default().make(&s.mods, &job, &mut |name| disc.read_vanilla(name).ok());
+    crate::stage_looks::changed(&s.mods);
     skin.map(|(_, says)| says.unwrap_or_default())
-}
-
-fn install_piece(mods: &Path, dir: &Path, fk: usize, line: usize, src: melee_engine::skins_host::SkinSource) {
-    if mods.join(crate::skin_store::mod_id(&src)).join("mod.json").is_file() {
-        return;
-    }
-    let key = TABLE.lines[line].key;
-    let made = (|| -> Result<(), String> {
-        let read = |fk| std::fs::read(piece_file(dir, fk, key)).map_err(|e| e.to_string());
-        let partner = match src.partner {
-            Some(_) => Some(read(costume_partner(fk).ok_or("no partner")?)?),
-            None => None,
-        };
-        let prov = crate::skin_store::Provenance { title: format!("{} {}", TABLE.lines[line].name, FIGHTERS[fk].label), ..Default::default() };
-        crate::skin_store::write_mod(mods, &src, &prov, &read(fk)?, partner.as_deref(), None, None, &|_| Ok(()))?;
-        Ok(())
-    })();
-    if let Err(e) = made {
-        eprintln!("Toy Box: {key} for {}: {e}", FIGHTERS[fk].pl);
-    }
 }
 
 /// The saved move effects, into the game.
@@ -389,6 +361,17 @@ fn effects(store: &SaveStore) {
         let auras = std::array::from_fn(|m| if is_native_spacie(ck, m) { None } else { moves[m] });
         melee_engine::own_fx::toy_box(CK_TO_FK[ck], styles, auras);
     }
+}
+
+/// Missing outfits are on their way from Nucleus.
+#[derive(Default)]
+struct Fetch {
+    feed: nucleus_page::Feed,
+    /// How often the mods folder had been read.
+    scans: u64,
+    /// Frames since it began, and since the last post was done with.
+    age: u32,
+    idle: u32,
 }
 
 /// A new skin's portrait is being taken: its stand, the frames left to wait, and whether the picture was asked for.
@@ -412,10 +395,12 @@ struct Room {
     fighter_y: f32,
     notice: u8,
     saving: Option<Shoot>,
+    getting: Option<Fetch>,
     bench: Bench,
     editor: Option<editor::Editor>,
     roster_worn: HashMap<usize, [String; COMPARTMENTS]>,
-    dir: PathBuf,
+    mods: PathBuf,
+    have: Vec<Have>,
     disc: HashMap<String, Vec<u8>>,
     shelf: Shelf,
     cam: *mut HSD_CObj,
@@ -625,22 +610,18 @@ fn move_item_bounds(ck: usize, move_slot: usize) -> ([f32; 4], f32, f32) {
 unsafe fn load_compartments(
     ck: usize,
     fk: usize,
-    dir: &Path,
+    mods: &Path,
+    have: &[Have],
     disc: &HashMap<String, Vec<u8>>,
     shelf: &mut Shelf,
     bench: &Bench,
 ) -> Result<(Rc<mnfigure::Figure>, [Vec<Item>; COMPARTMENTS]), String> {
-    let mut build = |costume| shelf.figure(dir, &[(fk, costume)], &mut |name| disc.get(name).cloned()).map(|f| f.figure());
+    let mut build = |costume| shelf.figure(mods, &[(fk, costume)], &mut |name| disc.get(name).cloned()).map(|f| f.figure());
     let plain = build(Costume::Pieces([None, None, None, None, None]))?;
     let plain_hidden = &plain.bodies[0].hidden;
     let mut loaded: HashMap<&'static str, (usize, Have, Rc<mnfigure::Figure>)> = HashMap::new();
     for (li, l) in TABLE.lines.iter().enumerate() {
-        let file = piece_file(dir, fk, l.key);
-        if !file.is_file() {
-            continue;
-        }
-        let Some(outfit) = TABLE.outfits.iter().rfind(|o| o.line == li && o.fighter == fk) else { continue };
-        let have = Have { outfit, file };
+        let Some(have) = have.iter().find(|h| (h.outfit.line, h.outfit.fighter) == (li, fk)).cloned() else { continue };
         if let Ok(fig) = build(Costume::Pieces(std::array::from_fn(|_| Some(have.clone())))) {
             loaded.insert(l.key, (li, have, fig));
         }
@@ -779,6 +760,11 @@ unsafe fn apply_saved_tokens(s: &mut Room, tokens: &[String; COMPARTMENTS]) {
 
 unsafe fn switch_fighter(s: &mut Room, next_ck: usize) {
     s.roster_worn.insert(s.ck, snapshot_current_worn(s));
+    load_fighter(s, next_ck);
+    autosave(s);
+}
+
+unsafe fn load_fighter(s: &mut Room, next_ck: usize) {
     for it in s.compartments.iter().flatten() {
         if let Kind::Piece { figure, .. } = &it.kind {
             s.retired_figs.push((8, figure.clone()));
@@ -794,7 +780,7 @@ unsafe fn switch_fighter(s: &mut Room, next_ck: usize) {
     s.fighter_y = fy;
     ensure_disc_fighter(&mut s.disc, s.fk);
     s.acts = load_actions(s.ck, s.fk, &s.disc);
-    let (plain, compartments) = match load_compartments(s.ck, s.fk, &s.dir, &s.disc, &mut s.shelf, &s.bench) {
+    let (plain, compartments) = match load_compartments(s.ck, s.fk, &s.mods, &s.have, &s.disc, &mut s.shelf, &s.bench) {
         Ok(loaded) => loaded,
         Err(e) => {
             eprintln!("Toy Box: could not load {}: {e}", CAST_NAMES[s.ck]);
@@ -823,7 +809,6 @@ unsafe fn switch_fighter(s: &mut Room, next_ck: usize) {
     refresh_move_tabs(s);
     refresh_tag(s);
     refresh_crt(s);
-    autosave(s);
 }
 
 /// What the fighters wear is kept as it changes: there is nothing to lose by leaving.
@@ -837,8 +822,7 @@ fn autosave(s: &mut Room) {
 }
 
 unsafe extern "C" fn enter(_: *mut c_void) {
-    let dir = home().join("pieces");
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::create_dir_all(home());
     melee_gx::own_fx::cards::set_home(home());
     let room = jobj::HSD_JObjLoadJoint(model(c"TyMnDisp.usd", c"ToyDspBg_Top_joint"));
     let table = (*(*room).child).next;
@@ -873,8 +857,10 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     let mut bench = Bench::default();
     bench.customs = store.customs;
 
+    let mods = crate::skin_store::player_mods_dir().unwrap_or_default();
+    let have = outfits(&mods);
     let mut shelf = Shelf::default();
-    let (plain, compartments) = match load_compartments(ck, fk, &dir, &disc, &mut shelf, &bench) {
+    let (plain, compartments) = match load_compartments(ck, fk, &mods, &have, &disc, &mut shelf, &bench) {
         Ok(loaded) => loaded,
         Err(error) => {
             eprintln!("Toy Box: could not load outfits: {error}");
@@ -912,10 +898,12 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         fighter_y,
         notice: 0,
         saving: None,
+        getting: None,
         bench,
         editor: None,
         roster_worn: store.worn,
-        dir,
+        mods,
+        have,
         disc,
         shelf,
         cam,
@@ -976,6 +964,10 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     sync_tray(&mut state);
     refresh_tag(&mut state);
     refresh_crt(&mut state);
+    if !missing(&state).is_empty() {
+        replace_tag(&mut state, paint_tag("START: Get outfits", false, false, None));
+        state.notice = 240;
+    }
     gobjuserdata::GObj_InitUserData(g, 0, Some(free), Box::into_raw(state).cast());
     gobjproc::HSD_GObj_SetupProc(g, Some(step), 0);
     gobjgxlink::GObj_SetupGXLinkMaxSorted(g, Some(draw), 0);
@@ -985,6 +977,9 @@ unsafe extern "C" fn free(p: *mut c_void) {
     let mut s = Box::from_raw(p.cast::<Room>());
     if let Some(mut shoot) = s.saving.take() {
         shoot.stand.free();
+    }
+    if let Some(h) = nucleus_page::host().filter(|_| s.getting.is_some()) {
+        (h.close)(); // the downloads go on
     }
     for (_, tree) in s.tray_models.drain(..) {
         jobj::HSD_JObjRemoveAll_ptr(tree);
@@ -1138,7 +1133,7 @@ unsafe fn rebuild_worn(s: &mut Room, worn: [Option<usize>; COMPARTMENTS], demo: 
     let next = if pieces.iter().all(Option::is_none) {
         s.plain.clone()
     } else {
-        s.shelf.figure(&s.dir, &[(s.fk, Costume::Pieces(pieces))], &mut |name| s.disc.get(name).cloned())?.figure()
+        s.shelf.figure(&s.mods, &[(s.fk, Costume::Pieces(pieces))], &mut |name| s.disc.get(name).cloned())?.figure()
     };
     s.worn = worn;
     let old = std::mem::replace(&mut s.current, next);
@@ -1206,12 +1201,55 @@ unsafe extern "C" fn step(g: *mut HSD_GObj) {
         }
     }
     shoot(s);
+    fetch(s);
     modal::repaint(s);
     if s.bench.editing && s.demo.is_none() {
         let d = move_demo_for(s, s.bench.slot);
         start_demo(s, Some(d));
     }
     animate(s);
+}
+
+/// The missing outfits, from Nucleus: each post is asked for until the catalogue has taken it, and the box fills as they
+/// are installed.
+unsafe fn fetch(s: &mut Room) {
+    let (Some(f), Some(h)) = (&mut s.getting, nucleus_page::host()) else { return };
+    f.age += 1;
+    f.idle += 1;
+    if let Some(feed) = (h.feed)() {
+        f.feed = feed;
+    }
+    if crate::stage_looks::scans() != f.scans {
+        f.scans = crate::stage_looks::scans();
+        f.idle = 0;
+        s.have = outfits(&s.mods);
+        load_fighter(s, s.ck);
+    }
+    let lacks = missing(s);
+    let Some(f) = &mut s.getting else { return };
+    let settled = |post: &i64| f.feed.states.get(post).is_some_and(|st| !matches!(st.state, State::Waiting | State::Running(_)));
+    let end = match f.feed.net {
+        _ if lacks.is_empty() => Some("Outfits ready"),
+        Net::Unreachable => Some("Nucleus can't be reached"),
+        Net::Online => Some("Not while online"),
+        // a post that is done with, and its outfit still not here
+        _ if f.idle > 600 && lacks.iter().all(settled) => Some("Some outfits failed"),
+        _ => None,
+    };
+    if f.age % 60 == 1 { // semantics: allow(menu drawing)
+        if f.feed.net == Net::Ready {
+            lacks.iter().filter(|&p| !f.feed.states.contains_key(p)).for_each(|&p| (h.act)(nucleus_page::Act::Get(p)));
+        }
+        let text = format!("Getting outfits: {} left", lacks.len());
+        replace_tag(s, paint_tag(end.unwrap_or(&text), false, false, None));
+        s.notice = 90;
+    }
+    if let Some(end) = end {
+        (h.close)();
+        s.getting = None;
+        replace_tag(s, paint_tag(end, lacks.is_empty(), false, None));
+        s.notice = 150;
+    }
 }
 
 /// The portrait of a skin that is being saved: the fighter is drawn on a stand of its own, and the skin is made once the

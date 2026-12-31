@@ -519,6 +519,8 @@ struct Ui {
     status: Result<(), String>,
     checked: String,
     signed_in: bool,
+    ladder_server: String,
+    ladder_notice: String,
     /// Show the field as a placeholder (screenshots).
     redact: bool,
     frame: u64,
@@ -530,7 +532,7 @@ impl Ui {
     fn new(s: Settings) -> Ui {
         let status = disc_status(&s.iso);
         let checked = s.iso.clone();
-        Ui { s, status, checked, signed_in: slippi_signed_in(), redact: std::env::var_os("MELEE_SETUP_REDACT").is_some_and(|v| v != "0"), frame: 0, content_h: SIZE.1 }
+        Ui { s, status, checked, ladder_server: crate::ladder_auth::saved_server(), ladder_notice: String::new(), signed_in: slippi_signed_in(), redact: std::env::var_os("MELEE_SETUP_REDACT").is_some_and(|v| v != "0"), frame: 0, content_h: SIZE.1 }
     }
 
     fn recheck(&mut self) {
@@ -623,6 +625,20 @@ impl Ui {
                 ui.add(egui::Label::new(egui::RichText::new("Slippi: not signed in. Sign in once in the Slippi Launcher to play online.").color(MUTED)).wrap());
             }
 
+            ui.collapsing("Ladder server", |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut self.ladder_server).hint_text("melee.rs").char_limit(270));
+                    if ui.button("Save").clicked() {
+                        self.ladder_notice = match crate::ladder_auth::save_server(&self.ladder_server) {
+                            Ok(()) => "Saved".into(),
+                            Err(e) => e,
+                        };
+                    }
+                });
+                if !self.ladder_notice.is_empty() {
+                    ui.label(&self.ladder_notice);
+                }
+            });
             ui.add_space(10.0);
             let ok = self.status.is_ok();
             let play = egui::Button::new(egui::RichText::new("PLAY").size(22.0).family(egui::FontFamily::Name("bold".into())).color(if ok { egui::Color32::WHITE } else { MUTED }))

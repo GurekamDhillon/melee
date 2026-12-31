@@ -145,6 +145,26 @@ impl Oidc {
         Ok(Oidc { issuer: Issuer::parse(&issuer)?, client_id, project_id })
     }
 
+    /// Public discovery document served by the chosen site. The issuer must use HTTPS.
+    pub fn discover(base: &crate::api::Base) -> Result<Self, String> {
+        let json = crate::api::get_at(base, "/ladder/api/client.json")?;
+        Self::from_discovery(&json)
+    }
+
+    fn from_discovery(json: &Json) -> Result<Self, String> {
+        let field = |key| json.get(key).and_then(Json::str).filter(|v| !v.is_empty());
+        let issuer = Issuer::parse(field("issuer").ok_or("missing ladder issuer")?)?;
+        if !issuer.secure || issuer.port == 0 {
+            return Err("the discovered issuer must use HTTPS".into());
+        }
+        let client_id = field("client_id").filter(|v| v.bytes().all(|b|
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'@' | b'.')))
+            .ok_or("invalid ladder client id")?.to_string();
+        let project_id = field("project_id").filter(|v| v.bytes().all(|b| b.is_ascii_alphanumeric()))
+            .ok_or("invalid ladder project id")?.to_string();
+        Ok(Self { issuer, client_id, project_id: Some(project_id) })
+    }
+
     pub fn scope(&self) -> String {
         let mut s = String::from("openid profile offline_access");
         if let Some(p) = &self.project_id {
@@ -542,10 +562,31 @@ fn token_request_err(agent: &str, oidc: &Oidc, body: &str, prev: Option<&Account
 /// `~/.config/melee-rs` (Linux), `~/Library/Application Support/melee-rs` (macOS). `MELEE_LADDER_ACCOUNT` names the
 /// file instead (tests).
 pub fn account_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("MELEE_LADDER_ACCOUNT").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(p));
+    account_path_for(crate::api::selected_server())
+}
+
+fn account_path_for(server: Option<&crate::api::Base>) -> Option<PathBuf> {
+    let path = std::env::var_os("MELEE_LADDER_ACCOUNT").filter(|v| !v.is_empty()).map(PathBuf::from)
+        .or_else(|| crate::home::dir().map(|d| d.join("ladder-account.json")))?;
+    account_for(path, server)
+}
+
+fn account_for(path: PathBuf, server: Option<&crate::api::Base>) -> Option<PathBuf> {
+    match server {
+        Some(server) => Some(path.parent()?.join("ladder-servers")
+            .join(format!("{}-{}", server.host, server.port)).join(path.file_name()?)),
+        None => Some(path),
     }
-    crate::home::dir().map(|d| d.join("ladder-account.json"))
+}
+
+/// A server change starts a fresh sign-in while keeping its pending replay uploads.
+pub fn clear_server_sign_in(server: Option<&crate::api::Base>) -> Result<(), String> {
+    let Some(path) = account_path_for(server) else { return Ok(()) };
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("could not clear the saved ladder sign-in: {}", e.kind())),
+    }
 }
 
 pub fn load() -> Option<Account> {
@@ -711,6 +752,48 @@ pub fn nonce() -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ladder_accounts_are_scoped_by_server_origin() {
+        use std::path::PathBuf;
+        let default = PathBuf::from("config").join("ladder-account.json");
+        let a = crate::api::server_address("bracket.example").unwrap();
+        let b = crate::api::server_address("bracket.example:8443").unwrap();
+        let a_path = super::account_for(default.clone(), Some(&a)).unwrap();
+        let b_path = super::account_for(default.clone(), Some(&b)).unwrap();
+        assert_ne!(a_path, b_path);
+        assert_ne!(a_path, default);
+        assert_ne!(crate::upload::spool::dir_beside(&a_path), crate::upload::spool::dir_beside(&b_path));
+        assert_eq!(super::account_for(default.clone(), None), Some(default));
+    }
+
+    #[test]
+    fn discovers_public_native_settings_without_credentials() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
+            let mut req = Vec::new();
+            while !req.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                req.push(byte[0]);
+            }
+            let req = String::from_utf8(req).unwrap();
+            assert!(req.starts_with("GET /ladder/api/client.json "));
+            assert!(!req.to_ascii_lowercase().contains("authorization:"));
+            let body = r#"{"issuer":"https://auth.example","client_id":"native","project_id":"p1"}"#;
+            write!(stream, "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let oidc = super::Oidc::discover(&crate::api::Base::loopback(port)).unwrap();
+        server.join().unwrap();
+        assert_eq!(oidc.issuer.origin(), "https://auth.example");
+        assert_eq!(oidc.client_id, "native");
+        assert!(super::Oidc::from_discovery(&super::Json::parse(
+            r#"{"issuer":"http://127.0.0.1","client_id":"native","project_id":"p1"}"#).unwrap()).is_err());
+    }
+
     use super::*;
 
     #[test]

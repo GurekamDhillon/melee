@@ -712,6 +712,15 @@ fn main_inner() -> ExitCode {
     if std::env::args().nth(1).as_deref() == Some("slippi-viewer") {
         return slippi_spectate::viewer_cmd(&std::env::args().skip(1).collect::<Vec<_>>());
     }
+    if std::env::args().nth(1).as_deref() == Some("ladder-server") {
+        return match ladder_auth::server_command(&std::env::args().skip(2).collect::<Vec<_>>()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("ladder-server: {e}");
+                ExitCode::from(2)
+            }
+        };
+    }
     // A plain double-click (no arguments): Slippi online play with defaults (dblclick.rs). Any command runs as before.
     let double_click = std::env::args().len() == 1;
     let dbl_args = if double_click {
@@ -727,6 +736,10 @@ fn main_inner() -> ExitCode {
     // Saves that follow the account (yougame_saves.rs): before anything reads the card or settings.
     if let Some(r) = melee_platform::yougame_saves::start() {
         eprintln!("yougame: saves: cloud {} down {:?} up {:?} same {}", r.cloud, r.downloaded, r.uploaded, r.same);
+    }
+    if let Err(e) = ladder_auth::select_saved_server() {
+        eprintln!("ladder-server: {e}");
+        return ExitCode::from(2);
     }
     sys_cells(); // the counter's cell exists before any snapshot base is captured
     melee_modes::tu::explore::install(); // Envoy exploration rooms: hooks only with MELEE_ENVOY_EXPLORE=1

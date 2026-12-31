@@ -43,6 +43,14 @@ impl Base {
     pub fn real() -> Base {
         Base { secure: true, host: HOST.into(), port: 443 }
     }
+    /// HTTP Host header. Keep the port for custom HTTPS origins.
+    fn authority(&self) -> std::borrow::Cow<'_, str> {
+        if self.secure && self.port != 443 {
+            return format!("{}:{}", self.host, self.port).into();
+        }
+        self.host.as_str().into()
+    }
+
     /// A loopback mock at 127.0.0.1:`port` (tests).
     pub fn loopback(port: u16) -> Base {
         Base { secure: false, host: "127.0.0.1".into(), port }
@@ -58,9 +66,39 @@ fn host_ok(h: &str) -> bool {
     !h.is_empty() && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
+static SERVER: std::sync::OnceLock<Base> = std::sync::OnceLock::new();
+
+/// Parse a hostname or HTTPS origin for the player's ladder server.
+pub fn server_address(address: &str) -> Result<Base, String> {
+    let address = address.trim();
+    let address = address.strip_prefix("https://").unwrap_or(address).trim_end_matches('/');
+    let (host, port) = match address.split_once(':') {
+        Some((host, port)) => (host, port.parse::<u16>().ok().filter(|p| *p != 0).ok_or("invalid server port")?),
+        None => (address, 443),
+    };
+    if host.len() > 253 || !host_ok(host) || !host.contains('.') || host.parse::<std::net::Ipv4Addr>().is_ok()
+        || !host.split('.').all(|label| !label.is_empty() && label.len() <= 63
+            && !label.starts_with('-') && !label.ends_with('-'))
+    {
+        return Err("enter a DNS hostname or an HTTPS origin".into());
+    }
+    Ok(Base { secure: true, host: host.to_ascii_lowercase(), port })
+}
+
+pub fn select_server(server: Base) {
+    let _ = SERVER.set(server);
+}
+
+pub fn selected_server() -> Option<&'static Base> {
+    SERVER.get()
+}
+
 /// The ladder base of this process (see [`Base`]): `MELEE_LADDER_API_LOOPBACK=<port>` (tests), else
 /// `MELEE_LADDER_API_HOST=<host>` (a staging site, https only), else the built-in host, else melee.rs.
 pub fn base() -> Base {
+    if let Some(server) = selected_server() {
+        return server.clone();
+    }
     if let Some(port) = std::env::var("MELEE_LADDER_API_LOOPBACK").ok().and_then(|p| p.parse::<u16>().ok()) {
         return Base::loopback(port);
     }
@@ -143,7 +181,7 @@ fn request(agent: &str, keep_4xx: bool, base: &Base, method: &str, path: &str, b
     let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     let head = format!(
         "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
-        base.host,
+        base.authority(),
         body.len()
     );
     s.write_all(head.as_bytes()).and_then(|()| s.write_all(body)).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
@@ -183,7 +221,7 @@ pub fn call_answer(base: &Base, method: &str, path: &str, bearer: &str, body: Op
     let ctype = if body.is_empty() { "" } else { "Content-Type: application/json\r\n" };
     let head = format!(
         "{method} {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nAuthorization: Bearer {bearer}\r\n{ctype}Content-Length: {}\r\nConnection: close\r\n\r\n",
-        base.host,
+        base.authority(),
         body.len()
     );
     s.write_all(head.as_bytes()).and_then(|()| s.write_all(body.as_bytes())).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
@@ -198,7 +236,7 @@ pub fn get_text(base: &Base, path: &str) -> Result<(u16, String), String> {
     let start = std::time::Instant::now();
     let caps = crate::inlimits::HTTP_LADDER;
     let mut s = open(base)?;
-    let head = format!("GET {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nConnection: close\r\n\r\n", base.host);
+    let head = format!("GET {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: melee-ladder/1\r\nAccept: application/json\r\nConnection: close\r\n\r\n", base.authority());
     s.write_all(head.as_bytes()).map_err(|e| format!("{}: {}", base.host, e.kind()))?;
     let a = crate::inlimits::read_http_answer(&mut s, &caps, start, &mut |_, _| false).map_err(|e| format!("{}: {e}", base.host))?;
     Ok((a.status, String::from_utf8_lossy(&a.body).into_owned()))
@@ -270,7 +308,7 @@ pub fn upload_as(agent: &str, base: &Base, path: &str, bearer: &str, ctype: &str
     let extra: String = headers.iter().filter(|(k, v)| !k.contains(['\r', '\n']) && !v.contains(['\r', '\n'])).map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     let head = format!(
         "POST {path} HTTP/1.0\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: application/json\r\n{auth}{ctype}{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
-        base.host,
+        base.authority(),
         body.len()
     );
     let stalled = |e: std::io::Error, sent: usize| {
@@ -317,7 +355,7 @@ pub fn get_at(base: &Base, path: &str) -> Result<Json, String> {
         return get_over_caps(s, HOST, path, &caps, start);
     }
     let s = crate::https::connect(&base.host, base.port, TIMEOUT)?;
-    get_over_caps(s, &base.host, path, &caps, start)
+    get_over_caps(s, &base.authority(), path, &caps, start)
 }
 
 /// [`get`] over a connected stream.
@@ -436,6 +474,17 @@ pub fn save_replays_body(on: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn self_hosted_address_requires_a_dns_https_origin() {
+        let server = super::server_address("https://Bracket.Example:8443/").unwrap();
+        assert_eq!(server.authority(), "bracket.example:8443");
+        assert_eq!((server.host.as_str(), server.port, server.secure), ("bracket.example", 8443, true));
+        for invalid in ["http://bracket.example", "https://bracket.example/path", "https://user@bracket.example",
+            "127.0.0.1", "..", "bracket.example:0", "bracket.example?x=1"] {
+            assert!(super::server_address(invalid).is_err(), "{invalid}");
+        }
+    }
+
     #[test]
     fn save_replays_request() {
         assert_eq!(super::save_replays_path(), "/ladder/api/me/save-replays");

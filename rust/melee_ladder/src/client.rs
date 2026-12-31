@@ -89,7 +89,12 @@ impl Client {
     /// The game's own setup: [`api::base`], [`Oidc::configured_with`] (no settings file) and [`auth::account_path`].
     /// `None` without a per-user config dir.
     pub fn from_env() -> Option<Client> {
-        Some(Client::new(api::base(), Oidc::configured_with(&|_| None).ok(), auth::account_path()?))
+        let base = api::base();
+        let oidc = match api::selected_server() {
+            Some(_) => Oidc::discover(&base),
+            None => Oidc::configured_with(&|_| None),
+        };
+        Some(Client::new(base, oidc.ok(), auth::account_path()?))
     }
 
     pub fn account_file(&self) -> &Path {

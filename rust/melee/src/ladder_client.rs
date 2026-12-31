@@ -755,9 +755,7 @@ pub fn take_connect() -> Option<Connect> {
         Queue::Matched(m) if m.set_id == c.set_id => (m.wins, m.best_of),
         _ => ([0, 0], 3),
     };
-    let bracket = matches!(&g.queue, Queue::Matched(m) if m.set_id == c.set_id && m.event.is_some());
     drop(g);
-    SET_BRACKET.store(bracket, Ordering::Relaxed);
     IN_SET.store(c.set_id, Ordering::Relaxed);
     // the game numbers are read from disk here, in the menus, not at a game's start (ladder_live's peek)
     let _ = peek_game_no(c.set_id);
@@ -767,14 +765,10 @@ pub fn take_connect() -> Option<Connect> {
     Some(c)
 }
 
-/// The set connected for is a bracket set's row (its games are not pushed live: ladder_live.rs).
-static SET_BRACKET: AtomicBool = AtomicBool::new(false);
-
-/// The ladder set this client plays now, for the live push (ladder_live.rs): (set id, a bracket set's, the opponent's
-/// connect code). None outside a set.
-pub fn live_target() -> Option<(i64, bool, String)> {
-    let c = last_connect()?;
-    Some((c.set_id, SET_BRACKET.load(Ordering::Relaxed), c.code))
+/// The set this client plays now, for the live push (ladder_live.rs): (set id, the opponent's connect code). None
+/// outside a set.
+pub fn live_target() -> Option<(i64, String)> {
+    last_connect().map(|c| (c.set_id, c.code))
 }
 
 /// The number the next game of `set_id` will get at its upload ([`next_game_no`]), not counted yet.

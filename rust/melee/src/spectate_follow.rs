@@ -188,6 +188,8 @@ pub enum Fed {
 
 struct GameBuf {
     game_no: u64,
+    /// Which copy of the game: the site sends it again from the start under another number when another source took it over.
+    feed: Option<u64>,
     last_cursor: Option<u64>,
     w: Watcher,
     groups: u32,
@@ -224,8 +226,9 @@ impl Feed {
         match kind.as_deref() {
             Some("start_game") => {
                 let no = game_no.unwrap_or_else(|| self.game.as_ref().map_or(1, |g| g.game_no + 1));
-                if self.game.as_ref().is_some_and(|g| g.game_no == no) {
-                    return Ok(Fed::Nothing); // the same game again after a reconnect
+                let feed = json_u64(t, "feed");
+                if self.game.as_ref().is_some_and(|g| g.game_no == no && (g.feed == feed || g.done)) {
+                    return Ok(Fed::Nothing); // the same game again after a reconnect, or one already whole
                 }
                 if let Some(g) = self.game.take() {
                     self.old.push(g.path);
@@ -235,13 +238,15 @@ impl Feed {
                 }
                 let mut w = Watcher::default();
                 w.message(t.as_bytes());
-                let path = self.dir.join(format!("set-{}-{}-game-{no}.slp", self.live.event, self.live.set));
-                self.game = Some(GameBuf { game_no: no, last_cursor: cursor, w, groups: 0, path, announced: false, done: false, dirty: false, last_write: Instant::now() });
+                // a new file for every copy: the window may still have the last one open
+                let copy = feed.map_or(String::new(), |f| format!("-{f}"));
+                let path = self.dir.join(format!("set-{}-{}-game-{no}{copy}.slp", self.live.event, self.live.set));
+                self.game = Some(GameBuf { game_no: no, feed, last_cursor: cursor, w, groups: 0, path, announced: false, done: false, dirty: false, last_write: Instant::now() });
                 Ok(Fed::GameStart(no))
             }
             Some(k @ ("game_event" | "end_game")) => {
                 let Some(g) = self.game.as_mut() else { return Ok(Fed::Nothing) }; // joined without the game's head
-                if game_no.is_some_and(|n| n != g.game_no) || g.done {
+                if game_no.is_some_and(|n| n != g.game_no) || json_u64(t, "feed") != g.feed || g.done {
                     return Ok(Fed::Nothing);
                 }
                 if let (Some(c), Some(last)) = (cursor, g.last_cursor) {
@@ -1036,6 +1041,26 @@ mod tests {
         let p2 = dir.join("set-0-12-game-2.slp");
         assert_eq!(r, vec![Fed::GameStart(2), Fed::FirstFrames { game_no: 2, path: p2.clone() }, Fed::GameEnd(2)]);
         assert_eq!(&std::fs::read(&p2).unwrap()[15..15 + raw2.len()], &raw2[..]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another source takes the game over: it comes again from its start under another `feed`, into a file of its own.
+    #[test]
+    fn a_game_taken_over_starts_again() {
+        let dir = tmp("takeover");
+        let mut f = Feed::new(&dir, ls(0, 12));
+        let (g, raw) = game(1, 5);
+        let copy = |n: u64| -> Vec<String> { g.iter().map(|m| m.replacen('{', &format!("{{\"feed\":{n},"), 1)).collect() };
+        let (a, b) = (copy(3), copy(4));
+        for m in &a[..4] {
+            f.message(m).unwrap();
+        }
+        assert_eq!(f.message(&a[0]).unwrap(), Fed::Nothing, "a reconnect to the same copy");
+        let r: Vec<Fed> = b.iter().map(|m| f.message(m).unwrap()).filter(|r| *r != Fed::Nothing).collect();
+        let p = dir.join("set-0-12-game-1-4.slp");
+        assert_eq!(r, vec![Fed::GameStart(1), Fed::FirstFrames { game_no: 1, path: p.clone() }, Fed::GameEnd(1)]);
+        assert_eq!(&std::fs::read(&p).unwrap()[15..15 + raw.len()], &raw[..]);
+        assert_eq!(f.message(&a[4]).unwrap(), Fed::Nothing, "nothing of the old copy is mixed in");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

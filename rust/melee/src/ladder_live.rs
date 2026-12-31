@@ -4,10 +4,10 @@
 //! `wss://<site>/ladder/api/sets/{set}/games/{n}/live` itself, as the live relay's ingest messages (live_out.rs B: the
 //! same JSON, cursors per game from 0), with the ladder sign-in's bearer token.
 //!
-//! Which games: a ladder set's (never a bracket set's), a Slippi online two-player game against the set's opponent,
-//! not Slippi ranked or unranked, never a replay; and only on one side of the set: the player whose connect code
-//! sorts first ([`pushes`]), so two of our clients never both push (the site's first-source rule is the backstop, and
-//! a stock Slippi opponent's broadcast reaches it through the viewer).
+//! Which games: a ladder or tournament set's, a Slippi online two-player game against the set's opponent, not Slippi
+//! ranked or unranked, never a replay. Both players' clients offer it and the site takes the first; the other keeps its
+//! recording and asks again every [`STANDBY`], so the picture goes on when the first one drops (a stock Slippi
+//! opponent's broadcast reaches the site through the viewer).
 //!
 //! Zero lag: the game thread only copies each finalised frame's bytes into a bounded channel with `try_send`
 //! ([`QUEUE`] items); a full channel ends this game's push (the rest of the game is not sent; viewers get its end),
@@ -16,11 +16,11 @@
 //! Resume: the thread keeps the whole game's messages (up to [`MAX_LOG_BYTES`]); every connection starts with
 //! `connect_request`, the site answers `connect_reply` with the next cursor it needs, and the thread sends from there.
 //! A failed connect or a lost link retries with backoff (500 ms doubling to 8 s); a refusal that will not change (a
-//! 4xx other than 408 / 429) ends this game's push. The shared fixture
+//! 4xx other than 408 / 409 / 429) ends this game's push. The shared fixture
 //! `rust/melee_ladder/tests/fixtures/ladder_live_push.jsonl` (also in the site's repo) is the contract both sides
 //! are tested against.
 //!
-//! The engine-free half (who pushes, [`GameLog`]'s messages, the push URL, the `connect_request` / `connect_reply`
+//! The engine-free half (which games, [`GameLog`]'s messages, the push URL, the `connect_request` / `connect_reply`
 //! messages, the refusals) is `melee_ladder::live`, re-exported here; this file keeps the game thread's taps, the
 //! queue and the sender thread on `melee_net::slippi_mm::Ws`.
 //!
@@ -31,10 +31,7 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TryS
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-// the engine-free half (who pushes, a game's messages, the push URL, the refusals) lives in melee_ladder::live
-#[allow(unused_imports)] // pushes: kept at its old path (nothing here calls it outside melee_ladder's tests)
-pub use melee_ladder::live::{decide, pushes, refusal_final, refused_status, GameLog, MAX_LOG_BYTES};
-use melee_ladder::live::{connect_reply_cursor, CONNECT_REQUEST, KEEPALIVE_MSG};
+use melee_ladder::live::{connect_reply_cursor, decide, refusal_final, refused_status, GameLog, CONNECT_REQUEST, FED_ELSEWHERE, KEEPALIVE_MSG, MAX_LOG_BYTES};
 
 /// Frames queued between the game thread and the sender at most (about half a minute of a game).
 pub const QUEUE: usize = 2048;
@@ -42,6 +39,8 @@ pub const QUEUE: usize = 2048;
 const IDLE_END: Duration = Duration::from_secs(60);
 const BACKOFF_MIN: Duration = Duration::from_millis(500);
 const BACKOFF_MAX: Duration = Duration::from_secs(8);
+/// How often a game another source feeds is offered again (the site gives a silent source up after as long).
+const STANDBY: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE: Duration = Duration::from_secs(2);
 
@@ -89,11 +88,11 @@ fn offer(m: In) {
 /// players' connect codes, `match_id` Slippi's match id.
 pub fn game_start(raw: &[u8], codes: &[String], match_id: &str) {
     THIS_GAME.store(false, Ordering::Relaxed);
-    let Some((set, bracket, opp)) = crate::ladder_client::live_target() else { return };
-    match decide(set, bracket, &opp, codes, match_id) {
+    let Some((set, opp)) = crate::ladder_client::live_target() else { return };
+    match decide(set, &opp, codes, match_id) {
         Ok(()) => {
             let game = crate::ladder_client::peek_game_no(set);
-            log(&format!("set {set} game {game}: pushed live"));
+            log(&format!("set {set} game {game}: offered live"));
             THIS_GAME.store(true, Ordering::Relaxed);
             offer(In::Start { set, game, raw: raw.to_vec() });
         }
@@ -125,6 +124,7 @@ pub struct Cfg {
     /// The ladder sign-in's bearer token now (None: signed out).
     pub bearer: Box<dyn Fn() -> Option<String> + Send>,
     pub backoff_min: Duration,
+    pub standby: Duration,
     pub idle_end: Duration,
 }
 
@@ -138,6 +138,7 @@ impl Cfg {
             target,
             bearer: Box::new(crate::ladder_client::bearer_now),
             backoff_min: BACKOFF_MIN,
+            standby: STANDBY,
             idle_end: IDLE_END,
         }
     }
@@ -156,6 +157,9 @@ pub fn run(rx: Receiver<In>, cfg: Cfg) {
     let mut backoff = cfg.backoff_min;
     let mut retry_at = Instant::now();
     let mut gave_up = false;
+    // refused because another source feeds this game; and refused once more after its end
+    let mut waiting = false;
+    let mut waited_past_end = false;
     let mut last_input = Instant::now();
     loop {
         let busy = link.as_ref().zip(game.as_ref()).is_some_and(|(l, g)| l.next < g.msgs.len());
@@ -187,6 +191,8 @@ pub fn run(rx: Receiver<In>, cfg: Cfg) {
                     g.start(&raw);
                     game = Some(g);
                     gave_up = false;
+                    waiting = false;
+                    waited_past_end = false;
                     backoff = cfg.backoff_min;
                     retry_at = Instant::now();
                 }
@@ -225,9 +231,20 @@ pub fn run(rx: Receiver<In>, cfg: Cfg) {
             match connect(&cfg, g) {
                 Ok(l) => {
                     backoff = cfg.backoff_min;
+                    waiting = false;
                     link = Some(l);
                 }
-                Err(Some(status)) if refusal_final(status) => {
+                // a source that dropped just before the game's end is given up only after it: one more try then
+                Err(Some(FED_ELSEWHERE)) if !waited_past_end => {
+                    if !waiting {
+                        log(&format!("set {} game {}: another source has it: standing by", g.set, g.game));
+                    }
+                    waiting = true;
+                    waited_past_end = g.ended;
+                    retry_at = Instant::now() + cfg.standby;
+                    continue;
+                }
+                Err(Some(status)) if refusal_final(status) || status == FED_ELSEWHERE => {
                     log(&format!("set {} game {}: the site refused the push (HTTP {status}): not sent", g.set, g.game));
                     gave_up = true;
                     continue;
@@ -517,6 +534,7 @@ mod tests {
             target: melee_net::slippi_mm::Target::Loopback,
             bearer: Box::new(move || bearer.map(str::to_string)),
             backoff_min: Duration::from_millis(20),
+            standby: Duration::from_millis(100),
             idle_end: Duration::from_secs(60),
         }
     }
@@ -584,17 +602,52 @@ mod tests {
     #[test]
     fn a_final_refusal_ends_the_games_push() {
         let (port, m) = mock();
-        m.lock().unwrap().refuse = Some(409);
+        m.lock().unwrap().refuse = Some(404);
         let (input, msgs) = fixture();
         let (tx, rx) = sync_channel(QUEUE);
         let h = std::thread::spawn(move || run(rx, cfg(port, Some("tok"))));
         feed(&tx, &input, 1, 1);
         std::thread::sleep(Duration::from_millis(400));
-        assert_eq!(m.lock().unwrap().heads.len(), 1, "no retries after a 409");
+        assert_eq!(m.lock().unwrap().heads.len(), 1, "no retries after a 404");
         m.lock().unwrap().refuse = None;
         feed(&tx, &input, 1, 2);
         assert!(wait(&m, |g| g.game(2).len() == msgs.len() - 1));
         assert!(m.lock().unwrap().game(1).is_empty());
+        drop(tx);
+        h.join().unwrap();
+    }
+
+    /// Another source has the game: it is offered again until the site takes it, then sent whole.
+    #[test]
+    fn a_game_fed_elsewhere_stands_by() {
+        let (port, m) = mock();
+        m.lock().unwrap().refuse = Some(FED_ELSEWHERE);
+        let (input, msgs) = fixture();
+        let (tx, rx) = sync_channel(QUEUE);
+        let h = std::thread::spawn(move || run(rx, cfg(port, Some("tok"))));
+        let n = input.len();
+        feed(&tx, &input[..n - 1], 1, 1);
+        assert!(wait(&m, |g| g.heads.len() >= 4), "asked again while the game runs");
+        m.lock().unwrap().refuse = None;
+        feed(&tx, &input[n - 1..], 1, 1);
+        assert!(wait(&m, |g| g.game(1).len() == msgs.len() - 1));
+        assert_eq!(m.lock().unwrap().game(1), msgs[1..].to_vec());
+        drop(tx);
+        h.join().unwrap();
+    }
+
+    /// Another source fed the game to its end: offered at most twice after that, then let go.
+    #[test]
+    fn standing_by_ends_after_the_game() {
+        let (port, m) = mock();
+        m.lock().unwrap().refuse = Some(FED_ELSEWHERE);
+        let (input, _) = fixture();
+        let (tx, rx) = sync_channel(QUEUE);
+        let h = std::thread::spawn(move || run(rx, cfg(port, Some("tok"))));
+        feed(&tx, &input, 1, 1);
+        std::thread::sleep(Duration::from_millis(800));
+        let n = m.lock().unwrap().heads.len();
+        assert!((2..=3).contains(&n), "{n} offers");
         drop(tx);
         h.join().unwrap();
     }

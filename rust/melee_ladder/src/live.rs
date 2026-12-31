@@ -1,5 +1,5 @@
 //! A ladder game's live push, its engine-free half (moved from the game's `ladder_live.rs`; site `ladder/live_push.rs`):
-//! which side of a set pushes ([`pushes`], [`decide`]), one game's ingest messages as the site's live relay takes them
+//! whether a game is offered ([`decide`]), one game's ingest messages as the site's live relay takes them
 //! ([`GameLog`]: `start_game`, `game_event` with base64 `.slp` event bytes in whole-event chunks, `end_game`, cursors
 //! from 0, capped at [`MAX_LOG_BYTES`]), the push URL, the `connect_request` / `keepalive` messages and the
 //! `connect_reply` reader, and what a refused upgrade means ([`refused_status`], [`refusal_final`]).
@@ -39,19 +39,12 @@ fn norm(c: &str) -> String {
     c.trim().to_ascii_uppercase()
 }
 
-/// Whether this side pushes (pure, tested): the player whose normalised connect code sorts first (byte order).
-pub fn pushes(own: &str, opp: &str) -> bool {
-    norm(own) < norm(opp)
-}
-
-/// Whether a game starting now is pushed (pure, tested): `set` the ladder set connected for (0: none), `bracket` its
-/// being a bracket set, `opp` the set's opponent's code, `codes` the game's human players' codes, `match_id` Slippi's.
-pub fn decide(set: i64, bracket: bool, opp: &str, codes: &[String], match_id: &str) -> Result<(), &'static str> {
+/// Whether a game starting now is offered to the site (pure, tested): `set` the set connected for, a ladder's or a
+/// tournament's (0: none), `opp` its opponent's code, `codes` the game's human players' codes, `match_id` Slippi's.
+/// Both players' clients offer it; the site takes one ([`FED_ELSEWHERE`]).
+pub fn decide(set: i64, opp: &str, codes: &[String], match_id: &str) -> Result<(), &'static str> {
     if set == 0 {
         return Err("not in a ladder set");
-    }
-    if bracket {
-        return Err("a bracket set (not pushed)");
     }
     if match_id.starts_with("mode.ranked") || match_id.starts_with("mode.unranked") {
         return Err("a Slippi ranked or unranked game");
@@ -59,11 +52,8 @@ pub fn decide(set: i64, bracket: bool, opp: &str, codes: &[String], match_id: &s
     if codes.len() != 2 {
         return Err("not a two-player online game");
     }
-    let Some(own) = codes.iter().position(|c| norm(c) == norm(opp)).map(|i| &codes[1 - i]) else {
+    if !codes.iter().any(|c| norm(c) == norm(opp)) {
         return Err("not the set's opponent");
-    };
-    if !pushes(own, opp) {
-        return Err("the opponent's side pushes");
     }
     Ok(())
 }
@@ -187,9 +177,12 @@ pub fn refused_status(e: &str) -> Option<u16> {
     rest.split_whitespace().nth(1)?.parse().ok()
 }
 
-/// A refusal that will not change for this game (a 4xx other than 408 / 429).
+/// The refusal of a game another source feeds now (or of a set not in play yet): asked again, since that source may stop.
+pub const FED_ELSEWHERE: u16 = 409;
+
+/// A refusal that will not change for this game (a 4xx other than 408 / 409 / 429).
 pub fn refusal_final(status: u16) -> bool {
-    (400..500).contains(&status) && status != 408 && status != 429
+    (400..500).contains(&status) && ![408, FED_ELSEWHERE, 429].contains(&status)
 }
 
 #[cfg(test)]
@@ -248,28 +241,23 @@ mod tests {
     }
 
     #[test]
-    fn who_pushes_is_one_side_only() {
-        let opp = "BBB#2";
-        assert!(pushes("AAA#1", opp) && !pushes(opp, "AAA#1"));
-        assert!(pushes("aaa#1", "AAA#2"), "normalised");
+    fn both_sides_offer_their_sets_games() {
         let codes = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
-        assert_eq!(decide(4, false, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.direct-1"), Ok(()));
-        // the other side of the same set does not
-        assert!(decide(4, false, "AAA#1", &codes("AAA#1", "BBB#2"), "mode.direct-1").is_err());
-        assert!(decide(0, false, "BBB#2", &codes("AAA#1", "BBB#2"), "").is_err(), "no set");
-        assert!(decide(4, true, "BBB#2", &codes("AAA#1", "BBB#2"), "").is_err(), "a bracket set");
-        assert!(decide(4, false, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.ranked-x").is_err(), "ranked");
-        assert!(decide(4, false, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.unranked-x").is_err(), "unranked");
-        assert!(decide(4, false, "BBB#2", &codes("AAA#1", "CCC#3"), "").is_err(), "another opponent");
-        assert!(decide(4, false, "BBB#2", &[], "").is_err(), "offline or a replay: no codes");
+        assert_eq!(decide(4, "bbb#2 ", &codes("AAA#1", "BBB#2"), "mode.direct-1"), Ok(()), "normalised");
+        assert_eq!(decide(4, "AAA#1", &codes("AAA#1", "BBB#2"), "mode.direct-1"), Ok(()));
+        assert!(decide(0, "BBB#2", &codes("AAA#1", "BBB#2"), "").is_err(), "no set");
+        assert!(decide(4, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.ranked-x").is_err(), "ranked");
+        assert!(decide(4, "BBB#2", &codes("AAA#1", "BBB#2"), "mode.unranked-x").is_err(), "unranked");
+        assert!(decide(4, "BBB#2", &codes("AAA#1", "CCC#3"), "").is_err(), "another opponent");
+        assert!(decide(4, "BBB#2", &[], "").is_err(), "offline or a replay: no codes");
     }
 
     #[test]
     fn refusals() {
         assert_eq!(refused_status("upgrade refused: HTTP/1.1 409 Conflict"), Some(409));
         assert_eq!(refused_status("connection refused"), None);
-        assert!(refusal_final(409) && refusal_final(401) && refusal_final(404));
-        assert!(!refusal_final(429) && !refusal_final(503) && !refusal_final(408));
+        assert!(refusal_final(400) && refusal_final(401) && refusal_final(404));
+        assert!(!refusal_final(429) && !refusal_final(FED_ELSEWHERE) && !refusal_final(503) && !refusal_final(408));
     }
 
     #[test]

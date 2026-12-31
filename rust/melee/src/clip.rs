@@ -558,7 +558,8 @@ pub fn clip(args: &[String]) -> ExitCode {
             (Some(a), Some(b)) => (a, b),
             _ => (last - (last_secs.unwrap_or(20.0) * fps as f64).round() as i32 + 1, last),
         };
-        let (a, b) = (a.max(-123), b.min(last));
+        // the recording stops on the tick of the last stock; its blast is in the ticks after
+        let (a, b) = (a.max(-123), b.min(last + 90));
         if b < a {
             return fail(format!("empty range {a}..{b} (the replay's frames are -123..{last})"));
         }
@@ -578,6 +579,9 @@ pub fn clip(args: &[String]) -> ExitCode {
     // `MELEE_WIDESCREEN=0`: a true 4:3 reference (no widening; the 4:3 picture fitted 4:3 into the output, never
     // stretched or squeezed by a saved `aspect`); use a 4:3 `--size` for a frame without pillarbox bars.
     let wide = std::env::var("MELEE_WIDESCREEN").map_or(true, |v| v.trim() != "0");
+    // a clip waits for every pipeline: the live path's "skip the draw until it is compiled" loses an effect's first frames
+    // SAFETY: single-threaded start-up, before the renderer reads it.
+    unsafe { std::env::set_var("MELEE_PIPE_ASYNC", "0") };
     if !wide {
         // SAFETY: single-threaded start-up, before the display reads it.
         unsafe { std::env::set_var("MELEE_ASPECT", "4:3") };
@@ -757,6 +761,9 @@ pub fn clip(args: &[String]) -> ExitCode {
         crate::hang::beat();
         verify.begin();
         let f = e.frames;
+        // ticks nobody sees (before the first clip, after the last) are simulated and not drawn
+        let coming = unsafe { crate::r_in() }.frame + 1;
+        crate::play_net::set_quiet(coming < first_draw || coming > last_clip);
         crate::slp_play::replay_frame();
         let alive = e.tick();
         let fr = unsafe { crate::r_in() }.frame;
@@ -893,7 +900,7 @@ pub fn clip(args: &[String]) -> ExitCode {
             ended_at = Some(fr);
             break;
         }
-        if fr >= last {
+        if fr >= last.max(last_clip) {
             break;
         }
     }
@@ -940,6 +947,10 @@ pub fn clip(args: &[String]) -> ExitCode {
         cleanup(&jobs);
         println!("replay desynced at frame {fr} (the match ended {} frames before the recording); no clip written", last - fr);
         return ExitCode::from(EXIT_DESYNC);
+    }
+    if done.len() < jobs.len() {
+        cleanup(&jobs);
+        return fail(format!("the match was over at frame {ended_at:?}, before the clip's last"));
     }
     if verified {
         log(&format!("played -123..{last_clip} exactly ({} fighter-frames checked; the scan verified the whole game) in {t_all:.1} s", verify.compared));

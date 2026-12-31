@@ -1360,8 +1360,9 @@ fn hook(pose: &mut melee_world::tu::camera::PresentPose) -> bool {
         let b = stage_bounds();
         log(&format!("stage camera bounds left {:.1} right {:.1} top {:.1} bottom {:.1}", b[0], b[1], b[2], b[3]));
     }
-    // the frame being drawn: the replay player's (slp_play::replay_frame advanced it before this tick)
-    let Some(frame) = (unsafe { (*std::ptr::addr_of!(crate::REPLAY)).as_ref() }).map(|p| p.frame) else { return false };
+    // the frame being drawn: the replay player's (slp_play::replay_frame advanced it before this tick); past the
+    // recording the last shot holds
+    let Some(frame) = (unsafe { (*std::ptr::addr_of!(crate::REPLAY)).as_ref() }).map(|p| p.frame.min(p.r.last)) else { return false };
     // the director's bookkeeping (stats, the log) lives on the system heap, never in the game arena a rollback restores
     let _sys = melee_engine::arena::SysScope::enter();
     let Ok(mut g) = DIRECTOR.lock() else { return false };

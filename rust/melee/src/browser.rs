@@ -97,6 +97,7 @@ impl RetailPlay {
 
     /// The menus' rows that restart the game.
     fn menus_tick(&mut self) {
+        menu_rows::YOUGAME.store(melee_platform::yougame::active(), std::sync::atomic::Ordering::Relaxed);
         menu_rows::set_host(menu_rows::Host {
             start: |s| MENUS.with(|m| m.ask(&s)),
             closed: || MENUS.with(|m| m.closed),
@@ -269,6 +270,29 @@ impl RetailPlay {
         }
         // a ladder pairing is ladder_ranked.rs's: the found moment on the ladder's select, then Direct with the
         // opponent's code (its `repick` reaches the pick below)
+        let invite = if self.cur.0 as u32 == melee_types::GM_MENU && melee_modes::tu::slippi_online::enabled() {
+            melee_platform::yougame::take_friend_room()
+        } else {
+            None
+        };
+        if let Some(friends) = menu_rows::take_yougame_pick().or_else(|| invite.as_ref().map(|_| true)) {
+            let port = std::env::var("YOUGAME_SLIPPI_UDP_PORT")
+                .or_else(|_| std::env::var("MELEE_SLIPPI_NP_PORT"))
+                .unwrap_or_else(|_| crate::live_out::NETPLAY_PORT_DEFAULT.to_string());
+            let mut args = vec!["--slippi-port".into(), port, "--slippi-route".into(), "yougame".into()];
+            let joining = invite.is_some();
+            if friends {
+                args.extend(["--slippi-friends".into(), invite.unwrap_or_default()]);
+            }
+            let mode = melee_modes::tu::slippi_online::MODE_UNRANKED;
+            crate::slippi_css_host::start(args, mode);
+            if let Some(e) = self.e.as_mut().filter(|_| joining) {
+                menu_rows::mark_yougame_session();
+                e.goto_mode(melee_types::GM_HANYU_CSS as u8);
+                melee_modes::tu::slippi_css::with(|o| o.search_again = true);
+            }
+            return;
+        }
         let Some(mode) = melee_modes::tu::slippi_online::take_pick() else { return };
         let name = melee_modes::tu::slippi_online::mode_name(mode);
         let typed = melee_modes::tu::slippi_online::take_direct_code();
@@ -546,7 +570,9 @@ impl RetailPlay {
         }
         let Ok(mode) = kv.1.parse::<i32>() else { return false };
         log(&format!("online select: back from the match, {} again (Start searches; this window)", melee_modes::tu::slippi_online::mode_name(mode)));
-        melee_modes::tu::slippi_online::repick(mode);
+        if !menu_rows::yougame_session() {
+            melee_modes::tu::slippi_online::repick(mode);
+        }
         melee_modes::tu::slippi_css::begin(mode, "");
         melee_modes::tu::slippi_css::set_skin_pick(crate::slippi_css_host::last_pick());
         e.goto_mode(melee_types::GM_HANYU_CSS as u8);

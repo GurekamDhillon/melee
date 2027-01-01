@@ -23,12 +23,12 @@ pub const QUIT_GRACE: Duration = Duration::from_millis(4000);
 
 /// Caps when the game has its own top-level window: no pads / rumble / view / volume / fullscreen (the app must
 /// not attach its pad relay; the game reads its controllers itself). No `overlay` (Shift+Tab opens our own menu),
-/// no `join` / `notice` (not handled yet).
-pub const CAPS_STANDALONE: &str = r#"yg {"caps":["ready"]}"#;
+/// `join` for accepted room invites.
+pub const CAPS_STANDALONE: &str = r#"yg {"caps":["ready","join"]}"#;
 /// Caps in the player box (YOUGAME_EMBED=1): Shift+Tab goes to the page as overlay down/up. No `pads` (the pad
 /// relay `yg-pads`: the GameCube pads come from the pad mirror, adapter/yg_mirror.rs), no `view`. `volume`: the page's
 /// slider arrives as `embed volume <gain>` (melee_core::host_volume), a master over our own volume, as in Hero's.
-pub const CAPS_EMBEDDED: &str = r#"yg {"caps":["ready","overlay","volume"]}"#;
+pub const CAPS_EMBEDDED: &str = r#"yg {"caps":["ready","overlay","volume","join"]}"#;
 /// The app's own line limit (StdioBridge: 48 MiB, a save file's base64 fits).
 pub const MAX_LINE: usize = 48 << 20;
 pub const READY: &str = r#"yg {"ready":true}"#;
@@ -45,6 +45,7 @@ struct State {
     /// Player-box commands for the window thread (rect / show / hide / focus / blur), oldest first.
     box_cmds: Mutex<VecDeque<String>>,
     answers: Mutex<Vec<(i64, String)>>,
+    friend_room: Mutex<Option<String>>,
     stdin_closed: AtomicBool,
 }
 
@@ -106,6 +107,7 @@ pub fn init() -> Option<Vec<String>> {
         next_id: AtomicI64::new(1),
         box_cmds: Mutex::new(VecDeque::new()),
         answers: Mutex::new(Vec::new()),
+        friend_room: Mutex::new(None),
         stdin_closed: AtomicBool::new(false),
     };
     if STATE.set(s).is_err() {
@@ -430,6 +432,10 @@ pub fn parse_line(line: &str) -> AppLine {
     AppLine::Ignored
 }
 
+pub fn take_friend_room() -> Option<String> {
+    st()?.friend_room.lock().unwrap().take()
+}
+
 fn read_stdin<R: BufRead>(mut r: R) {
     let mut buf = Vec::new();
     loop {
@@ -462,7 +468,17 @@ fn read_stdin<R: BufRead>(mut r: R) {
                 }
             }
             AppLine::Answer(id) => s.answers.lock().unwrap().push((id, line.to_string())),
-            AppLine::Push => crate::plog!("yougame: push from the app (not handled yet): {}", line.chars().take(200).collect::<String>()),
+            AppLine::Push => {
+                let json = line.strip_prefix("yg ").unwrap_or_default();
+                use crate::yougame_mm::json_string;
+                if json_string(json, "type").as_deref() == Some("join") && json_uint(json, "players") == Some(2) {
+                    if let Some(room) = json_string(json, "room").filter(|r| {
+                        (6..=12).contains(&r.len()) && r.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                    }) {
+                        *s.friend_room.lock().unwrap() = Some(room);
+                    }
+                }
+            }
             AppLine::PadsHandle(h) => {
                 if PADS_HANDLE.swap(h, Ordering::SeqCst) != h {
                     crate::plog!("yougame: pad mirror handle {h} from the app");

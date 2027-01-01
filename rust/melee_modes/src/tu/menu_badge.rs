@@ -39,12 +39,14 @@ const GX_QUADS: u8 = 0x80;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     ToMeleeRs,
+    WithYouGame,
     ToMainMenu,
 }
 
 static mut BADGE_GOBJ: *mut HSD_GObj = null_mut();
 static mut BADGE_KIND: Option<Kind> = None;
 static mut BADGE_PIC_RS: Option<Picture> = None;
+static mut BADGE_PIC_YG: Option<Picture> = None;
 static mut BADGE_PIC_MAIN: Option<Picture> = None;
 static mut BADGE_JOINT: *mut HSD_Joint = null_mut();
 static mut BADGE_MAT: *mut HSD_Material = null_mut();
@@ -119,6 +121,7 @@ pub unsafe fn free() {
 unsafe fn picture_for(kind: Kind) -> &'static mut Picture {
     let slot = match kind {
         Kind::ToMeleeRs => &mut BADGE_PIC_RS,
+        Kind::WithYouGame => &mut BADGE_PIC_YG,
         Kind::ToMainMenu => &mut BADGE_PIC_MAIN,
     };
     slot.get_or_insert_with(|| {
@@ -342,11 +345,11 @@ unsafe fn render_badge(kind: Kind) -> Vec<u8> {
     // Muted, diegetic ink matching Melee's own header tab (`Main Menu`) and `NEXT SCREEN` text:
     // no neon box, no shiny chrome, no pulsing bloom.
     let (cap_stroke, cap_fill, text_col, label) = match kind {
-        Kind::ToMeleeRs => (
+        Kind::ToMeleeRs | Kind::WithYouGame => (
             [0.48, 0.72, 0.80],
             [0.42, 0.62, 0.72],
             [0.64, 0.80, 0.86],
-            "Melee.rs",
+            if kind == Kind::WithYouGame { "L: YouGame   Melee.rs" } else { "Melee.rs" },
         ),
         Kind::ToMainMenu => (
             [0.78, 0.70, 0.48],
@@ -366,7 +369,7 @@ unsafe fn render_badge(kind: Kind) -> Vec<u8> {
     let text_y0 = 13.5f32;
     let cap_cy = 24.0f32;
     let (cap_cx, is_r, text_x0) = match kind {
-        Kind::ToMeleeRs => {
+        Kind::ToMeleeRs | Kind::WithYouGame => {
             let cap_cx = right_edge - 20.0;
             let text_x0 = cap_cx - 28.0 - text_w as f32;
             (cap_cx, true, text_x0)
@@ -461,7 +464,7 @@ pub unsafe fn tick() {
     }
     let cur = mn_804A04F0.cur_menu as u8;
     if cur == MENU_KIND_MAIN as u8 {
-        show(Kind::ToMeleeRs);
+        show(if super::menu_rows::yougame_available() { Kind::WithYouGame } else { Kind::ToMeleeRs });
     } else if cur == super::menu_rows::PLATES {
         show(Kind::ToMainMenu);
     } else {

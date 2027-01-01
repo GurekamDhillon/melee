@@ -91,6 +91,7 @@ fn target(url: &str, agent: bool) -> Result<melee_net::slippi_mm::Target, String
 pub fn yougame_side(
     bridge: &mut dyn ym::Bridge,
     mode: i32,
+    friends: Option<&str>,
     port: u16,
     code: &str,
     agent: bool,
@@ -98,7 +99,16 @@ pub fn yougame_side(
     claim: &mut dyn FnMut() -> bool,
     waiting: &mut dyn FnMut(i32),
 ) -> Result<Found, String> {
-    let t = ym::request_ticket(bridge, mode, compat(), None)?;
+    let t = match friends {
+        Some(room) => ym::friend_ticket(bridge, room)?,
+        None => ym::request_ticket(bridge, mode, compat(), None)?,
+    };
+    if friends == Some("") && !cancel.load(Ordering::SeqCst) {
+        let answer = bridge.request("mpInvite", "", Duration::from_secs(10));
+        if !answer.as_deref().is_some_and(|a| a.split_whitespace().collect::<String>().contains(r#""opened":true"#)) {
+            return Err("YouGame could not open the friend picker".into());
+        }
+    }
     if cancel.load(Ordering::SeqCst) {
         return Err("Cancelled".into());
     }
@@ -110,7 +120,13 @@ pub fn yougame_side(
     let mut opener = yr::WsOpener { url: t.url.clone(), target: tgt };
     let mut ticket = t.ticket.clone();
     let cancelled = || cancel.load(Ordering::SeqCst);
-    let mut renew = || ym::request_ticket(bridge, mode, compat(), None).ok().map(|t| t.ticket);
+    let mut renew = || {
+        if let Some(room) = t.room.as_deref().filter(|_| friends.is_some()) {
+            ym::friend_ticket(bridge, room)
+        } else {
+            ym::request_ticket(bridge, mode, compat(), None)
+        }.ok().map(|t| t.ticket)
+    };
     let mut say = |s: &str| log(s);
     let mut h = yr::Hooks { cancelled: &cancelled, claim, searching: waiting, renew: &mut renew, now: &yr::now_ms, log: &mut say };
     let (room, pass) = match t.room.clone() {
@@ -257,6 +273,7 @@ fn stun_servers(agent: bool) -> Vec<std::net::SocketAddr> {
 pub fn pair(route: ym::Route, mode: i32, sub: &[String], max_s: u64, agent: bool, cancel: &dyn Fn() -> bool, status: &dyn Fn(&str)) -> Result<Found, String> {
     let port: u16 = crate::slippi_np::arg_value(sub, "--port").and_then(|v| v.parse().ok()).unwrap_or(0);
     let code = crate::slippi_np::arg_value(sub, "--code").unwrap_or_default();
+    let friends = crate::slippi_np::arg_value(sub, "--friends");
     let stop = Arc::new(AtomicBool::new(false));
     // the Slippi search's own stop: also set the moment YouGame's claim commits (its netplay port is the same one)
     let sstop = Arc::new(AtomicBool::new(false));
@@ -284,7 +301,7 @@ pub fn pair(route: ym::Route, mode: i32, sub: &[String], max_s: u64, agent: bool
                     coord.lock().unwrap().searching(w, yr::now_ms());
                 }
             };
-            let r = yougame_side(&mut ym::StdioBridge, mode, port, &code, agent, &stop, &mut claim, &mut waiting);
+            let r = yougame_side(&mut ym::StdioBridge, mode, friends.as_deref(), port, &code, agent, &stop, &mut claim, &mut waiting);
             let _ = tx.send((ym::Side::YouGame, r));
         });
     }

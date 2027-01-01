@@ -65,6 +65,18 @@ fn unranked_without_login_asks_you_game_for_a_ticket() {
 }
 
 #[test]
+fn friends_ticket_requires_a_private_room() {
+    let mut bridge = FakeBridge::new(vec![("mpFriendRoom", ok_ticket())]);
+    assert_eq!(friend_ticket(&mut bridge, "ROOM42").unwrap().room.as_deref(), Some("ROOM42"));
+    assert_eq!(bridge.sent, vec![("mpFriendRoom".into(), r#""players":2,"mode":"singles","room":"ROOM42""#.into())]);
+
+    let mut bridge = FakeBridge::new(vec![("mpFriendRoom", Some(
+        r#"{"ok":true,"url":"wss://rooms.invalid/v1","ticket":"public"}"#.into(),
+    ))]);
+    assert!(friend_ticket(&mut bridge, "").is_err());
+}
+
+#[test]
 fn unranked_with_login_blends_and_still_asks_you_game() {
     let mut b = FakeBridge::new(vec![("mpTicket", ok_ticket())]);
     let s = start_search(&mut b, MODE_UNRANKED, true, false, true, "c");

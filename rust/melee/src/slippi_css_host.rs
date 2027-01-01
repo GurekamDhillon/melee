@@ -491,7 +491,7 @@ fn run_one(args: &[String], sess: u64) -> Result<(), String> {
     // the room stays open from here through the match (crate::room_keeper: this process keeps it while the match
     // runs in the relaunched window); a cancel or an error before the match leaves it
     if let Some((j, opener)) = found.room {
-        crate::room_keeper::start(j, opener, mode, found.relay);
+        crate::room_keeper::start(j, opener, mode, arg(&sub, "--friends").is_some(), found.relay);
     }
     let p = found.paired;
     // voice chat (voice_host.rs): offered only on a YouGame match's link, never a Slippi one

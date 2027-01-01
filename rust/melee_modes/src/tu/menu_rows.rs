@@ -22,6 +22,11 @@ pub const NUCLEUS_SEL: i32 = 5;
 
 /// The host's word on whose game this is, before a menu asks: a player's has our rows.
 pub static PLAYER: AtomicBool = AtomicBool::new(false);
+pub static YOUGAME: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn yougame_available() -> bool {
+    YOUGAME.load(Relaxed) && super::slippi_online::enabled()
+}
 
 /// The menus have our rows: in a player's game. `MELEE_NUCLEUS_PAGE=1` or `=0` decides for any run (read once).
 pub fn nucleus_enabled() -> bool {
@@ -62,6 +67,25 @@ pub(super) static COMPACT: Screen = Screen {
     lines, press: |_, line| unsafe { select(line) }, back: None,
 };
 
+static YOUGAME_TAB: Screen = Screen {
+    name: "YouGame", light: NUCLEUS_SEL, shown: 4,
+    head: || Head::Words("YouGame".into(), String::new()),
+    lines: || Arc::new(vec![Line {
+        key: "unranked".into(), label: "Unranked".into(),
+        help: "Find a YouGame singles match. Stay together for rematches.".into(),
+        ..Default::default()
+    }, Line {
+        key: "friends".into(), label: "Friends".into(),
+        help: "Open a private YouGame room and invite a friend.".into(),
+        ..Default::default()
+    }]),
+    press: |_, line| {
+        MENU.with_borrow_mut(|m| m.pending = Some(Action::YouGameSearch(line.key == "friends")));
+        Then::Gone
+    },
+    back: None,
+};
+
 #[derive(Default)]
 struct Menu {
     entries: BTreeMap<(u16, u32), (u32, i32, Line)>,
@@ -71,9 +95,12 @@ struct Menu {
     last: usize,
     pending: Option<Action>,
     returning: bool,
+    yougame_pick: Option<bool>,
+    yougame_session: bool,
+    yougame_back: bool,
     toybox: bool, // its room was left: open this page again over the main menu
 }
-enum Action { Hub, Online, Nucleus, Settings, Replays, Toybox }
+enum Action { Hub, Online, YouGame, YouGameSearch(bool), Nucleus, Settings, Replays, Toybox }
 thread_local! { static MENU: RefCell<Menu> = RefCell::default(); }
 
 /// Module-local ids. Zero parent puts the entry on the root page. Re-register to update.
@@ -145,6 +172,9 @@ fn lines() -> Arc<Vec<Line>> {
             if super::slippi_online::enabled() {
                 add("online", "Online", "Choose an online match type.", false);
             }
+            if yougame_available() {
+                add("yougame", "YouGame", "YouGame matchmaking. Open with L from the Main Menu.", false);
+            }
             let closed = host().and_then(|h| (h.closed)());
             if host().is_some_and(|h| (h.lab)()) {
                 add("lab", "The Lab", closed.unwrap_or("Practice tools. Restarts the game."), closed.is_some());
@@ -183,6 +213,7 @@ pub(super) fn parent() -> Option<String> {
 unsafe fn select(line: &Line) -> Then {
     let action = match line.key.as_str() {
         "online" => Action::Online,
+        "yougame" => Action::YouGame,
         "nucleus" => Action::Nucleus,
         "settings" => Action::Settings,
         "replays" => Action::Replays,
@@ -202,6 +233,22 @@ unsafe fn select(line: &Line) -> Then {
 /// The Toy Box's room is ending: the menus open this page again, on the row it was entered from.
 pub fn back_from_toybox() {
     MENU.with_borrow_mut(|m| m.toybox = true);
+}
+
+pub fn take_yougame_pick() -> Option<bool> {
+    MENU.with_borrow_mut(|m| std::mem::take(&mut m.yougame_pick))
+}
+
+pub fn yougame_session() -> bool {
+    MENU.with_borrow(|m| m.yougame_session)
+}
+
+pub fn mark_yougame_session() {
+    MENU.with_borrow_mut(|m| m.yougame_session = true);
+}
+
+pub(super) fn back_from_yougame() {
+    MENU.with_borrow_mut(|m| m.yougame_back = std::mem::take(&mut m.yougame_session));
 }
 
 pub(super) fn returning() -> bool { MENU.with_borrow(|m| m.returning) }
@@ -225,6 +272,15 @@ pub(super) unsafe fn transition() {
             let last = MENU.with_borrow_mut(|m| { m.returning = false; m.last });
             mnrows::open(screen(), last, 0);
         }
+        Some(Action::YouGame) => mnrows::open(&YOUGAME_TAB, 0, 0),
+        Some(Action::YouGameSearch(friends)) => {
+            MENU.with_borrow_mut(|m| {
+                m.yougame_pick = Some(friends);
+                m.yougame_session = true;
+            });
+            super::slippi_css::begin(super::slippi_online::MODE_UNRANKED, "");
+            super::slippi_css::enter_from_menu();
+        }
         Some(Action::Nucleus) => { super::mnnucleus::open(Tab::All); }
         Some(Action::Settings) => { mnsettings::open(); }
         Some(Action::Replays) => { super::mnreplays::open(); }
@@ -243,6 +299,10 @@ pub unsafe fn take(gp: *mut HSD_GObj, kind: i32, buttons: u32) -> bool {
     if mnsettings::asked() {
         MENU.with_borrow_mut(|m| m.returning = false);
         mnsettings::open();
+    } else if kind == MENU_KIND_MAIN as i32 && yougame_available() &&
+        (MENU.with_borrow_mut(|m| std::mem::take(&mut m.yougame_back)) || buttons & MenuInput_LTrigger as u32 != 0) {
+        MENU.with_borrow_mut(|m| m.returning = false);
+        mnrows::open(&YOUGAME_TAB, 0, 0);
     } else if kind == MENU_KIND_MAIN as i32 && buttons & MenuInput_RTrigger as u32 != 0 {
         MENU.with_borrow_mut(|m| { m.folder = None; m.returning = false; });
         mnrows::open(&HUB, 0, 0);

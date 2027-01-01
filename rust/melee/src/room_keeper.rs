@@ -103,10 +103,10 @@ fn log(s: &str) {
 }
 
 /// Take over the room the search joined; it is pumped on a thread of its own from now on.
-pub fn start(j: yr::Joined, opener: yr::WsOpener, mode: i32, relay: Option<Relay>) {
+pub fn start(j: yr::Joined, opener: yr::WsOpener, mode: i32, friends: bool, relay: Option<Relay>) {
     close(); // a room from an earlier search
     let (tx, rx) = mpsc::channel();
-    let thread = std::thread::Builder::new().name("yougame-room".into()).spawn(move || run(j, opener, mode, relay, rx)).expect("room thread");
+    let thread = std::thread::Builder::new().name("yougame-room".into()).spawn(move || run(j, opener, mode, friends, relay, rx)).expect("room thread");
     KEEPER.with(|g| *g = Some(Keeper { tx, thread }));
 }
 
@@ -152,11 +152,18 @@ pub fn report_path() -> PathBuf {
     base.join(format!("room-report-{}.txt", std::process::id()))
 }
 
-fn run(mut j: yr::Joined, mut opener: yr::WsOpener, mode: i32, mut relay: Option<Relay>, rx: mpsc::Receiver<Cmd>) {
+fn run(mut j: yr::Joined, mut opener: yr::WsOpener, mode: i32, friends: bool, mut relay: Option<Relay>, rx: mpsc::Receiver<Cmd>) {
     let no = || false;
     let mut claim = || true;
     let mut waiting = |_: i32| {};
-    let mut renew = || ym::request_ticket(&mut ym::StdioBridge, mode, crate::yougame_search::compat(), None).ok().map(|t| t.ticket);
+    let room = j.code.clone();
+    let mut renew = || {
+        if friends {
+            ym::friend_ticket(&mut ym::StdioBridge, &room)
+        } else {
+            ym::request_ticket(&mut ym::StdioBridge, mode, crate::yougame_search::compat(), None)
+        }.ok().map(|t| t.ticket)
+    };
     let mut say = |s: &str| eprintln!("{s}");
     let mut h = yr::Hooks { cancelled: &no, claim: &mut claim, searching: &mut waiting, renew: &mut renew, now: &yr::now_ms, log: &mut say };
     let mut child: Option<(std::process::Child, PathBuf)> = None;

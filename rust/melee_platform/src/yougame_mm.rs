@@ -321,6 +321,19 @@ pub fn parse_ticket(answer: &str) -> Result<Ticket, String> {
     }
 }
 
+/// A private room belongs to YouGame's friends service, which checks invitation access.
+pub fn friend_ticket(bridge: &mut dyn Bridge, room: &str) -> Result<Ticket, String> {
+    let mut fields = String::from(r#""players":2,"mode":"singles""#);
+    if !room.is_empty() {
+        fields.push_str(&format!(r#","room":{}"#, crate::yougame::json_str(room)));
+    }
+    let answer = bridge.request("mpFriendRoom", &fields, Duration::from_secs(30))
+        .ok_or("YouGame did not answer")?;
+    let ticket = parse_ticket(&answer)?;
+    if ticket.room.is_none() { return Err("YouGame did not return a private room".into()); }
+    Ok(ticket)
+}
+
 /// Ask the app for a ticket (30 s, as Hero's `bridge(request, 30000, ...)`).
 pub fn request_ticket(bridge: &mut dyn Bridge, mode: i32, compat: &str, direct: Option<&str>) -> Result<Ticket, String> {
     match bridge.request("mpTicket", &ticket_fields(mode, compat, direct), Duration::from_secs(30)) {

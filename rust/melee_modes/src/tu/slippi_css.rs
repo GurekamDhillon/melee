@@ -735,6 +735,7 @@ unsafe extern "C" fn css_decide(state: *mut GameModeState) {
     }
     if exit == Exit::Cancel {
         eprintln!("online css: cancelled, back to the online menu");
+        super::menu_rows::back_from_yougame();
         if with(|o| o.mode) == so::MODE_RANKED {
             // B on the ladder's select: the queue goes with it (owner Dec 6: B leaves like Slippi's)
             LADDER.with(|l| l.req = LREQ_BACK);

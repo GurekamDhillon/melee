@@ -1477,6 +1477,7 @@ pub fn scene_ended() {
     }
     set_port_override([None; 4]);
     crate::own_fx::clear_match();
+    crate::props::clear_match();
     // a between-matches point for staged skins (kept quietly while a rollback game is still alive)
     let _ = drain_pending();
 }

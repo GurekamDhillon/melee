@@ -17,6 +17,7 @@ pub mod fighter_controls;
 pub mod geno_wasm;
 pub mod skins_host;
 pub mod own_fx;
+pub mod props;
 pub mod part_looks;
 pub mod figure;
 pub mod skin_checks;

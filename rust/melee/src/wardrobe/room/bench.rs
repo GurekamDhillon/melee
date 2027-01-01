@@ -1,105 +1,25 @@
 use super::*;
+use melee_engine::props::profile;
 use melee_gx::GxColor;
 
-// External CharacterKind 0..26 -> wardrobe TABLE / nucleus FIGHTERS index.
-pub(super) const CK_TO_FK: [usize; 26] = [
-    2, 3, 1, 24, 4, 5, 6, 17, 0, 18, 16, 8, 9, 12, 10, 15, 13, 14, 19, 7, 22, 20, 21, 26, 23, 25,
-];
+// External CharacterKind 0..26 -> wardrobe TABLE / nucleus FIGHTERS index (from FighterProfile).
+pub(super) const CK_TO_FK: [usize; 26] = profile::CK_TO_FK;
 
-pub(super) const CAST_NAMES: [&str; 26] = [
-    "C. Falcon", "Donkey Kong", "Fox", "Mr. G&W", "Kirby", "Bowser", "Link", "Luigi", "Mario",
-    "Marth", "Mewtwo", "Ness", "Peach", "Pikachu", "Ice Climbers", "Jigglypuff", "Samus",
-    "Yoshi", "Zelda", "Sheik", "Falco", "Young Link", "Dr. Mario", "Roy", "Pichu", "Ganondorf",
-];
+pub(super) fn cast_name(ck: usize) -> &'static str {
+    profile::by_ck(ck).map_or("Fighter", |p| p.name)
+}
 
-// Character-specific short lid-tab labels for Neutral-B, Side-B, Up-B, Down-B.
-pub(super) const CAST_TABS: [[&str; 4]; 26] = [
-    ["PUNCH", "BOOST", "DIVE", "KICK"],
-    ["PUNCH", "HEADBT", "SPIN", "SLAP"],
-    ["LASER", "ILLUSN", "FIRE", "SHINE"],
-    ["CHEF", "JUDGE", "FIRE", "BUCKET"],
-    ["INHALE", "HAMMER", "CUTTER", "STONE"],
-    ["BREATH", "CLAW", "WHIRL", "BOMB"],
-    ["BOW", "BOOMRG", "SPIN", "BOMB"],
-    ["FIREBL", "MISSL", "SUPER", "CYCLON"],
-    ["FIREBL", "CAPE", "SUPER", "TORNDO"],
-    ["BREAKR", "DANCE", "SLASH", "COUNTR"],
-    ["SHADOW", "CONFUS", "TELEPT", "DISABL"],
-    ["FLASH", "PKFIRE", "THUNDR", "MAGNET"],
-    ["TOAD", "BOMBER", "PARASL", "TURNIP"],
-    ["TJOLT", "SKULL", "QUICK", "THUNDR"],
-    ["ICESHT", "SQUALL", "BELAY", "BLZZRD"],
-    ["ROLL", "POUND", "SING", "REST"],
-    ["CHARGE", "MISSL", "SCREW", "BOMB"],
-    ["EGGLAY", "ROLL", "EGG", "BOMB"],
-    ["NAYRU", "DINS", "FARORE", "TRNSFM"],
-    ["NEEDLE", "CHAIN", "VANISH", "TRNSFM"],
-    ["LASER", "PHNTSM", "FIRE", "SHINE"],
-    ["BOW", "BOOMRG", "SPIN", "BOMB"],
-    ["PILL", "SHEET", "SUPER", "TORNDO"],
-    ["FLARE", "DBLED", "BLAZER", "COUNTR"],
-    ["TJOLT", "SKULL", "QUICK", "THUNDR"],
-    ["PUNCH", "GERUDO", "DARKDV", "WIZFOT"],
-];
+pub(super) fn cast_tabs(ck: usize) -> [&'static str; 4] {
+    profile::by_ck(ck).map_or(["N-B", "S-B", "U-B", "D-B"], |p| p.move_tabs)
+}
 
-pub(super) const CAST_MOVES: [[&str; 4]; 26] = [
-    ["Falcon Punch", "Raptor Boost", "Falcon Dive", "Falcon Kick"],
-    ["Giant Punch", "Headbutt", "Spinning Kong", "Hand Slap"],
-    ["Blaster", "Fox Illusion", "Fire Fox", "Reflector"],
-    ["Chef", "Judge", "Fire", "Oil Panic"],
-    ["Inhale", "Hammer", "Final Cutter", "Stone"],
-    ["Fire Breath", "Koopa Claw", "Whirling Fortress", "Bowser Bomb"],
-    ["Hero's Bow", "Boomerang", "Spin Attack", "Bomb"],
-    ["Fireball", "Green Missile", "Super Jump Punch", "Luigi Cyclone"],
-    ["Fireball", "Super Cape", "Super Jump Punch", "Mario Tornado"],
-    ["Shield Breaker", "Dancing Blade", "Dolphin Slash", "Counter"],
-    ["Shadow Ball", "Confusion", "Teleport", "Disable"],
-    ["PK Flash", "PK Fire", "PK Thunder", "PSI Magnet"],
-    ["Toad", "Peach Bomber", "Parasol", "Vegetable"],
-    ["Thunder Jolt", "Skull Bash", "Quick Attack", "Thunder"],
-    ["Ice Shot", "Squall Hammer", "Belay", "Blizzard"],
-    ["Rollout", "Pound", "Sing", "Rest"],
-    ["Charge Shot", "Missile", "Screw Attack", "Bomb"],
-    ["Egg Lay", "Egg Roll", "Egg Throw", "Yoshi Bomb"],
-    ["Nayru's Love", "Din's Fire", "Farore's Wind", "Transform"],
-    ["Needle Storm", "Chain", "Vanish", "Transform"],
-    ["Blaster", "Falco Phantasm", "Fire Bird", "Reflector"],
-    ["Fire Bow", "Boomerang", "Spin Attack", "Bomb"],
-    ["Megavitamin", "Super Sheet", "Super Jump Punch", "Dr. Tornado"],
-    ["Flare Blade", "Double-Edge", "Blazer", "Counter"],
-    ["Thunder Jolt", "Skull Bash", "Quick Attack", "Thunder"],
-    ["Warlock Punch", "Gerudo Dragon", "Dark Dive", "Wizard's Foot"],
-];
+pub(super) fn cast_move(ck: usize, move_slot: usize) -> &'static str {
+    profile::by_ck(ck).map_or("Special", |p| p.move_names[move_slot])
+}
 
-// Exact Pl??AJ action IDs for Neutral-B, Side-B, Up-B, Down-B across all 26 retail CharacterKinds.
-pub(super) const SPECIAL_ACTIONS: [[u32; 4]; 26] = [
-    [301, 303, 307, 311],
-    [319, 329, 331, 333],
-    [295, 301, 307, 313],
-    [295, 297, 315, 317],
-    [305, 322, 324, 332],
-    [295, 301, 311, 313],
-    [296, 302, 308, 310],
-    [295, 297, 308, 310],
-    [295, 297, 299, 301],
-    [295, 303, 321, 323],
-    [295, 305, 307, 312],
-    [299, 307, 309, 318],
-    [301, 302, 308, 312],
-    [295, 297, 306, 312],
-    [295, 297, 301, 311],
-    [300, 317, 319, 323],
-    [297, 303, 307, 295],
-    [295, 301, 309, 311],
-    [295, 297, 303, 307],
-    [295, 303, 309, 313],
-    [295, 301, 307, 313],
-    [296, 302, 308, 310],
-    [295, 297, 299, 301],
-    [295, 303, 321, 323],
-    [295, 297, 306, 312],
-    [301, 303, 307, 311],
-];
+pub(super) fn special_actions(ck: usize) -> [u32; 4] {
+    profile::by_ck(ck).map_or([295, 297, 299, 301], |p| p.special_actions)
+}
 
 // [style 0..6 (spacie moves 0..3), outer 0..12, core 0..12, width 0..9, glow 0..9, trail 0..9, speed 0..9]
 pub(super) type Tune = [u8; 7];
@@ -137,7 +57,7 @@ const CORE_SWATCHES: [[u8; 3]; 12] = [
 ];
 
 pub(super) fn is_native_spacie(ck: usize, move_slot: usize) -> bool {
-    matches!(ck, 2 | 20) && move_slot != 1
+    profile::by_ck(ck).is_some_and(|p| p.is_native_spacie_move(move_slot))
 }
 
 pub(super) fn shape_names(ck: usize, move_slot: usize) -> &'static [&'static str] {
@@ -254,7 +174,13 @@ impl Bench {
         self.live = [0, line_hint as u8, ((line_hint + 1) % 9) as u8, 4, 5, 4, 4];
     }
 
-    pub fn paint_crt(&self, ck: usize, worn_move: Option<&str>, editor: Option<&super::editor::Editor>) -> Box<[u8]> {
+    pub fn paint_crt(
+        &self,
+        ck: usize,
+        worn_move: Option<&str>,
+        editor: Option<&super::editor::Editor>,
+        prop_editor: Option<(&super::prop_editor::PropEditor, &[melee_engine::props::model::PropInstance])>,
+    ) -> Box<[u8]> {
         let mut c = Canvas::new(512., 512., 1.);
         let mut font = Font::new();
         let gold = 0xffc84eff;
@@ -267,6 +193,13 @@ impl Bench {
         c.round_box(12., 12., 488., 488., 16., 0x262e42ff, 0x4a5878ff, 3.);
         for (sx, sy) in [(24., 24.), (488., 24.), (24., 488.), (488., 488.)] {
             c.disc(sx, sy, 6.5, 0x8d99b0ff, 0x141824ff, 2.);
+        }
+
+        if let Some((ped, props)) = prop_editor {
+            if let Some(prof) = profile::by_ck(ck) {
+                ped.paint(&mut c, &mut font, prof, props);
+                return crt_texture(c);
+            }
         }
 
         if let Some(editor) = editor {
@@ -291,7 +224,7 @@ impl Bench {
             c.text(font, text, x, y, &st);
         };
 
-        let header = format!("{}  •  {}", CAST_NAMES[ck], CAST_MOVES[ck][self.slot]);
+        let header = format!("{}  •  {}", cast_name(ck), cast_move(ck, self.slot));
         draw_txt(&mut c, &mut font, &header, 46., 36., 420., 31., gold, 1.5);
 
         let budget;

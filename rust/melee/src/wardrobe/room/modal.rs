@@ -31,6 +31,14 @@ pub(super) struct Open {
 enum Entry {
     Preview,
     Workshop,
+    PropEdit,
+    SaveAssembly,
+    SaveSubtree,
+    CopyCode,
+    PasteCode,
+    CycleAnim,
+    FreezePose,
+    ClearProps,
     Cards,
     Vanilla,
     Fighter(usize),
@@ -50,13 +58,22 @@ pub(super) type Shown = Option<(Open, usize, usize)>;
 fn entries(s: &Room, open: Open) -> Vec<Entry> {
     use Entry::*;
     match open.menu {
+        Menu::Item if s.prop_editor.active => vec![SaveAssembly, SaveSubtree, CopyCode, PasteCode, CycleAnim, FreezePose, ClearProps],
         Menu::Item if s.bench.editing => vec![Cards, Vanilla],
+        Menu::Item if s.slot >= SLOT_PROPS => vec![PropEdit, SaveAssembly, CopyCode, PasteCode, CycleAnim, FreezePose, ClearProps],
         Menu::Item if s.slot >= SLOT_MOVES => vec![Preview, Workshop],
         Menu::Item => vec![],
-        Menu::Fighter => (0..CAST_NAMES.len()).map(Fighter).collect(),
+        Menu::Fighter => (0..melee_engine::props::profile::CAST_COUNT).map(Fighter).collect(),
         Menu::Room => {
             let get = (s.getting.is_none() && !missing(s).is_empty()).then_some(Get);
-            get.into_iter().chain([Save, Exit, Reload]).collect()
+            let prop_tools: &[Entry] = if s.prop_editor.active {
+                &[SaveAssembly, SaveSubtree, CopyCode, PasteCode, CycleAnim, FreezePose, ClearProps]
+            } else if s.slot >= SLOT_PROPS {
+                &[SaveAssembly, CopyCode, PasteCode]
+            } else {
+                &[]
+            };
+            get.into_iter().chain(prop_tools.iter().copied()).chain([Save, Exit, Reload]).collect()
         }
     }
 }
@@ -67,6 +84,7 @@ fn first(menu: Menu) -> Open {
 
 fn title(s: &Room, open: Open) -> &'static str {
     match open.menu {
+        Menu::Item if s.prop_editor.active || s.slot >= SLOT_PROPS => "Props",
         Menu::Item if s.bench.editing => "Effect",
         Menu::Item => "Move",
         Menu::Fighter => "Fighter",
@@ -74,17 +92,25 @@ fn title(s: &Room, open: Open) -> &'static str {
     }
 }
 
-fn label(entry: Entry) -> &'static str {
+fn label(s: &Room, entry: Entry) -> &'static str {
     match entry {
         Entry::Preview => "Preview",
         Entry::Workshop => "Effects workshop",
+        Entry::PropEdit => "Prop editor",
+        Entry::SaveAssembly => "Save as assembly",
+        Entry::SaveSubtree => "Save selected stack",
+        Entry::CopyCode => "Copy share code",
+        Entry::PasteCode => "Paste share code",
+        Entry::CycleAnim => ["Anim: Idle", "Anim: Landing", "Anim: Neutral-B", "Anim: Side-B", "Anim: Up-B", "Anim: Down-B"][s.prop_anim_idx % 6],
+        Entry::FreezePose => if s.prop_editor.pose_frozen { "Resume pose" } else { "Freeze pose" },
+        Entry::ClearProps => "Clear fighter props",
         Entry::Cards => "Edit cards",
         Entry::Vanilla => "Reset to vanilla",
-        Entry::Fighter(ck) => CAST_NAMES[ck],
+        Entry::Fighter(ck) => cast_name(ck),
         Entry::Get => "Get outfits",
         Entry::Save => "Save as skin",
         Entry::Exit => "Back to menu",
-        Entry::Reload => "Reload .fx files",
+        Entry::Reload => "Reload .fx / .glb",
     }
 }
 
@@ -105,6 +131,9 @@ pub(super) fn note(s: &mut Room, result: Result<String, String>) {
     if s.bench.editing {
         s.bench.status = Some((80, text));
         refresh_crt(s);
+    } else if s.prop_editor.active {
+        s.prop_editor.push_status(text);
+        refresh_crt(s);
     } else {
         replace_tag(s, paint_tag(&text, ok, false, None));
         s.notice = 150;
@@ -122,6 +151,55 @@ unsafe fn run(s: &mut Room, entry: Entry) {
         Entry::Workshop => {
             hsd::sfxForward();
             open_workshop(s);
+        }
+        Entry::PropEdit => {
+            hsd::sfxForward();
+            open_prop_editor(s, None);
+        }
+        Entry::SaveAssembly => {
+            let res = save_current_assembly(s, false);
+            note(s, res);
+        }
+        Entry::SaveSubtree => {
+            let res = save_current_assembly(s, true);
+            note(s, res);
+        }
+        Entry::CopyCode => {
+            let res = copy_share_code(s);
+            note(s, res);
+        }
+        Entry::PasteCode => {
+            let res = paste_share_code(s);
+            note(s, res);
+        }
+        Entry::CycleAnim => {
+            hsd::sfxForward();
+            s.prop_anim_idx = (s.prop_anim_idx + 1) % 6;
+            s.prop_editor.pose_frozen = false;
+            match s.prop_anim_idx {
+                0 => start_demo(s, None),
+                1 => start_demo(s, Some(Demo::Landing)),
+                m => {
+                    let demo = move_demo_for(s, m - 2);
+                    start_demo(s, Some(demo));
+                }
+            }
+            refresh_crt(s);
+        }
+        Entry::FreezePose => {
+            hsd::sfxForward();
+            s.prop_editor.pose_frozen = !s.prop_editor.pose_frozen;
+            refresh_crt(s);
+        }
+        Entry::ClearProps => {
+            hsd::sfxBack();
+            s.roster_props.remove(&s.fk);
+            s.prop_editor.reset_for_fighter(&[]);
+            sync_fighter_props(s);
+            autosave(s);
+            refresh_crt(s);
+            refresh_tag(s);
+            note(s, Ok("Cleared props".into()));
         }
         Entry::Cards => {
             hsd::sfxForward();
@@ -164,12 +242,14 @@ unsafe fn run(s: &mut Room, entry: Entry) {
         }
         Entry::Reload => {
             let (ok, errs) = melee_gx::own_fx::cards::reload();
-            let result = match errs.first() {
-                None => Ok(format!("Reloaded {ok} .fx")),
+            let (glb_ok, glb_errs) = reload_custom_props();
+            load_fighter(s, s.ck);
+            let result = match errs.first().or_else(|| glb_errs.first()) {
+                None => Ok(format!("Reloaded {ok} .fx, {glb_ok} .glb")),
                 Some(e) => Err(e.clone()),
             };
             note(s, result);
-            let demo = move_demo_for(s, if s.slot >= SLOT_MOVES { s.slot - SLOT_MOVES } else { s.bench.slot });
+            let demo = move_demo_for(s, if s.slot >= SLOT_MOVES && s.slot < SLOT_PROPS { s.slot - SLOT_MOVES } else { s.bench.slot });
             start_demo(s, Some(demo));
         }
     }
@@ -179,8 +259,14 @@ unsafe fn run(s: &mut Room, entry: Entry) {
 pub(super) unsafe fn controls(s: &mut Room, press: i32, dx: i32, dy: i32) -> bool {
     let Some(mut open) = s.open else {
         // B with nothing to back out of asks for the way out
-        let at_table = !s.bench.editing;
-        let menu = [Menu::Item, Menu::Fighter, Menu::Room].into_iter().find(|m| press & m.button() != 0);
+        let at_table = !s.bench.editing && !s.prop_editor.active;
+        let menu = [Menu::Item, Menu::Fighter, Menu::Room].into_iter().find(|m| {
+            // Inside the prop editor, X/Y belong directly to Delete/Duplicate rather than modals.
+            if s.prop_editor.active && matches!(m, Menu::Item | Menu::Fighter) {
+                return false;
+            }
+            press & m.button() != 0
+        });
         let Some(menu) = menu.or((at_table && press & HSD_PAD_B != 0).then_some(Menu::Room)) else { return false };
         if !entries(s, first(menu)).is_empty() {
             hsd::sfxForward();
@@ -213,9 +299,28 @@ fn prompts(s: &Room) -> String {
     if s.editor.is_some() {
         return String::new();
     }
-    let mut bar: Vec<&str> = if s.bench.editing { vec!["A Mint", "B Back"] } else { vec!["A Wear", "L/R Slot"] };
+    if s.prop_editor.active {
+        return if s.prop_editor.mode == prop_editor::EditMode::Snap {
+            "Stick/Mouse Aim     A/Click Snap     D-Pad Mode     R Center     Z Undo     START Share     B Back".into()
+        } else {
+            "D-Pad Mode     R Axis     L Fine     A Next     Y Dup     X Del     Z Undo     START Share     B Back".into()
+        };
+    }
+    let mut bar: Vec<&str> = if s.bench.editing {
+        vec!["A Mint", "B Back"]
+    } else if s.slot >= SLOT_PROPS {
+        vec!["A Place", "L/R Station"]
+    } else {
+        vec!["A Wear", "L/R Station"]
+    };
     if !entries(s, first(Menu::Item)).is_empty() {
-        bar.push(if s.bench.editing { "X Effect" } else { "X Move" });
+        bar.push(if s.bench.editing {
+            "X Effect"
+        } else if s.slot >= SLOT_PROPS {
+            "X Edit props"
+        } else {
+            "X Move"
+        });
     }
     bar.push("Y Fighter");
     if !s.bench.editing {
@@ -254,7 +359,14 @@ fn paint_panel(s: &Room, open: Open) -> Box<[u8]> {
     let mut font = Font::new();
     let list = entries(s, open);
     let across = if open.menu == Menu::Fighter { ACROSS } else { 1 };
-    let (row, size) = if across > 1 { (42., 24.) } else { (60., 30.) };
+    let rows = list.len().div_ceil(across);
+    let (row, size) = if across > 1 {
+        (42., 24.)
+    } else if rows > 5 {
+        (((PANEL.1 - 104.) / rows as f32).clamp(32., 48.), 23.)
+    } else {
+        (56., 29.)
+    };
     let height = 86. + row * list.len().div_ceil(across) as f32;
     let top = (PANEL.1 - height) / 2.;
     c.round_box(16., top, PANEL.0 - 32., height, 22., 0x1c2233f4, 0xd49a42ff, 6.);
@@ -266,9 +378,10 @@ fn paint_panel(s: &Room, open: Open) -> Box<[u8]> {
         let (fill, edge) = if on { (0x1d4363ff, 0x66f4f0ff) } else { (0x151c2bff, 0x3b4863ff) };
         c.round_box(x + 4., y, wide - 8., row - 8., 10., fill, edge, if on { 3. } else { 1.5 });
         let mut style = TextStyle { bold: 1.3, ..TextStyle::plain(size, if on { 0xffc84eff } else { 0xf4f0dcff }) };
-        style.size *= ((wide - 24.) / measure(&mut font, label(entry), &style)).min(1.);
-        let w = measure(&mut font, label(entry), &style);
-        c.text(&mut font, label(entry), x + (wide - w) / 2., y + (row - 8.) / 2. - style.size * 0.52, &style);
+        let text = label(s, entry);
+        style.size *= ((wide - 24.) / measure(&mut font, text, &style)).min(1.);
+        let w = measure(&mut font, text, &style);
+        c.text(&mut font, text, x + (wide - w) / 2., y + (row - 8.) / 2. - style.size * 0.52, &style);
     }
     texture(c)
 }

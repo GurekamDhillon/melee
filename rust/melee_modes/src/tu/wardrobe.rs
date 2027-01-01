@@ -2,11 +2,12 @@
 //! (melee `wardrobe/build.rs`) makes one costume out of several outfits by it.
 //!
 //! The rows of `wardrobe.txt`; its letters are the slots' first ones, K for Back:
-//! - `line <key> <its Nucleus post> <name>`, in the order the menu shows them
+//! - `line <key> <its Nucleus post, 0: none yet> <name>`, in the order the menu shows them
 //! - `fighter <slots> <a letter for each part of the disc's costume, small: not seen at rest> <shots> <name>`, in the order of
 //!   [`FIGHTERS`]; the shots are [`Fighter::shots`], each as `<from>,<x>,<y>,<z>,<half>`
 //! - `fit <line> <the slots it has something for> <a letter for each new part> <disc parts that go with another slot> <its file in
-//!   the post> <SHA-256>`: an outfit of the fighter above
+//!   the post> <SHA-256>`: an outfit of the fighter above. A disc part is named for its own slot too when two pieces want it: the
+//!   first slot gets it (Phoenix King's tail goes with cape and uniform, his beak's feathers with the uniform unless a mask hides it)
 use super::nucleus_page::FIGHTERS;
 use std::sync::LazyLock;
 
@@ -34,7 +35,7 @@ impl Slot {
 pub struct Line {
     pub key: &'static str,
     pub name: &'static str,
-    /// Its Nucleus post.
+    /// Its Nucleus post; 0: it has none yet, and is only worn where its file is.
     pub post: i64,
 }
 
@@ -249,7 +250,10 @@ mod tests {
                 let name = (FIGHTERS[i], TABLE.lines[o.line].name);
                 assert!(o.slots.iter().all(|s| f.slots.contains(s)), "{name:?}");
                 assert!(o.new.iter().all(|s| o.slots.contains(s)), "{name:?}");
-                assert!(o.with.iter().all(|&(p, s)| f.parts[p].0 != s && o.slots.contains(&s)), "{name:?}");
+                for &(part, slot) in &o.with {
+                    let contested = outfits().any(|other| other.with.iter().any(|&(p, s)| p == part && s != slot));
+                    assert!(o.slots.contains(&slot) && (f.parts[part].0 != slot || contested), "{name:?}");
+                }
                 assert!(std::ptr::eq(TABLE.by_sha(&o.sha256).unwrap(), o), "{name:?}: twice");
             }
         }

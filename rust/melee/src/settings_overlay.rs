@@ -770,6 +770,13 @@ impl Overlay {
             choice("chat_pad_layout", "Pad keyboard", &[("Wheel", "0"), ("Grid", "1")], "0", true, "The keyboard that Z and D-pad Up open first."),
         ];
         crate::cosmetics::portrait_rows(&mut video);
+        video.push(toggle(
+            "opponent_props",
+            "Opponent props",
+            true,
+            true,
+            "Show opponents' Toy Box props in online matches. Sizes are clamped.",
+        ));
         // SESSION: the exits that work in every scene and mode, whatever owns START (the game's pause, a mod)
         let act = |key: &str, label: &str, help: &str| Row { key: key.into(), label: label.into(), kind: Kind::Action, value: 0, live: true, help: help.into(), note: String::new() };
         let session = vec![
@@ -1245,6 +1252,9 @@ impl Overlay {
         // a live change shows itself; only a change that waits (or that the environment overrides) gets a notice
         if env || !live || later {
             self.set_notice(if env { BY_LAUNCH } else { "Saved. Next launch." });
+        }
+        if key == "opponent_props" {
+            melee_engine::props::set_opponent_props_visible(value == "1");
         }
         eprintln!("settings overlay: {key} = {value}{}", if live { " (live)" } else { " (next launch)" });
         self.changes.push(Change { key, value, live });

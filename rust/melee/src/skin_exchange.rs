@@ -247,10 +247,19 @@ pub fn at_lock(ck: u8, color: u8) -> (u8, Option<SkinSource>) {
     (wire, skins_host::OwnSourceCK(ck as i32, color as i32))
 }
 
-/// What a peer is told of our own skin: never a local one, but the pieces of a mix.
+/// What a peer is told of our own skin: never a local one, but the pieces of a mix, FX, and Toy Box props.
 fn our_message(port: u8, character: u8, colour: u8, own: Option<&SkinSource>) -> SkinsMsg {
     let skin = own.filter(|s| !s.is_local()).map(wire_of);
-    SkinsMsg { version: melee_net::slippi::OUR_SKINS_VERSION, port, character, colour, skin, mix: own.map_or([0; 5], stage_looks::posts), fx: melee_engine::own_fx::saved_effects(character) }
+    SkinsMsg {
+        version: melee_net::slippi::OUR_SKINS_VERSION,
+        port,
+        character,
+        colour,
+        skin,
+        mix: own.map_or([0; 5], stage_looks::posts),
+        fx: melee_engine::own_fx::saved_effects(character),
+        props: melee_engine::props::saved_props_recipe(character),
+    }
 }
 
 /// This side's 0xDF for port `local_port` (0-based): sent only to a peer whose hello set the skins bit. True if sent.
@@ -262,9 +271,10 @@ pub fn send_ours(cl: &mut melee_net::slippi::Client, local_port: u8, ck: u8, wir
     sent
 }
 
-/// Freeze FX after selections, using the same port, fighter and color check as the skin exchange.
+/// Freeze FX and Toy Box props after selections, using the same port, fighter and color check as the skin exchange.
 pub fn at_effects_launch(cl: &melee_net::slippi::Client, local: (u8, u8), remote: (u8, u8, u8), msg: Option<&SkinsMsg>) {
-    let peer_fx = msg.filter(|m| (m.port, m.character, m.colour) == remote).and_then(|m| m.fx.as_deref());
+    let matched = msg.filter(|m| (m.port, m.character, m.colour) == remote);
+    let peer_fx = matched.and_then(|m| m.fx.as_deref());
     let fx = std::array::from_fn(|i| {
         if i == local.0 as usize {
             cl.own_workshop()
@@ -275,6 +285,18 @@ pub fn at_effects_launch(cl: &melee_net::slippi::Client, local: (u8, u8), remote
         }
     });
     melee_engine::own_fx::begin_match(fx, Some(local));
+
+    let peer_props = matched.and_then(|m| m.props.as_deref());
+    let prop_ports = std::array::from_fn(|i| {
+        if i == local.0 as usize {
+            cl.own_props().map(|r| (local.1, r, false))
+        } else if i == remote.0 as usize {
+            peer_props.map(|r| (remote.1, r, true))
+        } else {
+            None
+        }
+    });
+    melee_engine::props::begin_match_recipes(prop_ports, Some(local));
 }
 
 /// At the match launch (before the scene starts): the per-port presentation override for the local player's own skin
@@ -359,7 +381,7 @@ pub fn check_workshop_link(p1: &str, p2: &str) -> Result<(), String> {
     })?;
     let sel = Selections { character_id: 2, character_color: 0, is_character_selected: true, ..Default::default() };
     let make = |port, fx: &str| SkinsMsg {
-        version: 1, port, character: 2, colour: 0, skin: None, mix: [0; 5], fx: Some(fx.to_owned()),
+        version: 1, port, character: 2, colour: 0, skin: None, mix: [0; 5], fx: Some(fx.to_owned()), props: None,
     };
     a.send_our_skins(&make(0, p1));
     a.set_match_selections(sel);
@@ -467,7 +489,7 @@ pub(crate) mod tests {
         SkinSource { nucleus_mod: 12816, nucleus_file: 7000 + n as i64, sha256: [n; 32], partner: partner.then_some(PartnerSource { nucleus_file: 8000, sha256: [n ^ 0xFF; 32] }) }
     }
     fn msg(s: Option<SkinSource>) -> SkinsMsg {
-        SkinsMsg { version: 1, port: 1, character: 14, colour: 2, skin: s.as_ref().map(wire_of), mix: [0; 5], fx: None }
+        SkinsMsg { version: 1, port: 1, character: 14, colour: 2, skin: s.as_ref().map(wire_of), mix: [0; 5], fx: None, props: None }
     }
     fn list(entries: &[SkinSource]) -> ApprovedList {
         ApprovedList { list_version: 7, skins: entries.iter().map(|s| ApprovedEntry { source: *s, character: 14, colour: 2, title: String::new(), author: String::new(), page_url: String::new(), seed: false }).collect() }
@@ -605,5 +627,86 @@ pub(crate) mod tests {
         let got = at_lock(2, 4);
         skins_host::install_for_test(None);
         assert_eq!(got, (2, Some(mine)));
+    }
+
+    #[test]
+    fn props_exchange_loopback_handoff_and_online_clamping() {
+        use melee_engine::props::model::{PropInstance, SocketId, ONLINE_MAX_POS, ONLINE_MAX_SCALE};
+        use melee_engine::props::{clear_match, recorded_props_recipe, save, set_opponent_props_visible};
+        use melee_net::slippi::{Client, Note, Selections, Status, FEAT_PROPS};
+        use melee_net::transport::{Addr, Transport, UdpTransport};
+        use std::time::{Duration, Instant};
+
+        fn pump(a: &mut Client, b: &mut Client, mut done: impl FnMut(&mut Client, &mut Client) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                a.poll();
+                b.poll();
+                if done(a, b) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            panic!("props loopback timed out");
+        }
+
+        const IP: u32 = 0x7F00_0001;
+        let ta = UdpTransport::open(IP, 0).unwrap();
+        let tb = UdpTransport::open(IP, 0).unwrap();
+        let (pa, pb) = (ta.local_port(), tb.local_port());
+        let mut a = Client::new(Box::new(ta), 0, Addr::new(IP, pb), 1);
+        let mut b = Client::new(Box::new(tb), 1, Addr::new(IP, pa), 0);
+        pump(&mut a, &mut b, |a, b| {
+            [a, b].iter().all(|c| c.status == Status::Connected && c.peer_is_ours(FEAT_PROPS))
+        });
+
+        // P1 wears Falco crown; P2 sends an oversized Kirby cone to verify online clamping on receive.
+        let p1_recipe = save::encode_recipe(&[PropInstance::new(1, "crown", SocketId::Head)]);
+        let mut p2_giant = PropInstance::new(1, "traffic_cone", SocketId::Head);
+        p2_giant.position = [18.0, 0.0, 0.0];
+        p2_giant.scale = [4.0, 4.0, 4.0];
+        let p2_recipe = save::encode_recipe(&[p2_giant]);
+
+        let sel_p1 = Selections { character_id: 20, character_color: 0, is_character_selected: true, ..Default::default() };
+        let sel_p2 = Selections { character_id: 6, character_color: 0, is_character_selected: true, ..Default::default() };
+        a.send_our_skins(&SkinsMsg { version: 3, port: 0, character: 20, colour: 0, skin: None, mix: [0; 5], fx: None, props: Some(p1_recipe.clone()) });
+        a.set_match_selections(sel_p1);
+        b.send_our_skins(&SkinsMsg { version: 3, port: 1, character: 6, colour: 0, skin: None, mix: [0; 5], fx: None, props: Some(p2_recipe.clone()) });
+        b.set_match_selections(sel_p2);
+
+        let mut picked = [false; 2];
+        pump(&mut a, &mut b, |a, b| {
+            for (client, saw) in [a, b].into_iter().zip(&mut picked) {
+                while let Some(note) = client.next_note() {
+                    *saw |= matches!(note, Note::Selections(s) if s.is_character_selected);
+                }
+            }
+            picked == [true; 2]
+        });
+
+        // Link handoff preserves own_props and peer_skins.props.
+        let tp = UdpTransport::open(IP, 0).unwrap();
+        let imported = Client::import(Box::new(tp), &a.export()).unwrap();
+        assert_eq!(imported.own_props(), Some(p1_recipe.as_str()));
+        let peer_msg = imported.peer_skins().unwrap();
+        assert_eq!(peer_msg.props.as_deref(), Some(p2_recipe.as_str()));
+
+        // Match launch freezes both ports and clamps remote P2 to competitive online bounds.
+        set_opponent_props_visible(true);
+        at_effects_launch(&imported, (0, 20), (1, 6, 0), Some(&peer_msg));
+        let p1_frozen = recorded_props_recipe(0, 20).unwrap();
+        let p2_frozen = recorded_props_recipe(1, 6).unwrap();
+        assert_eq!(save::decode_recipe(&p1_frozen).unwrap()[0].prop, "crown");
+        let p2_dec = save::decode_recipe(&p2_frozen).unwrap();
+        assert!((p2_dec[0].position[0] - ONLINE_MAX_POS).abs() < 1e-3);
+        assert!((p2_dec[0].scale[0] - ONLINE_MAX_SCALE).abs() < 1e-3);
+
+        // Next-game prop change sent mid-match must not alter the running match's peer_skins.
+        a.start_game();
+        b.send_our_skins(&SkinsMsg { version: 3, port: 1, character: 6, colour: 0, skin: None, mix: [0; 5], fx: None, props: Some(p1_recipe.clone()) });
+        b.set_match_selections(sel_p2);
+        pump(&mut a, &mut b, |a, _| a.has_next_selections());
+        assert_eq!(a.peer_skins().and_then(|m| m.props), Some(p2_recipe));
+        clear_match();
     }
 }

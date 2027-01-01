@@ -136,6 +136,7 @@ impl Scenario {
                     // port test entry, not in gw_sl_modes: GM_CLASSIC_GOVER (0x15), where gm_8017CBAC sends a
                     // cleared Classic (the ending movie, the credits, the trophy) - boots it without beating Master Hand
                     "classicend" => 0x15,
+                    "toybox" => melee_types::GM_TOY_COLLECTION as i32,
                     _ => -1,
                 },
                 "step" => s.onep_step = v.parse().map_err(|_| "step")?,

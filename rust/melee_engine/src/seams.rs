@@ -81,7 +81,7 @@ pub fn install() {
     // the clean-footage masks (--hide-names / --hide-hud): render-callback seams only (present_mask.rs)
     crate::present_mask::install();
     crate::own_fx::install();
-    crate::own_fx::install();
+    crate::props::install();
     unsafe {
         melee_runtime::tu::lbmemory::ext::H_OSSetAlarm = Some(melee_runtime::tu::lbmemory::lbMemory_ArmCopyAlarm);
         // the shard 529-536 gm TUs' `tu_ext` hooks (the title's attract demo and the VS scene setup reach them):

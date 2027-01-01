@@ -13,7 +13,7 @@ use melee_modes::tu::{
 use melee_modhost::ui::fighter_art::Pic;
 use melee_runtime::tu::{archive, cobj, cobj_world, controller, gobj, gobj_native, gobjgxlink, gobjproc, gobjuserdata, jobj, lbarchive, lobj};
 use melee_types::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_void, CStr};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -22,15 +22,42 @@ use std::rc::Rc;
 use std::vec::Vec;
 
 mod bench;
+mod clipboard;
+mod cupboard;
 mod editor;
 mod modal;
+mod prop_editor;
+mod props_bake;
 use bench::{
-    decode_tune, encode_tune, is_native_spacie, tune_gx, tune_palette, Bench, Tune, CAST_MOVES, CAST_NAMES, CAST_TABS, CK_TO_FK, SPECIAL_ACTIONS,
+    cast_move, cast_name, cast_tabs, decode_tune, encode_tune, is_native_spacie, special_actions, tune_gx, tune_palette, Bench, Tune, CK_TO_FK,
 };
+use melee_engine::props::{self, assembly::Assembly, model::PropInstance};
 
 /// The room's saved mixes and effect files.
 fn home() -> PathBuf {
     crate::data_home::dir().unwrap_or_default().join("toybox")
+}
+
+fn props_file() -> PathBuf {
+    home().join("props.txt")
+}
+
+fn assemblies_file() -> PathBuf {
+    home().join("assemblies.txt")
+}
+
+fn custom_props_dir() -> PathBuf {
+    home().join("custom_props")
+}
+
+fn decode_glb_image(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    let img = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let (w, h) = img.dimensions();
+    Some((w, h, img.into_raw()))
+}
+
+fn reload_custom_props() -> (usize, Vec<String>) {
+    props::glb_import::load_custom_dir(&custom_props_dir(), Some(decode_glb_image))
 }
 
 /// The unported trophy Collection's scene is the room (Melee.rs > Toybox enters its mode).
@@ -42,6 +69,18 @@ pub unsafe fn install() {
     match SaveStore::read() {
         Ok(store) => effects(&store),
         Err(e) => eprintln!("Toy Box: {e}"),
+    }
+    melee_engine::props::set_opponent_props_visible(crate::cfg::flag("opponent_props", true));
+    let (custom_n, custom_errs) = reload_custom_props();
+    if custom_n > 0 {
+        eprintln!("Toy Box: loaded {custom_n} custom .glb prop(s)");
+    }
+    for e in custom_errs {
+        eprintln!("Toy Box custom_props: {e}");
+    }
+    match props::save::read_file(&props_file()) {
+        Ok(store) => props::load_toy_box_store(&store),
+        Err(e) => eprintln!("Toy Box props: {e}"),
     }
 }
 
@@ -55,8 +94,13 @@ unsafe fn leave() {
 type Tree = *mut HSD_JObj;
 type Palette = [[u8; 3]; 3];
 
-const COMPARTMENTS: usize = 9;
+const COMPARTMENTS: usize = 13;
+const SAVED_COMPARTMENTS: usize = 9;
 const SLOT_MOVES: usize = 5;
+const SLOT_PROPS: usize = 9;
+const SLOT_MELEE_PROPS: usize = 10;
+const SLOT_SHAPES: usize = 11;
+const SLOT_SETS: usize = 12;
 const HOME: f32 = -6.8;
 const TRIP: u8 = 24;
 const OUTFIT_TABS: [&str; 5] = ["HEAD", "BACK", "BODY", "LEGS", "SHOES"];
@@ -89,8 +133,9 @@ struct Spec {
     angle: f32,
 }
 
-// Hand-measured bounds for Falco's 44 pieces; the rest of the 26-fighter cast auto-frames from TABLE.shot.
+// Hand-measured bounds for Falco's 49 pieces; the rest of the 26-fighter cast auto-frames from TABLE.shot.
 const FALCO_PIECES: &[Spec] = &[
+    Spec { slot: Slot::Head, key: "phoenix", name: "Coronet crown", box4: [-1.0, 1.15, 12.87, 18.40], scale: 0.42, angle: 0.53 },
     Spec { slot: Slot::Head, key: "kings", name: "Winged crown", box4: [-1.41, 1.11, 12.87, 19.30], scale: 0.42, angle: 0.53 },
     Spec { slot: Slot::Head, key: "gravewrought", name: "Plague mask", box4: [-0.53, 1.33, 9.99, 19.52], scale: 0.42, angle: -0.32 },
     Spec { slot: Slot::Head, key: "lanternkeepers", name: "Captain's cap", box4: [-0.87, 1.89, 13.38, 18.92], scale: 0.42, angle: 0.28 },
@@ -100,6 +145,7 @@ const FALCO_PIECES: &[Spec] = &[
     Spec { slot: Slot::Head, key: "regalia", name: "Plumed crown", box4: [-0.54, -0.21, 13.88, 20.24], scale: 0.42, angle: -0.38 },
     Spec { slot: Slot::Head, key: "heatwave", name: "Sun visor", box4: [-0.49, 1.56, 12.08, 14.83], scale: 0.44, angle: 0.12 },
     Spec { slot: Slot::Head, key: "static", name: "Star shades", box4: [-0.48, 1.59, 12.50, 16.99], scale: 0.44, angle: -0.13 },
+    Spec { slot: Slot::Back, key: "phoenix", name: "Emberwing cape", box4: [0.01, -0.90, 1.80, 11.80], scale: 0.31, angle: 2.75 },
     Spec { slot: Slot::Back, key: "kings", name: "Royal cape", box4: [0.01, 0.42, 4.47, 12.42], scale: 0.36, angle: 2.65 },
     Spec { slot: Slot::Back, key: "gravewrought", name: "Candle chapel", box4: [0.44, -1.35, 7.53, 11.33], scale: 0.48, angle: 3.05 },
     Spec { slot: Slot::Back, key: "lanternkeepers", name: "Star wings", box4: [0.25, -1.89, 8.35, 13.94], scale: 0.38, angle: 2.92 },
@@ -108,6 +154,7 @@ const FALCO_PIECES: &[Spec] = &[
     Spec { slot: Slot::Back, key: "hollow", name: "Grinning sack", box4: [-0.05, -0.33, 7.96, 12.55], scale: 0.44, angle: 3.02 },
     Spec { slot: Slot::Back, key: "heatwave", name: "Rescue buoy", box4: [0.27, -1.30, 7.49, 14.74], scale: 0.36, angle: 2.95 },
     Spec { slot: Slot::Back, key: "static", name: "Heart guitar", box4: [1.21, 0.21, 6.81, 16.67], scale: 0.31, angle: 2.98 },
+    Spec { slot: Slot::Body, key: "phoenix", name: "Ember uniform", box4: [-0.49, 1.25, 4.99, 12.30], scale: 0.31, angle: 0.24 },
     Spec { slot: Slot::Body, key: "kings", name: "Fur mantle", box4: [-0.49, 1.25, 4.99, 12.18], scale: 0.31, angle: 0.24 },
     Spec { slot: Slot::Body, key: "gravewrought", name: "Doctor coat", box4: [-0.49, 0.95, 3.44, 12.18], scale: 0.30, angle: -0.22 },
     Spec { slot: Slot::Body, key: "lanternkeepers", name: "Officer coat", box4: [-0.49, 1.25, 4.99, 12.20], scale: 0.31, angle: 0.18 },
@@ -117,6 +164,7 @@ const FALCO_PIECES: &[Spec] = &[
     Spec { slot: Slot::Body, key: "regalia", name: "Duke coat", box4: [-0.49, 0.95, 4.99, 12.18], scale: 0.31, angle: -0.24 },
     Spec { slot: Slot::Body, key: "heatwave", name: "Rescue shirt", box4: [-0.28, 0.97, 6.70, 12.18], scale: 0.36, angle: 0.15 },
     Spec { slot: Slot::Body, key: "static", name: "Spiked jacket", box4: [-0.49, 1.16, 4.99, 12.18], scale: 0.31, angle: -0.20 },
+    Spec { slot: Slot::Legs, key: "phoenix", name: "Obsidian trousers", box4: [-0.30, 1.15, 2.94, 7.50], scale: 0.46, angle: 0.22 },
     Spec { slot: Slot::Legs, key: "kings", name: "King trousers", box4: [-0.30, 1.15, 2.94, 7.50], scale: 0.46, angle: 0.28 },
     Spec { slot: Slot::Legs, key: "gravewrought", name: "Dark breeches", box4: [-0.30, 1.15, 2.94, 7.50], scale: 0.46, angle: -0.24 },
     Spec { slot: Slot::Legs, key: "lanternkeepers", name: "Dress trousers", box4: [-0.30, 1.15, 2.94, 7.50], scale: 0.46, angle: 0.20 },
@@ -126,6 +174,7 @@ const FALCO_PIECES: &[Spec] = &[
     Spec { slot: Slot::Legs, key: "regalia", name: "Silk breeches", box4: [-0.25, 0.89, 1.32, 7.50], scale: 0.40, angle: -0.25 },
     Spec { slot: Slot::Legs, key: "heatwave", name: "Board shorts", box4: [-0.36, 0.99, 3.67, 8.16], scale: 0.46, angle: 0.18 },
     Spec { slot: Slot::Legs, key: "static", name: "Stage pants", box4: [-0.30, 1.15, 2.94, 7.50], scale: 0.46, angle: -0.20 },
+    Spec { slot: Slot::Shoes, key: "phoenix", name: "Talon boots", box4: [-0.80, 1.60, -0.10, 4.75], scale: 0.28, angle: 0.56 },
     Spec { slot: Slot::Shoes, key: "kings", name: "Gold greaves", box4: [-0.79, 1.47, -0.09, 4.19], scale: 0.29, angle: 0.58 },
     Spec { slot: Slot::Shoes, key: "gravewrought", name: "Iron boots", box4: [-1.09, 1.84, -0.07, 4.12], scale: 0.28, angle: 0.52 },
     Spec { slot: Slot::Shoes, key: "lanternkeepers", name: "Winged boots", box4: [-0.46, 0.88, -0.08, 4.26], scale: 0.29, angle: 0.60 },
@@ -209,6 +258,12 @@ enum Kind {
         tune: Option<Tune>,
         token: String,
     },
+    Prop {
+        id: String,
+    },
+    Assembly {
+        index: usize,
+    },
 }
 
 #[derive(Clone)]
@@ -232,7 +287,7 @@ enum Demo {
 struct SaveStore {
     active_ck: usize,
     customs: Vec<Vec<(String, Tune)>>,
-    worn: HashMap<usize, [String; COMPARTMENTS]>,
+    worn: HashMap<usize, [String; SAVED_COMPARTMENTS]>,
 }
 
 impl Default for SaveStore {
@@ -308,6 +363,8 @@ fn item_token(item: &Item) -> String {
     match &item.kind {
         Kind::Piece { have, .. } => TABLE.lines[have.outfit.line].key.to_string(),
         Kind::Move { token, .. } => token.clone(),
+        Kind::Prop { id } => id.clone(),
+        Kind::Assembly { index } => format!("asm:{index}"),
     }
 }
 
@@ -320,7 +377,7 @@ fn outfits(mods: &Path) -> Vec<Have> {
 fn missing(s: &Room) -> Vec<i64> {
     let lacks = |line| !s.have.iter().any(|h| (h.outfit.line, h.outfit.fighter) == (line, s.fk));
     let exists = |line| TABLE.outfits.iter().any(|o| (o.line, o.fighter) == (line, s.fk));
-    TABLE.lines.iter().enumerate().filter(|&(i, _)| exists(i) && lacks(i)).map(|(_, l)| l.post).collect()
+    TABLE.lines.iter().enumerate().filter(|&(i, l)| l.post > 0 && exists(i) && lacks(i)).map(|(_, l)| l.post).collect()
 }
 
 fn resolve_move_token(move_slot: usize, token: &str) -> Option<[GxColor; 3]> {
@@ -341,12 +398,78 @@ fn make_skin(s: &Room, portrait: Option<Captured>) -> Result<String, String> {
     let mut closet = Closet::default();
     closet.have = s.have.clone();
     let mix = closet.held(s.fk, &mix);
-    if mix == Mix::default() {
-        return Err("Wear a piece first".into());
+    let cur_props = s.roster_props.get(&s.fk).map_or(&[][..], Vec::as_slice);
+    let has_props = cur_props.iter().any(|p| p.visible);
+    if mix == Mix::default() && !has_props {
+        return Err("Wear a piece or place a prop first".into());
     }
-    let job = Job { port: 0, made: Made { port: 0, fighter: s.fk, mix }, bodies: closet.pieces(s.fk, &mix), portrait };
     let _sys = melee_engine::arena::SysScope::enter();
     let disc = &mut melee_engine::host::Host::get().disc;
+    if has_props {
+        let pl = FIGHTERS[s.fk].pl;
+        let dat_name = format!("Pl{pl}Nr.dat");
+        let vanilla_dat = disc.read_vanilla(&dat_name).map_err(|_| format!("Missing vanilla {dat_name}"))?;
+        let base_dat = if mix == Mix::default() {
+            vanilla_dat.clone()
+        } else {
+            let mut outfit_bytes: [Option<Vec<u8>>; 5] = std::array::from_fn(|_| None);
+            let pieces = closet.pieces(s.fk, &mix);
+            let mut worn_ref: [Option<(&melee_modes::tu::wardrobe::Outfit, &[u8])>; 5] = [None; 5];
+            if let Some((_, Costume::Pieces(have_slots))) = pieces.first() {
+                for (i, h) in have_slots.iter().enumerate() {
+                    if let Some(h) = h {
+                        outfit_bytes[i] = Some(std::fs::read(&h.file).map_err(|e| format!("{}: {e}", h.file.display()))?);
+                    }
+                }
+                for (i, h) in have_slots.iter().enumerate() {
+                    if let (Some(h), Some(bytes)) = (h, &outfit_bytes[i]) {
+                        worn_ref[i] = Some((h.outfit, bytes.as_slice()));
+                    }
+                }
+            }
+            super::build::build(&TABLE.fighters[s.fk], &vanilla_dat, &worn_ref, 0)?
+        };
+        let (baked_dat, budget) = props_bake::bake_props_into_dat(&vanilla_dat, &base_dat, s.fk, cur_props)?;
+        let out_dir = if crate::agent_direct::agent_run() {
+            s.mods.parent().unwrap_or(&s.mods).join("Skins")
+        } else {
+            crate::links::documents().unwrap_or_else(home).join("melee.rs").join("Skins")
+        };
+        let _ = std::fs::create_dir_all(&out_dir);
+        let base_title = format!("{} ToyBox", cast_name(s.ck));
+        let mut zip_path = out_dir.join(format!("{base_title}.zip"));
+        for n in 2..=99 {
+            if !zip_path.exists() {
+                break;
+            }
+            zip_path = out_dir.join(format!("{base_title} {n}.zip"));
+        }
+        let mut members: Vec<(&str, &[u8])> = vec![(&dat_name, &baked_dat)];
+        let csp_png = portrait.as_ref().and_then(|p| {
+            let mut buf = Vec::new();
+            let mut enc = png::Encoder::new(&mut buf, p.width, p.height);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().ok()?.write_image_data(&p.pixels()).ok()?;
+            Some(buf)
+        });
+        if let Some(png_bytes) = csp_png.as_deref() {
+            members.push(("csp.png", png_bytes));
+        }
+        let zip_bytes = crate::cosmetics_import::zip(&members);
+        std::fs::write(&zip_path, zip_bytes).map_err(|e| e.to_string())?;
+        let suffix = if budget.skipped_props > 0 {
+            format!(" ({} skipped: 124 cap)", budget.skipped_props)
+        } else {
+            String::new()
+        };
+        return Ok(format!(
+            "Slippi zip saved (+{} parts, {}/124){suffix}",
+            budget.added_parts,
+            budget.total_parts()
+        ));
+    }
+    let job = Job { port: 0, made: Made { port: 0, fighter: s.fk, mix }, bodies: closet.pieces(s.fk, &mix), portrait };
     let skin = Shelf::default().make(&s.mods, &job, &mut |name| disc.read_vanilla(name).ok());
     crate::stage_looks::changed(&s.mods);
     skin.map(|(_, says)| says.unwrap_or_default())
@@ -398,7 +521,10 @@ struct Room {
     getting: Option<Fetch>,
     bench: Bench,
     editor: Option<editor::Editor>,
-    roster_worn: HashMap<usize, [String; COMPARTMENTS]>,
+    prop_editor: prop_editor::PropEditor,
+    roster_props: BTreeMap<usize, Vec<PropInstance>>,
+    assemblies: Vec<Assembly>,
+    roster_worn: HashMap<usize, [String; SAVED_COMPARTMENTS]>,
     mods: PathBuf,
     have: Vec<Have>,
     disc: HashMap<String, Vec<u8>>,
@@ -408,9 +534,11 @@ struct Room {
     room: Tree,
     base: Tree,
     bases: [Tree; 9],
+    ambient: Vec<Tree>,
     blaster_joints: [*mut HSD_Joint; 2], // [Falco, Fox]
     held_blasters: [Tree; 2],
     finish: Box<[u8]>,
+    cupboard_tex: Box<[u8]>,
     move_tabs: Box<[u8]>,
     crt_tex: Box<[u8]>,
     tag: Box<[u8]>,
@@ -449,14 +577,22 @@ struct Room {
     pulse: f32,
     frame: f32,
     bench_focus: f32,
+    cupboard_focus: f32,
+    prop_anim_idx: usize,
     held: ((i32, i32), u32), // the main stick, as [`modal::stick_step`] keeps it
 }
 
-unsafe fn model<T>(file: &CStr, name: &CStr) -> *mut T {
+unsafe fn try_model<T>(file: &CStr, name: &CStr) -> Option<*mut T> {
     let data = lbarchive::lbArchive_LoadArchive(file.as_ptr());
+    if data.is_null() {
+        return None;
+    }
     let root = archive::HSD_ArchiveGetPublicAddress(data, name.as_ptr());
-    assert!(!root.is_null());
-    root.cast()
+    (!root.is_null()).then(|| root.cast())
+}
+
+unsafe fn model<T>(file: &CStr, name: &CStr) -> *mut T {
+    try_model(file, name).expect("required Toy Box disc model")
 }
 
 unsafe fn pose(tree: Tree, x: f32, y: f32, z: f32, size: f32, angle: f32) {
@@ -513,7 +649,7 @@ fn load_actions(ck: usize, fk: usize, disc: &HashMap<String, Vec<u8>>) -> Action
     let data = &disc[&format!("Pl{pl}.dat")];
     let clips = &disc[&format!("Pl{pl}AJ.dat")];
     let load = |id: u32| Action::load(data, clips, id).or_else(|_| Action::load(data, clips, 15)).unwrap();
-    let ids = SPECIAL_ACTIONS[ck];
+    let ids = special_actions(ck);
     let spacie = matches!(ck, 2 | 20);
     Actions {
         landing: load(15),
@@ -615,6 +751,7 @@ unsafe fn load_compartments(
     disc: &HashMap<String, Vec<u8>>,
     shelf: &mut Shelf,
     bench: &Bench,
+    assemblies: &[Assembly],
 ) -> Result<(Rc<mnfigure::Figure>, [Vec<Item>; COMPARTMENTS]), String> {
     let mut build = |costume| shelf.figure(mods, &[(fk, costume)], &mut |name| disc.get(name).cloned()).map(|f| f.figure());
     let plain = build(Costume::Pieces([None, None, None, None, None]))?;
@@ -694,7 +831,134 @@ unsafe fn load_compartments(
             });
         }
     }
+    for def in props::registry::all() {
+        let bucket = match def.category {
+            props::model::PropCategory::MeleeItem => SLOT_MELEE_PROPS,
+            props::model::PropCategory::Primitive => SLOT_SHAPES,
+            _ => SLOT_PROPS,
+        };
+        compartments[bucket].push(Item {
+            name: def.name.to_string(),
+            kind: Kind::Prop { id: def.id.to_string() },
+            box4: [0.0, 0.0, -0.6, 0.6],
+            scale: 1.0,
+            angle: 0.35,
+        });
+    }
+    for cp in props::glb_import::list_summaries() {
+        compartments[SLOT_PROPS].push(Item {
+            name: cp.name,
+            kind: Kind::Prop { id: cp.id },
+            box4: [0.0, 0.0, -0.6, 0.6],
+            scale: 1.0,
+            angle: 0.35,
+        });
+    }
+    for (index, asm) in assemblies.iter().enumerate() {
+        compartments[SLOT_SETS].push(Item {
+            name: asm.name.clone(),
+            kind: Kind::Assembly { index },
+            box4: [0.0, 0.0, -0.6, 0.6],
+            scale: 1.0,
+            angle: 0.35,
+        });
+    }
     Ok((plain, compartments))
+}
+
+fn load_all_assemblies() -> Vec<Assembly> {
+    let mut list = props::assembly::builtin_assemblies();
+    match props::assembly::read_assemblies_file(&assemblies_file()) {
+        Ok(custom) => list.extend(custom),
+        Err(e) => eprintln!("Toy Box assemblies: {e}"),
+    }
+    list
+}
+
+fn rebuild_sets_compartment(s: &mut Room) {
+    s.compartments[SLOT_SETS].clear();
+    for (index, asm) in s.assemblies.iter().enumerate() {
+        s.compartments[SLOT_SETS].push(Item {
+            name: asm.name.clone(),
+            kind: Kind::Assembly { index },
+            box4: [0.0, 0.0, -0.6, 0.6],
+            scale: 1.0,
+            angle: 0.35,
+        });
+    }
+    let len = s.compartments[SLOT_SETS].len();
+    if len == 0 {
+        s.cursors[SLOT_SETS] = 0;
+    } else if s.cursors[SLOT_SETS] >= len {
+        s.cursors[SLOT_SETS] = len - 1;
+    }
+    if s.slot == SLOT_SETS {
+        s.tray_key = (usize::MAX, usize::MAX, usize::MAX);
+        unsafe { sync_tray(s) };
+        refresh_tag(s);
+    }
+}
+
+fn save_current_assembly(s: &mut Room, subtree_only: bool) -> Result<String, String> {
+    let Some(list) = s.roster_props.get(&s.fk).filter(|v| !v.is_empty()) else {
+        return Err("No props placed on fighter".into());
+    };
+    let (base_name, props_to_save) = if subtree_only {
+        let Some(root_id) = s.prop_editor.selected_id(list) else {
+            return Err("Select a prop first".into());
+        };
+        let root_prop = list.iter().find(|p| p.id == root_id).unwrap();
+        let pname = props::glb_import::lookup_name(&root_prop.prop).unwrap_or_else(|| "Prop".into());
+        let sub = props::assembly::extract_subtree(list, root_id);
+        (format!("{pname} Stack"), sub)
+    } else {
+        (format!("{} Set", cast_name(s.ck)), props::assembly::normalize_props(list))
+    };
+    let custom_count = s.assemblies.iter().filter(|a| !a.builtin).count() + 1;
+    let name = format!("{base_name} #{custom_count}");
+    let count = props_to_save.len();
+    s.assemblies.push(Assembly { name: name.clone(), props: props_to_save, builtin: false });
+    props::assembly::write_assemblies_file(&assemblies_file(), &s.assemblies)?;
+    rebuild_sets_compartment(s);
+    Ok(format!("Saved {name} ({count})"))
+}
+
+fn copy_share_code(s: &Room) -> Result<String, String> {
+    // If browsing the SETS shelf outside the editor, copy the highlighted assembly directly!
+    let (name, slice): (String, &[PropInstance]) = if !s.prop_editor.active && s.slot == SLOT_SETS {
+        let cur = s.cursors[SLOT_SETS];
+        let Some(asm) = s.assemblies.get(cur) else {
+            return Err("No assembly selected".into());
+        };
+        (asm.name.clone(), &asm.props)
+    } else {
+        let Some(list) = s.roster_props.get(&s.fk).filter(|v| !v.is_empty()) else {
+            return Err("No props to copy".into());
+        };
+        (format!("{} Look", cast_name(s.ck)), list.as_slice())
+    };
+    let code = props::assembly::encode_share_code(&name, slice);
+    clipboard::set_text(&code)?;
+    Ok(format!("Copied {} ({} props)", name, slice.len()))
+}
+
+unsafe fn paste_share_code(s: &mut Room) -> Result<String, String> {
+    let raw = clipboard::get_text()?;
+    let (name, decoded) = props::assembly::decode_share_code(&raw)?;
+    let asm = Assembly { name: name.clone(), props: decoded, builtin: false };
+    let count = asm.props.len();
+    let list = s.roster_props.entry(s.fk).or_default();
+    let first_idx = props::assembly::spawn_assembly(list, &asm)?;
+    // Also remember pasted creations in the SETS shelf (avoiding exact duplicates).
+    if !s.assemblies.iter().any(|a| a.name == asm.name && a.props == asm.props) {
+        s.assemblies.push(asm);
+        let _ = props::assembly::write_assemblies_file(&assemblies_file(), &s.assemblies);
+        rebuild_sets_compartment(s);
+    }
+    sync_fighter_props(s);
+    autosave(s);
+    open_prop_editor(s, Some(first_idx));
+    Ok(format!("Pasted {name} ({count})"))
 }
 
 fn retire_tex(list: &mut Vec<(u8, Box<[u8]>)>, old: Box<[u8]>) {
@@ -713,9 +977,26 @@ fn refresh_crt(s: &mut Room) {
     let worn_name = s.worn[SLOT_MOVES + move_slot]
         .and_then(|idx| s.compartments[SLOT_MOVES + move_slot].get(idx))
         .map(|it| it.name.as_str());
-    let next = s.bench.paint_crt(s.ck, worn_name, s.editor.as_ref());
+    let cur_props = s.roster_props.get(&s.fk).map_or(&[][..], Vec::as_slice);
+    let prop_view = (s.prop_editor.active || s.slot >= SLOT_PROPS).then_some((&s.prop_editor, cur_props));
+    let next = s.bench.paint_crt(s.ck, worn_name, s.editor.as_ref(), prop_view);
     let old = std::mem::replace(&mut s.crt_tex, next);
     retire_tex(&mut s.retired_tags, old);
+}
+
+fn sync_fighter_props(s: &Room) {
+    let list = s.roster_props.get(&s.fk).cloned().unwrap_or_default();
+    props::set_toy_box_props(s.fk, list);
+}
+
+fn open_prop_editor(s: &mut Room, select_idx: Option<usize>) {
+    s.bench.editing = false;
+    s.zoom = 0.;
+    s.pan = (0., 0.);
+    let list = s.roster_props.get(&s.fk).map_or(&[][..], Vec::as_slice);
+    s.prop_editor.open(list, select_idx);
+    refresh_crt(s);
+    refresh_tag(s);
 }
 
 fn refresh_move_tabs(s: &mut Room) {
@@ -724,11 +1005,11 @@ fn refresh_move_tabs(s: &mut Room) {
     retire_tex(&mut s.retired_tags, old);
 }
 
-fn snapshot_current_worn(s: &Room) -> [String; COMPARTMENTS] {
+fn snapshot_current_worn(s: &Room) -> [String; SAVED_COMPARTMENTS] {
     std::array::from_fn(|i| s.worn[i].and_then(|idx| s.compartments[i].get(idx)).map_or_else(String::new, item_token))
 }
 
-unsafe fn apply_saved_tokens(s: &mut Room, tokens: &[String; COMPARTMENTS]) {
+unsafe fn apply_saved_tokens(s: &mut Room, tokens: &[String; SAVED_COMPARTMENTS]) {
     let mut worn = [None; COMPARTMENTS];
     for (i, tok) in tokens.iter().enumerate() {
         if tok.is_empty() {
@@ -780,10 +1061,10 @@ unsafe fn load_fighter(s: &mut Room, next_ck: usize) {
     s.fighter_y = fy;
     ensure_disc_fighter(&mut s.disc, s.fk);
     s.acts = load_actions(s.ck, s.fk, &s.disc);
-    let (plain, compartments) = match load_compartments(s.ck, s.fk, &s.mods, &s.have, &s.disc, &mut s.shelf, &s.bench) {
+    let (plain, compartments) = match load_compartments(s.ck, s.fk, &s.mods, &s.have, &s.disc, &mut s.shelf, &s.bench, &s.assemblies) {
         Ok(loaded) => loaded,
         Err(e) => {
-            eprintln!("Toy Box: could not load {}: {e}", CAST_NAMES[s.ck]);
+            eprintln!("Toy Box: could not load {}: {e}", cast_name(s.ck));
             return leave();
         }
     };
@@ -792,6 +1073,7 @@ unsafe fn load_fighter(s: &mut Room, next_ck: usize) {
     s.compartments = compartments;
     s.worn = [None; COMPARTMENTS];
     s.cursors = [0; COMPARTMENTS];
+    s.prop_editor.reset_for_fighter(s.roster_props.get(&s.fk).map_or(&[][..], Vec::as_slice));
     if s.compartments[s.slot].is_empty() {
         s.slot = (0..COMPARTMENTS).find(|&i| !s.compartments[i].is_empty()).unwrap_or(SLOT_MOVES);
     }
@@ -819,22 +1101,55 @@ fn autosave(s: &mut Room) {
         eprintln!("Toy Box: not saved: {e}");
     }
     effects(&store);
+    if let Err(e) = props::save::write_file(&props_file(), &s.roster_props) {
+        eprintln!("Toy Box props: not saved: {e}");
+    }
+    props::load_toy_box_store(&s.roster_props);
 }
 
 unsafe extern "C" fn enter(_: *mut c_void) {
     let _ = std::fs::create_dir_all(home());
+    let _ = std::fs::create_dir_all(custom_props_dir());
+    let _ = reload_custom_props();
     melee_gx::own_fx::cards::set_home(home());
     let room = jobj::HSD_JObjLoadJoint(model(c"TyMnDisp.usd", c"ToyDspBg_Top_joint"));
     let table = (*(*room).child).next;
     hsd::HSD_JObjSetScaleX(table, 1.85);
     let stand = model(c"TyStandD.dat", c"ToyDspStand_Top_joint");
-    let base = jobj::HSD_JObjLoadJoint(stand);
-    pose(base, HOME, 0.18, 2., 1.30, 0.);
+    // Upgrade the fighter's main display turntable to Melee's high-detail Trophy Stand (`TyStand.dat`).
+    let base = if let Some(hi_stand) = try_model(c"TyStand.dat", c"ToyStandModel_TopN_joint") {
+        let b = jobj::HSD_JObjLoadJoint(hi_stand);
+        pose(b, HOME, 0.14, 2.0, 0.80, 0.0);
+        b
+    } else {
+        let b = jobj::HSD_JObjLoadJoint(stand);
+        pose(b, HOME, 0.18, 2., 1.30, 0.);
+        b
+    };
     let bases = SPOTS.map(|[x, y, z]| {
         let b = jobj::HSD_JObjLoadJoint(stand);
         pose(b, x, y, z, 0.45, 0.);
         b
     });
+    // Authentic Melee disc items dressing the bedroom tabletop around the Workbench, Toy Box, and Prop Cupboard.
+    let top_star = cupboard::pediment_top();
+    let ambient_specs: [(&CStr, &CStr, [f32; 3], f32, f32); 7] = [
+        (c"TyBox.dat", c"ToyBoxModel_TopN_joint", [-24.2, -2.01, -4.6], 0.44, 0.28),
+        (c"TyDosei.dat", c"ToyDoseisanModel_TopN_joint", [-24.0, 4.62, -4.4], 0.24, 0.45),
+        (c"TyBaritm.dat", c"ToyBarrelitemModel_TopN_joint", [-25.8, -1.14, 2.4], 0.36, -0.35),
+        (c"TyCupsul.dat", c"ToyCapsuleModel_TopN_joint", [-22.2, -1.47, 4.4], 0.22, 0.65),
+        (c"TyMsBall.dat", c"ToyMonsterballModel_TopN_joint", [12.2, -1.16, 4.8], 0.28, -0.40),
+        (c"TySndbag.dat", c"ToySandbagModel_TopN_joint", [26.0, -0.99, 2.0], 0.36, -0.55),
+        (c"TyStar.dat", c"ToyStarModel_TopN_joint", [top_star[0], top_star[1] - 0.10, top_star[2]], 0.20, cupboard::CUPBOARD_YAW),
+    ];
+    let mut ambient = Vec::with_capacity(ambient_specs.len());
+    for (file, sym, [ax, ay, az], sc, ang) in ambient_specs {
+        if let Some(j) = try_model(file, sym) {
+            let tree = jobj::HSD_JObjLoadJoint(j);
+            pose(tree, ax, ay, az, sc, ang);
+            ambient.push(tree);
+        }
+    }
     let fc_ft = model::<ftData>(c"PlFc.dat", c"ftDataFalco");
     let fx_ft = model::<ftData>(c"PlFx.dat", c"ftDataFox");
     let blaster_joints = [
@@ -848,6 +1163,9 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     });
 
     let store = SaveStore::read().unwrap_or_default();
+    let roster_props = props::save::read_file(&props_file()).unwrap_or_default();
+    let assemblies = load_all_assemblies();
+    props::load_toy_box_store(&roster_props);
     let ck = store.active_ck;
     let fk = CK_TO_FK[ck];
     let (fighter_scale, fighter_y) = fighter_framing(fk);
@@ -860,7 +1178,7 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     let mods = crate::skin_store::player_mods_dir().unwrap_or_default();
     let have = outfits(&mods);
     let mut shelf = Shelf::default();
-    let (plain, compartments) = match load_compartments(ck, fk, &mods, &have, &disc, &mut shelf, &bench) {
+    let (plain, compartments) = match load_compartments(ck, fk, &mods, &have, &disc, &mut shelf, &bench, &assemblies) {
         Ok(loaded) => loaded,
         Err(error) => {
             eprintln!("Toy Box: could not load outfits: {error}");
@@ -901,6 +1219,9 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         getting: None,
         bench,
         editor: None,
+        prop_editor: prop_editor::PropEditor::default(),
+        roster_props,
+        assemblies,
         roster_worn: store.worn,
         mods,
         have,
@@ -911,9 +1232,11 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         room,
         base,
         bases,
+        ambient,
         blaster_joints,
         held_blasters,
         finish: finish(),
+        cupboard_tex: cupboard::paint_texture(),
         move_tabs: paint_move_tabs(ck),
         crt_tex: Box::new([]),
         tag: Box::new([]),
@@ -951,6 +1274,8 @@ unsafe extern "C" fn enter(_: *mut c_void) {
         pulse: 0.,
         frame: 0.,
         bench_focus: 0.,
+        cupboard_focus: 0.,
+        prop_anim_idx: 0,
         held: ((0, 0), 0),
     });
     if state.compartments[state.slot].is_empty() {
@@ -961,6 +1286,7 @@ unsafe extern "C" fn enter(_: *mut c_void) {
     }
     let cur_m0 = state.worn[SLOT_MOVES].and_then(|idx| state.compartments[SLOT_MOVES].get(idx)).cloned();
     state.bench.sync_from_slot(ck, 0, cur_m0.as_ref());
+    state.prop_editor.reset_for_fighter(state.roster_props.get(&fk).map_or(&[][..], Vec::as_slice));
     sync_tray(&mut state);
     refresh_tag(&mut state);
     refresh_crt(&mut state);
@@ -984,10 +1310,13 @@ unsafe extern "C" fn free(p: *mut c_void) {
     for (_, tree) in s.tray_models.drain(..) {
         jobj::HSD_JObjRemoveAll_ptr(tree);
     }
+    for tree in s.ambient.drain(..) {
+        jobj::HSD_JObjRemoveAll_ptr(tree);
+    }
     for hb in s.held_blasters {
         jobj::HSD_JObjRemoveAll_ptr(hb);
     }
-    for buf in [&s.finish, &s.move_tabs, &s.crt_tex, &s.tag, &s.bar.1, &s.panel.1] {
+    for buf in [&s.finish, &s.cupboard_tex, &s.move_tabs, &s.crt_tex, &s.tag, &s.bar.1, &s.panel.1] {
         if !buf.is_empty() {
             melee_engine::gxbridge::unregister_host_range(buf.as_ptr(), buf.len());
         }
@@ -1031,6 +1360,7 @@ unsafe fn sync_tray(s: &mut Room) {
                 s.tray_models.push((idx, jobj::HSD_JObjLoadJoint(bj)));
             }
             Kind::Move { .. } => {}
+            Kind::Prop { .. } | Kind::Assembly { .. } => {}
         }
     }
 }
@@ -1039,12 +1369,16 @@ fn refresh_tag(s: &mut Room) {
     let items = &s.compartments[s.slot];
     let cursor = s.cursors[s.slot].min(items.len().saturating_sub(1));
     let piece_name = items.get(cursor).map_or("Empty", |it| it.name.as_str());
-    let label = if s.slot >= SLOT_MOVES {
-        format!("{} • {}", CAST_MOVES[s.ck][s.slot - SLOT_MOVES], piece_name)
+    let label = if s.slot >= SLOT_PROPS {
+        let count = s.roster_props.get(&s.fk).map_or(0, Vec::len);
+        let shelf = ["Props", "Melee Items", "Shapes", "Saved Sets"][(s.slot - SLOT_PROPS).min(3)];
+        format!("{shelf} ({count}) • {piece_name}")
+    } else if s.slot >= SLOT_MOVES {
+        format!("{} • {}", cast_move(s.ck, s.slot - SLOT_MOVES), piece_name)
     } else {
         piece_name.to_string()
     };
-    let worn = s.worn[s.slot] == Some(cursor) && !items.is_empty();
+    let worn = s.slot < SLOT_PROPS && s.worn[s.slot] == Some(cursor) && !items.is_empty();
     let pages = items.len().div_ceil(9).max(1);
     let page = cursor / 9 + 1;
     let next = paint_tag(&label, worn, s.slot >= SLOT_MOVES, (pages > 1).then_some((page, pages)));
@@ -1127,7 +1461,7 @@ unsafe fn rebuild_worn(s: &mut Room, worn: [Option<usize>; COMPARTMENTS], demo: 
     let pieces: [Option<Have>; 5] = std::array::from_fn(|i| {
         worn[i].and_then(|idx| s.compartments[i].get(idx)).and_then(|it| match &it.kind {
             Kind::Piece { have, .. } => Some(have.clone()),
-            Kind::Move { .. } => None,
+            Kind::Move { .. } | Kind::Prop { .. } | Kind::Assembly { .. } => None,
         })
     });
     let next = if pieces.iter().all(Option::is_none) {
@@ -1192,6 +1526,13 @@ unsafe extern "C" fn step(g: *mut HSD_GObj) {
         *t -= 1;
         if *t == 0 {
             s.bench.status = None;
+            refresh_crt(s);
+        }
+    }
+    if let Some((t, _)) = &mut s.prop_editor.status {
+        *t -= 1;
+        if *t == 0 {
+            s.prop_editor.status = None;
             refresh_crt(s);
         }
     }
@@ -1443,6 +1784,85 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
     if modal::controls(s, press, sx, sy) {
         return;
     }
+    if s.prop_editor.active {
+        // C-stick still orbits & zooms around the fighter while editing props!
+        if pad.subStickX.unsigned_abs() > 18 {
+            s.angle += pad.nml_subStickX * 0.065;
+        }
+        let vertical = if pad.subStickY.unsigned_abs() > 22 { pad.nml_subStickY } else { 0. };
+        s.zoom = (s.zoom + 0.028 * vertical.clamp(-1., 1.)).clamp(-0.65, 1.);
+
+        // Poll mouse cursor/left-click for instant click-on-fighter surface snapping!
+        let mouse = melee_platform::main_loop::poll_mouse_snap();
+        if mouse.moved || mouse.left_clicked {
+            s.prop_editor.snap_ndc = [mouse.ndc_x.clamp(-0.98, 0.98), mouse.ndc_y.clamp(-0.98, 0.98)];
+        }
+        let prev_sock = s.prop_editor.snap_hit.map(|h| h.socket);
+        let want_ray = s.prop_editor.mode == prop_editor::EditMode::Snap || mouse.moved || mouse.left_clicked;
+        if want_ray {
+            let view = (*s.cam).view_mtx;
+            s.prop_editor.snap_hit = props::snap::raycast_fighter(
+                s.fk,
+                s.fighter,
+                &view,
+                32.0,
+                4.0 / 3.0,
+                s.prop_editor.snap_ndc[0],
+                s.prop_editor.snap_ndc[1],
+            );
+        } else {
+            s.prop_editor.snap_hit = None;
+        }
+        let mut mouse_changed = false;
+        let mut mouse_repaint = prev_sock != s.prop_editor.snap_hit.map(|h| h.socket);
+        if mouse.left_clicked {
+            if let (Some(prof), Some(hit)) = (props::profile::by_fk(s.fk), s.prop_editor.snap_hit) {
+                let list = s.roster_props.entry(s.fk).or_default();
+                if s.prop_editor.apply_surface_hit(prof, list, hit) {
+                    mncharsel::ext::lbAudioAx_800237A8(0xB7, 0x7F, 0x40);
+                    mouse_changed = true;
+                    mouse_repaint = true;
+                }
+            }
+        }
+
+        if let Some(prof) = props::profile::by_fk(s.fk) {
+            let list = s.roster_props.entry(s.fk).or_default();
+            let (changed, repaint, closed) = s.prop_editor.controls(
+                prof,
+                list,
+                press,
+                pad.button as i32,
+                pad.nml_stickX,
+                pad.nml_stickY,
+                sx,
+                sy,
+            );
+            let changed = changed || mouse_changed;
+            let repaint = repaint || mouse_repaint;
+            if list.is_empty() {
+                s.roster_props.remove(&s.fk);
+            }
+            if closed {
+                hsd::sfxBack();
+                autosave(s);
+                refresh_crt(s);
+                refresh_tag(s);
+            } else {
+                if changed {
+                    sync_fighter_props(s);
+                    if let Err(e) = props::save::write_file(&props_file(), &s.roster_props) {
+                        eprintln!("Toy Box props: {e}");
+                    }
+                }
+                if repaint {
+                    refresh_crt(s);
+                    refresh_tag(s);
+                }
+            }
+        }
+        return;
+    }
     if s.bench.editing {
         workshop_controls(s, press, sx, -sy);
         return;
@@ -1458,7 +1878,9 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
                 break;
             }
         }
-        if s.slot >= SLOT_MOVES {
+        if s.slot >= SLOT_PROPS {
+            refresh_crt(s);
+        } else if s.slot >= SLOT_MOVES {
             let m = s.slot - SLOT_MOVES;
             let cur_item = s.worn[s.slot].and_then(|idx| s.compartments[s.slot].get(idx)).cloned();
             s.bench.sync_from_slot(s.ck, m, cur_item.as_ref());
@@ -1480,6 +1902,50 @@ unsafe fn controls(s: &mut Room, pad: HSD_PadStatus) {
         }
     }
     if press & HSD_PAD_A != 0 && total > 0 {
+        if s.slot >= SLOT_PROPS {
+            let cur = s.cursors[s.slot];
+            let kind = s.compartments[s.slot][cur].kind.clone();
+            match kind {
+                Kind::Prop { id } => {
+                    let list = s.roster_props.entry(s.fk).or_default();
+                    match s.prop_editor.add_prop(list, &id) {
+                        Ok(idx) => {
+                            mncharsel::ext::lbAudioAx_800237A8(0xB7, 0x7F, 0x40);
+                            sync_fighter_props(s);
+                            autosave(s);
+                            open_prop_editor(s, Some(idx));
+                        }
+                        Err(e) => {
+                            hsd::sfxBack();
+                            replace_tag(s, paint_tag(&e, false, false, None));
+                            s.notice = 110;
+                        }
+                    }
+                }
+                Kind::Assembly { index } => {
+                    if let Some(asm) = s.assemblies.get(index).cloned() {
+                        let list = s.roster_props.entry(s.fk).or_default();
+                        match props::assembly::spawn_assembly(list, &asm) {
+                            Ok(idx) => {
+                                mncharsel::ext::lbAudioAx_800237A8(0xB7, 0x7F, 0x40);
+                                sync_fighter_props(s);
+                                autosave(s);
+                                open_prop_editor(s, Some(idx));
+                                s.prop_editor.push_status(format!("Spawned {}", asm.name));
+                                refresh_crt(s);
+                            }
+                            Err(e) => {
+                                hsd::sfxBack();
+                                replace_tag(s, paint_tag(&e, false, false, None));
+                                s.notice = 110;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
         mncharsel::ext::lbAudioAx_800237A8(0xB8, 0x7F, 0x40);
         let cur = s.cursors[s.slot];
         s.putting_back = s.worn[s.slot] == Some(cur);
@@ -1570,56 +2036,58 @@ fn item_arc(s: &Room, idx: usize) -> ([f32; 3], f32, f32, f32) {
 }
 
 unsafe fn animate_room(s: &mut Room) {
-    s.frame += 1.;
-    if let Some(demo) = s.demo {
-        s.demo_tick += 1;
-        match demo {
-            Demo::Landing => {
-                if s.frame >= (*s.acts.landing.tree).frames {
-                    start_demo(s, None);
-                }
-            }
-            Demo::Laser(..) => {
-                if let Some(clips) = &s.acts.spacie_laser {
-                    match s.demo_tick {
-                        7 => set_clip(s, clips[1].tree),
-                        31 => set_clip(s, clips[2].tree),
-                        49.. => start_demo(s, None),
-                        _ => {}
+    if !s.prop_editor.pose_frozen {
+        s.frame += 1.;
+        if let Some(demo) = s.demo {
+            s.demo_tick += 1;
+            match demo {
+                Demo::Landing => {
+                    if s.frame >= (*s.acts.landing.tree).frames {
+                        start_demo(s, None);
                     }
-                } else if s.demo_tick >= 46 {
-                    start_demo(s, None);
                 }
-            }
-            Demo::Shine(..) => {
-                if let Some(clips) = &s.acts.spacie_shine {
-                    match s.demo_tick {
-                        4 => set_clip(s, clips[1].tree),
-                        32 => set_clip(s, clips[2].tree),
-                        44.. => start_demo(s, None),
-                        _ => {}
+                Demo::Laser(..) => {
+                    if let Some(clips) = &s.acts.spacie_laser {
+                        match s.demo_tick {
+                            7 => set_clip(s, clips[1].tree),
+                            31 => set_clip(s, clips[2].tree),
+                            49.. => start_demo(s, None),
+                            _ => {}
+                        }
+                    } else if s.demo_tick >= 46 {
+                        start_demo(s, None);
                     }
-                } else if s.demo_tick >= 44 {
-                    start_demo(s, None);
+                }
+                Demo::Shine(..) => {
+                    if let Some(clips) = &s.acts.spacie_shine {
+                        match s.demo_tick {
+                            4 => set_clip(s, clips[1].tree),
+                            32 => set_clip(s, clips[2].tree),
+                            44.. => start_demo(s, None),
+                            _ => {}
+                        }
+                    } else if s.demo_tick >= 44 {
+                        start_demo(s, None);
+                    }
+                }
+                Demo::Fire(..) => {
+                    if s.demo_tick >= 43 {
+                        start_demo(s, None);
+                    }
+                }
+                Demo::Aura(m, ..) => {
+                    let end = ((*s.acts.specials[m].tree).frames as u16).clamp(32, 54);
+                    if s.demo_tick >= end {
+                        start_demo(s, None);
+                    }
                 }
             }
-            Demo::Fire(..) => {
-                if s.demo_tick >= 43 {
-                    start_demo(s, None);
-                }
-            }
-            Demo::Aura(m, ..) => {
-                let end = ((*s.acts.specials[m].tree).frames as u16).clamp(32, 54);
-                if s.demo_tick >= end {
-                    start_demo(s, None);
-                }
-            }
+        } else if s.frame >= (*s.plain.bodies[0].idle).frames {
+            HSD_JObjReqAnimAll(s.fighter, 0.);
+            s.frame = 0.;
         }
-    } else if s.frame >= (*s.plain.bodies[0].idle).frames {
-        HSD_JObjReqAnimAll(s.fighter, 0.);
-        s.frame = 0.;
+        HSD_JObjAnimAll(s.fighter);
     }
-    HSD_JObjAnimAll(s.fighter);
     if !(*s.fighter).child.is_null() {
         let tr = &mut (*(*s.fighter).child).translate;
         tr.x = tr.x.clamp(-2.5, 2.5);
@@ -1665,18 +2133,26 @@ unsafe fn animate_room(s: &mut Room) {
         }
     }
 
-    s.bench_focus = (s.bench_focus + if s.bench.editing { 1. / 16. } else { -1. / 16. }).clamp(0., 1.);
+    let bench_on = s.bench.editing || s.prop_editor.active;
+    let cupboard_on = s.slot >= SLOT_PROPS && !bench_on;
+    s.bench_focus = (s.bench_focus + if bench_on { 1. / 16. } else { -1. / 16. }).clamp(0., 1.);
+    s.cupboard_focus = (s.cupboard_focus + if cupboard_on { 1. / 16. } else { -1. / 16. }).clamp(0., 1.);
     s.tray_pop = (s.tray_pop - 1. / 9.).max(0.);
     let wb = ease(s.bench_focus);
+    let cb = ease(s.cupboard_focus);
     s.pulse = (s.pulse + 0.13) % (2. * std::f32::consts::TAU);
 
-    let x = mix(HOME + 6.9 * (1. - s.zoom) + s.pan.0, -11.9, wb);
-    let y = mix(6.6 + 3.6 * s.zoom + s.pan.1, 5.4, wb);
-    let z = mix(40.5 - 20. * s.zoom, 29.2, wb);
-    let eye_dx = mix(3.2, -0.4, wb);
-    let eye_dy = mix(7.6 - 5.6 * s.zoom, 3.4, wb);
+    // Three smooth camera focuses: Toy Box (default), FX/Prop Workbench (left), Prop Cupboard (right).
+    let base_x = mix(HOME + 6.9 * (1. - s.zoom) + s.pan.0, 9.2 + s.pan.0, cb);
+    let base_y = mix(6.6 + 3.6 * s.zoom + s.pan.1, 6.4 + 2.4 * s.zoom + s.pan.1, cb);
+    let base_z = mix(40.5 - 20. * s.zoom, 45.0 - 18. * s.zoom, cb);
+    let x = mix(base_x, -11.5, wb);
+    let y = mix(base_y, 6.3, wb);
+    let z = mix(base_z, 33.4 - 12. * s.zoom, wb);
+    let eye_dx = mix(mix(3.2, -1.6, cb), -0.4, wb);
+    let eye_dy = mix(mix(7.6 - 5.6 * s.zoom, 5.0 - 3.0 * s.zoom, cb), 3.6, wb);
     s.eye = [x + eye_dx, y + eye_dy, z];
-    cobj_world::HSD_CObjSetInterest(s.cam, &mut Vec3 { x, y, z: mix(1.0, 0.8, wb) });
+    cobj_world::HSD_CObjSetInterest(s.cam, &mut Vec3 { x, y, z: mix(mix(1.0, -1.5, cb), 0.8, wb) });
     cobj_world::HSD_CObjSetEyePosition(s.cam, &mut Vec3 { x: s.eye[0], y: s.eye[1], z: s.eye[2] });
 
     let is_blaster = s.slot == SLOT_MOVES && blaster_idx(s.ck).is_some();
@@ -1691,21 +2167,27 @@ unsafe fn animate_room(s: &mut Room) {
     }
     let cursor = s.cursors[s.slot];
     if s.tray_span.contains(&cursor) {
-        let item = &s.compartments[s.slot][cursor];
-        let spot = SPOTS[cursor % 9];
-        let [cx, cz, ymin, ymax] = item.box4;
-        let ([tx, ty, tz], size, cur_a, _) = item_arc(s, cursor);
         let hand = s.gloves[(s.trip != 0) as usize];
-        if s.trip == 0 {
-            pose(hand, spot[0] - 2.05 + 0.13 * s.pulse.sin(), spot[1] + 2.75, spot[2] + 2.2, 0.28, 0.);
+        if s.slot >= SLOT_PROPS {
+            let spot = cupboard::cubby_spot(cursor % 9);
+            pose(hand, spot[0] - 1.55 + 0.12 * s.pulse.sin(), spot[1] + 0.45, spot[2] + 2.4, 0.28, 0.);
             hsd::HSD_JObjSetRotationZ(hand, -0.45);
         } else {
-            let (sa, ca) = cur_a.sin_cos();
-            let wx = tx + size * (cx * ca + cz * sa);
-            let wz = tz + size * (-cx * sa + cz * ca);
-            let wy_grip = ty + size * (0.25 * ymin + 0.75 * ymax);
-            pose(hand, wx + 1.15, wy_grip, wz + 2.7, 0.32, 0.);
-            hsd::HSD_JObjSetRotationZ(hand, 2.6);
+            let item = &s.compartments[s.slot][cursor];
+            let spot = SPOTS[cursor % 9];
+            let [cx, cz, ymin, ymax] = item.box4;
+            let ([tx, ty, tz], size, cur_a, _) = item_arc(s, cursor);
+            if s.trip == 0 {
+                pose(hand, spot[0] - 2.05 + 0.13 * s.pulse.sin(), spot[1] + 2.75, spot[2] + 2.2, 0.28, 0.);
+                hsd::HSD_JObjSetRotationZ(hand, -0.45);
+            } else {
+                let (sa, ca) = cur_a.sin_cos();
+                let wx = tx + size * (cx * ca + cz * sa);
+                let wz = tz + size * (-cx * sa + cz * ca);
+                let wy_grip = ty + size * (0.25 * ymin + 0.75 * ymax);
+                pose(hand, wx + 1.15, wy_grip, wz + 2.7, 0.32, 0.);
+                hsd::HSD_JObjSetRotationZ(hand, 2.6);
+            }
         }
         hsd::HSD_JObjSetRotationX(hand, 0.);
     }
@@ -1727,11 +2209,16 @@ unsafe extern "C" fn draw(g: *mut HSD_GObj, _: isize) {
             for tree in [s.room, s.base, s.fighter] {
                 show(tree);
             }
+            for &tree in &s.ambient {
+                show(tree);
+            }
             if let Some(gun) = held_gun {
                 show(gun);
             }
-            for idx in s.tray_span.clone() {
-                show(s.bases[idx % 9]);
+            if s.slot < SLOT_PROPS {
+                for idx in s.tray_span.clone() {
+                    show(s.bases[idx % 9]);
+                }
             }
             for &(idx, tree) in &s.tray_models {
                 if Some(idx) != worn {
@@ -1739,8 +2226,45 @@ unsafe extern "C" fn draw(g: *mut HSD_GObj, _: isize) {
                 }
             }
         }
+        let view = (*s.cam).view_mtx;
+        if let Some(cur_props) = s.roster_props.get(&s.fk) {
+            props::render::draw_on_jobj_tree(s.fk, s.fighter, &view, cur_props, s.prop_editor.gizmo(cur_props));
+        }
+        if s.prop_editor.active {
+            if let Some(hit) = s.prop_editor.snap_hit {
+                props::render::draw_snap_reticle(&view, &hit, s.pulse);
+            }
+        }
         toy_box(s);
-        if !s.tray_span.is_empty() && !s.bench.editing && (s.trip == 0 || !s.putting_back || s.trip <= TRIP) {
+        // Draw 3D prop / composite assembly miniatures inside the Prop Cupboard cubbies (always visible!)
+        let cupboard_slot = if s.slot >= SLOT_PROPS { s.slot } else { SLOT_PROPS };
+        let cupboard_cursor = s.cursors[cupboard_slot];
+        let cpage = cupboard_cursor / 9;
+        let citems = &s.compartments[cupboard_slot];
+        let cstart = cpage * 9;
+        let cend = (cstart + 9).min(citems.len());
+        for idx in cstart..cend {
+            let [sx, sy, sz] = cupboard::cubby_spot(idx % 9);
+            let chosen = s.slot == cupboard_slot && cupboard_cursor == idx;
+            let lift = if chosen { 0.22 + 0.08 * s.pulse.sin() } else { 0.0 };
+            let yaw = if chosen { s.pulse * 0.55 } else { cupboard::CUPBOARD_YAW + 0.35 + idx as f32 * 0.5 };
+            match &citems[idx].kind {
+                Kind::Prop { id } => {
+                    if let Some(def) = props::registry::by_id(id) {
+                        props::render::draw_pedestal_prop(def, &view, [sx, sy + lift, sz], 1.10, yaw, [255, 255, 255, 255]);
+                    } else {
+                        props::render::draw_pedestal_custom(id, &view, [sx, sy + lift, sz], 1.10, yaw, [255, 255, 255, 255]);
+                    }
+                }
+                Kind::Assembly { index } => {
+                    if let Some(asm) = s.assemblies.get(*index) {
+                        props::render::draw_assembly_miniature(asm, &view, [sx, sy + lift, sz], 1.12, yaw);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !s.tray_span.is_empty() && !s.bench.editing && !s.prop_editor.active && (s.trip == 0 || !s.putting_back || s.trip <= TRIP) {
             for i in 0..3 {
                 jobj::HSD_JObjDispAll(s.gloves[(s.trip != 0) as usize], null(), gobj::HSD_GObj_80390EB8(i), 0);
             }
@@ -1760,9 +2284,9 @@ fn star(c: &mut Canvas, x: f32, y: f32, r: f32, gold: u32) {
 }
 
 fn paint_move_tabs(ck: usize) -> Box<[u8]> {
-    let mut c = Canvas::new(512., 256., 1.);
+    let mut c = Canvas::new(512., 512., 1.);
     let mut font = Font::new();
-    for (i, title) in CAST_TABS[ck].into_iter().enumerate() {
+    for (i, title) in cast_tabs(ck).into_iter().enumerate() {
         let y = 6. + 60. * i as f32;
         c.round_box(8., y, 236., 54., 11., 0xe4f9ffff, 0x163d6eff, 4.);
         c.round_box(14., y + 6., 224., 42., 7., 0x6de2ffff, 0xffffffd0, 2.);
@@ -1778,6 +2302,20 @@ fn paint_move_tabs(ck: usize) -> Box<[u8]> {
         let twi = measure(&mut font, title, &sti);
         c.text(&mut font, title, 382. - twi / 2., y + 24. - sti.size * 0.52, &sti);
     }
+    // Row 4 (y = 246): PROPS tab in emerald/gold to distinguish from outfits and specials.
+    let y = 6. + 60. * 4.;
+    c.round_box(8., y, 236., 54., 11., 0xe4fff3ff, 0x14583aff, 4.);
+    c.round_box(14., y + 6., 224., 42., 7., 0x5af4b0ff, 0xffffffd0, 2.);
+    let st = TextStyle { bold: 2.0, shear: 0.10, ..TextStyle::plain(31., 0x0c3424ff) };
+    let tw = measure(&mut font, "PROPS", &st);
+    c.text(&mut font, "PROPS", 126. - tw / 2., y + 27. - st.size * 0.52, &st);
+
+    c.round_box(264., y, 236., 48., 10., 0x123828ff, 0x4ef6a8ff, 3.5);
+    c.round_box(270., y + 6., 224., 36., 6., 0x0d261cff, 0, 0.);
+    let sti = TextStyle { bold: 1.5, shear: 0.09, ..TextStyle::plain(28., 0xb8ffe0ff) };
+    let twi = measure(&mut font, "PROPS", &sti);
+    c.text(&mut font, "PROPS", 382. - twi / 2., y + 24. - sti.size * 0.52, &sti);
+
     let pixels = c.tiles().remove(0).0;
     melee_engine::gxbridge::register_host_range(pixels.as_ptr(), pixels.len());
     pixels
@@ -2128,15 +2666,16 @@ unsafe fn toy_box(s: &Room) {
     };
     tab_quad(-2.28, -1.56, 12.46, 13.16, 0., [660., 462., 752., 526.], 1024., 1024.);
     tab_quad(10.06, 10.78, 12.46, 13.16, 0., [762., 462., 854., 526.], 1024., 1024.);
+    // Five spacious Outfit tabs ONLY across the Toy Box lid (HEAD, BACK, BODY, LEGS, SHOES).
     for i in 0..5 {
-        let x0 = -1.48 + i as f32 * 1.23;
-        let x1 = x0 + 1.16;
+        let x0 = -1.46 + i as f32 * 2.30;
+        let x1 = x0 + 2.16;
         let empty = s.compartments[i].is_empty();
         if empty {
             gx::GXSetTevColor(GX_TEVREG0 as _, GXColor { r: 120, g: 115, b: 130, a: 170 });
         }
         let active = i == s.slot;
-        let y1 = if active { 13.38 + 0.10 * s.tray_pop } else { 13.14 };
+        let y1 = if active { 13.48 + 0.10 * s.tray_pop } else { 13.20 };
         let y_uv = 6. + 56. * i as f32;
         let uv = if active { [660., y_uv, 832., y_uv + 54.] } else { [842., y_uv, 1014., y_uv + 46.] };
         tab_quad(x0, x1, 12.44, y1, if active { 0.03 } else { 0. }, uv, 1024., 1024.);
@@ -2144,35 +2683,56 @@ unsafe fn toy_box(s: &Room) {
             gx::GXSetTevColor(GX_TEVREG0 as _, GXColor { r: 255, g: 255, b: 255, a: 255 });
         }
         if s.worn[i].is_some() {
-            tab_quad(x1 - 0.28, x1 + 0.04, y1 - 0.28, y1 + 0.04, 0.07, [874., 468., 926., 520.], 1024., 1024.);
+            tab_quad(x1 - 0.34, x1 + 0.04, y1 - 0.32, y1 + 0.04, 0.07, [874., 468., 926., 520.], 1024., 1024.);
         }
     }
 
-    // Four character-specific Special Move tabs from s.move_tabs (512x256).
+    // Four character-specific Special Move tabs mounted cleanly along the top crown of the FX Workbench!
     if !s.move_tabs.is_empty() {
         let mut mtex: GXTexObj = std::mem::zeroed();
-        gx::GXInitTexObj(&mut mtex, s.move_tabs.as_ptr().cast_mut(), 512, 256, GX_TF_RGBA8 as _, GX_CLAMP as _, GX_CLAMP as _, 0);
+        gx::GXInitTexObj(&mut mtex, s.move_tabs.as_ptr().cast_mut(), 512, 512, GX_TF_RGBA8 as _, GX_CLAMP as _, GX_CLAMP as _, 0);
         gx::GXLoadTexObj(&mut mtex, 0);
         for m in 0..4 {
             let slot = SLOT_MOVES + m;
-            let x0 = 4.86 + m as f32 * 1.28;
-            let x1 = x0 + 1.21;
-            let active = slot == s.slot;
-            let y1 = if active { 13.38 + 0.10 * s.tray_pop } else { 13.14 };
+            let active = slot == s.slot || (s.bench.editing && s.bench.slot == m);
+            let mx0 = wl + 0.25 + m as f32 * 2.20;
+            let mx1 = mx0 + 2.08;
+            let my0 = wy1 - 0.02;
+            let my1 = wy1 + if active { 0.96 + 0.10 * s.tray_pop } else { 0.76 };
+            let mz = wz_top - 0.05;
             let y_uv = 6. + 60. * m as f32;
             let uv = if active { [8., y_uv, 244., y_uv + 54.] } else { [264., y_uv, 500., y_uv + 48.] };
-            tab_quad(x0, x1, 12.44, y1, if active { 0.03 } else { 0. }, uv, 512., 256.);
+            quad_wh(
+                [[mx0, my1, mz], [mx1, my1, mz], [mx1, my0, mz], [mx0, my0, mz]].map(|p| rot_y(p, wp, wa)),
+                uv,
+                512.,
+                512.,
+            );
         }
         gx::GXLoadTexObj(&mut tex, 0);
         for m in 0..4 {
             let slot = SLOT_MOVES + m;
             if s.worn[slot].is_some() {
-                let x1 = 4.86 + m as f32 * 1.28 + 1.21;
-                let y1 = if slot == s.slot { 13.38 + 0.10 * s.tray_pop } else { 13.14 };
-                tab_quad(x1 - 0.28, x1 + 0.04, y1 - 0.28, y1 + 0.04, 0.07, [938., 468., 990., 520.], 1024., 1024.);
+                let active = slot == s.slot || (s.bench.editing && s.bench.slot == m);
+                let mx1 = wl + 0.25 + m as f32 * 2.20 + 2.08;
+                let my1 = wy1 + if active { 0.96 + 0.10 * s.tray_pop } else { 0.76 };
+                let mz = wz_top + 0.02;
+                quad_wh(
+                    [[mx1 - 0.30, my1 + 0.04, mz], [mx1 + 0.04, my1 + 0.04, mz], [mx1 + 0.04, my1 - 0.30, mz], [mx1 - 0.30, my1 - 0.30, mz]]
+                        .map(|p| rot_y(p, wp, wa)),
+                    [938., 468., 990., 520.],
+                    1024.,
+                    1024.,
+                );
             }
         }
     }
+
+    // Fantastical Wooden Prop Cupboard station on the far-right of the bedroom table.
+    let active_shelf = (s.slot >= SLOT_PROPS).then(|| s.slot - SLOT_PROPS);
+    let active_cell = (s.slot >= SLOT_PROPS && !s.prop_editor.active).then(|| s.cursors[s.slot] % 9);
+    cupboard::draw(&s.cupboard_tex, active_shelf, active_cell, s.pulse, s.tray_pop);
+    gx::GXLoadTexObj(&mut tex, 0);
 
     for row in 0..3 {
         let y = SPOTS[3 * row][1] - 0.44;
@@ -2188,12 +2748,14 @@ unsafe fn toy_box(s: &Room) {
         quad([[x, 4.56, -6.55], [x + 1.1, 4.56, -6.55], [x + 1.1, 4.06, -6.18], [x, 4.06, -6.18]], brass);
     }
     let cursor = s.cursors[s.slot];
-    for idx in s.tray_span.clone() {
-        let [x, y, z] = SPOTS[idx % 9];
-        floor(x, y - 0.43, z, 2.1, 2.1, shadow);
-        if cursor == idx {
-            let rr = 2.28 + 0.08 * s.pulse.sin();
-            floor(x, y + 0.05, z, rr, rr, [490., 819., 650., 979.]);
+    if s.slot < SLOT_PROPS {
+        for idx in s.tray_span.clone() {
+            let [x, y, z] = SPOTS[idx % 9];
+            floor(x, y - 0.43, z, 2.1, 2.1, shadow);
+            if cursor == idx {
+                let rr = 2.28 + 0.08 * s.pulse.sin();
+                floor(x, y + 0.05, z, rr, rr, [490., 819., 650., 979.]);
+            }
         }
     }
     if matches!(s.demo, Some(Demo::Landing)) && s.frame < 20. {
@@ -2303,7 +2865,7 @@ unsafe fn toy_box(s: &Room) {
     };
 
     let worn = s.worn[s.slot];
-    if s.slot >= SLOT_MOVES {
+    if s.slot >= SLOT_MOVES && s.slot < SLOT_PROPS {
         let m_slot = s.slot - SLOT_MOVES;
         if m_slot == 0 && blaster_idx(s.ck).is_some() {
             for &(idx, tree) in &s.tray_models {

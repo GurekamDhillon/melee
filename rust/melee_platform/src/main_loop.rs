@@ -7,10 +7,11 @@
 //! [`PadSystem`] handed to [`Game::tick`]; the platform never reads pads behind its back.
 use crate::pad_read::PadSystem;
 use crate::plog;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::{Fullscreen, Window, WindowId};
@@ -23,6 +24,52 @@ pub const MAX_CATCH_UP: u32 = 5;
 pub const LOAD_TICK: Duration = Duration::from_millis(50);
 /// A paced loop runs a tick due within this much at once instead of sleeping up to it (see `about_to_wait`).
 const EARLY_TICK: Duration = Duration::from_micros(1500);
+
+/// Lightweight mouse cursor & left-click snapshot in 4:3 GX viewport NDC (`[-1, 1]`, `+Y` up)
+/// used by the Toy Box surface-snap editor. Completely decoupled from game simulation / rollback.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MouseSnap {
+    pub ndc_x: f32,
+    pub ndc_y: f32,
+    pub moved: bool,
+    pub left_clicked: bool,
+}
+
+static MOUSE_NDC_X: AtomicU32 = AtomicU32::new(0);
+static MOUSE_NDC_Y: AtomicU32 = AtomicU32::new(0);
+static MOUSE_MOVED: AtomicBool = AtomicBool::new(false);
+static MOUSE_LEFT_CLICK: AtomicBool = AtomicBool::new(false);
+
+fn record_cursor_pos(px: f64, py: f64, win_w: f64, win_h: f64) {
+    if win_w <= 1.0 || win_h <= 1.0 {
+        return;
+    }
+    // Map physical window coordinates into the centered 4:3 GX viewport (matching wgpu letterbox/pillarbox).
+    let target_aspect = 4.0 / 3.0;
+    let win_aspect = win_w / win_h;
+    let (vp_x, vp_y, vp_w, vp_h) = if win_aspect > target_aspect {
+        let w = win_h * target_aspect;
+        ((win_w - w) * 0.5, 0.0, w, win_h)
+    } else {
+        let h = win_w / target_aspect;
+        (0.0, (win_h - h) * 0.5, win_w, h)
+    };
+    let nx = (((px - vp_x) / vp_w) * 2.0 - 1.0).clamp(-1.5, 1.5) as f32;
+    let ny = (1.0 - ((py - vp_y) / vp_h) * 2.0).clamp(-1.5, 1.5) as f32;
+    MOUSE_NDC_X.store(nx.to_bits(), Ordering::Relaxed);
+    MOUSE_NDC_Y.store(ny.to_bits(), Ordering::Relaxed);
+    MOUSE_MOVED.store(true, Ordering::Relaxed);
+}
+
+/// Poll and consume the latest mouse pointer NDC and left-click edge for the Toy Box editor.
+pub fn poll_mouse_snap() -> MouseSnap {
+    MouseSnap {
+        ndc_x: f32::from_bits(MOUSE_NDC_X.load(Ordering::Relaxed)),
+        ndc_y: f32::from_bits(MOUSE_NDC_Y.load(Ordering::Relaxed)),
+        moved: MOUSE_MOVED.swap(false, Ordering::Relaxed),
+        left_clicked: MOUSE_LEFT_CLICK.swap(false, Ordering::Relaxed),
+    }
+}
 
 /// What the platform drives.
 pub trait Game {
@@ -1107,10 +1154,21 @@ impl<G: Game> ApplicationHandler for App<G> {
                     crate::yougame::focus_lost();
                 }
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, .. } if crate::yougame::embedded() => {
-                // a child window does not take the keyboard by itself: a click into the box does
+            WindowEvent::CursorMoved { position, .. } => {
                 if let Some(w) = self.window.as_ref() {
-                    ygwin::focus(w, true);
+                    let sz = w.inner_size();
+                    record_cursor_pos(position.x, position.y, sz.width as f64, sz.height as f64);
+                }
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => {
+                if button == MouseButton::Left {
+                    MOUSE_LEFT_CLICK.store(true, Ordering::Relaxed);
+                }
+                if crate::yougame::embedded() {
+                    // a child window does not take the keyboard by itself: a click into the box does
+                    if let Some(w) = self.window.as_ref() {
+                        ygwin::focus(w, true);
+                    }
                 }
             }
             WindowEvent::ModifiersChanged(m) => self.mods = m.state(),

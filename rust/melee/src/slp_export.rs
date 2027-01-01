@@ -471,7 +471,7 @@ pub fn check_workshop() -> Result<(), String> {
     crate::skin_exchange::check_workshop_link(&blue, &green)?;
     let invalid = payload(&format!("FX1:{}", "61".repeat(8193)));
     let fallback = format!("{}:,,,,", first.replace("d434", "d404"));
-    let msg = SkinsMsg { version: 2, port: 1, character: 2, colour: 0, skin: None, mix: [7, 0, 0, 0, 0], fx: Some(green.clone()) };
+    let msg = SkinsMsg { version: 2, port: 1, character: 2, colour: 0, skin: None, mix: [7, 0, 0, 0, 0], fx: Some(green.clone()), props: None };
     let wire = msg.encode();
     if SkinsMsg::decode(&wire) != Some(msg.clone())
         || SkinsMsg::decode(&wire[..wire.len() - 1]).is_none_or(|m| m.fx.is_some() || m.mix != msg.mix) {

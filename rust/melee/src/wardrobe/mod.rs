@@ -91,7 +91,7 @@ impl Made {
         let fighter = main_of(usize::try_from(skins_host::ck_to_fk(ck)).ok()?);
         let line = |slot: Slot| {
             let post = posts[slot as usize] as i64;
-            TABLE.lines.iter().position(|l| l.post == post).filter(|_| TABLE.post_has(post, fighter, slot))
+            TABLE.lines.iter().position(|l| post > 0 && l.post == post).filter(|_| TABLE.post_has(post, fighter, slot))
         };
         Some(Made { port, fighter, mix: Slot::ALL.map(line) }).filter(|m| m.mix != Mix::default())
     }
@@ -283,7 +283,7 @@ impl Closet {
     /// The outfits of a mix that aren't here.
     fn lacks(&self, m: &Made) -> Vec<SkinSource> {
         let gone: BTreeSet<_> = m.mix.iter().zip(self.worn(m.fighter, &m.mix)).filter(|x| x.1.is_none()).filter_map(|x| *x.0).collect();
-        gone.into_iter().filter_map(|line| source(line, m.fighter)).collect()
+        gone.into_iter().filter_map(|line| source(line, m.fighter)).filter(|src| !src.is_local()).collect()
     }
 
     /// The costume that a mix is, among those of its character (`rows`, by their keys). Some(None): it gets none. None: it is still on

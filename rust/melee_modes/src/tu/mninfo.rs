@@ -20,34 +20,6 @@ pub const MenuInput_Back: _MenuInput = 32;
 pub type bool_0 = ::core::ffi::c_int;
 pub type _MenuInput = ::core::ffi::c_int;
 
-#[derive(Copy, Clone)]
-#[repr(C)]
-pub struct MnInfoDataLayout {
-    pub anim: AnimLoopSettings,
-    pub sis_ids: [u32_0; 4],
-    pub date_format: [::core::ffi::c_char; 12],
-    pub time_format: [::core::ffi::c_char; 12],
-    pub assert_report: [::core::ffi::c_char; 24],
-    pub assert_file: [::core::ffi::c_char; 12],
-    pub assert_expr: [::core::ffi::c_char; 12],
-    pub top_joint: [::core::ffi::c_char; 24],
-    pub top_animjoint: [::core::ffi::c_char; 28],
-    pub top_matanim_joint: [::core::ffi::c_char; 32],
-    pub top_shapeanim_joint: [::core::ffi::c_char; 40],
-}
-melee_core::gc_layout!(MnInfoDataLayout, "MnInfoDataLayout", size 0xE0, align 4, [
-    anim @ 0x0: 12 "AnimLoopSettings",
-    sis_ids @ 0xC: 16 "[u32_0; 4]",
-    date_format @ 0x1C: 12 "[c_char; 12]",
-    time_format @ 0x28: 12 "[c_char; 12]",
-    assert_report @ 0x34: 24 "[c_char; 24]",
-    assert_file @ 0x4C: 12 "[c_char; 12]",
-    assert_expr @ 0x58: 12 "[c_char; 12]",
-    top_joint @ 0x64: 24 "[c_char; 24]",
-    top_animjoint @ 0x7C: 28 "[c_char; 28]",
-    top_matanim_joint @ 0x98: 32 "[c_char; 32]",
-    top_shapeanim_joint @ 0xB8: 40 "[c_char; 40]",
-]);
 
 #[inline]
 pub unsafe extern "C" fn HSD_GObjGetUserData(
@@ -174,98 +146,8 @@ pub unsafe extern "C" fn mnInfo_80251AFC() {
         i += 1;
     }
 }
-pub static mut mnInfo_803EFC08: [AnimLoopSettings; 18] = [
-    AnimLoopSettings {
-        start_frame: 0.0f32,
-        end_frame: 199.0f32,
-        loop_frame: 0.0f32,
-    },
-    AnimLoopSettings {
-        start_frame: 1.8e-42f32,
-        end_frame: 1.802e-42f32,
-        loop_frame: 1.803e-42f32,
-    },
-    AnimLoopSettings {
-        start_frame: 1.805e-42f32,
-        end_frame: 2.1092525e-16f32,
-        loop_frame: 1.379729e31f32,
-    },
-    AnimLoopSettings {
-        start_frame: 0.0f32,
-        end_frame: 2.109659e-16f32,
-        loop_frame: 1.4748028e31f32,
-    },
-    AnimLoopSettings {
-        start_frame: 0.0f32,
-        end_frame: 225.43028f32,
-        loop_frame: 5.083402e31f32,
-    },
-    AnimLoopSettings {
-        start_frame: 5.085142e31f32,
-        end_frame: 7.153577e22f32,
-        loop_frame: 2.817505e20f32,
-    },
-    AnimLoopSettings {
-        start_frame: 6.162976e-33f32,
-        end_frame: 4.6115556e27f32,
-        loop_frame: 2.8237532e23f32,
-    },
-    AnimLoopSettings {
-        start_frame: 0.0f32,
-        end_frame: 3.0854143e32f32,
-        loop_frame: 1.6456562e19f32,
-    },
-    AnimLoopSettings {
-        start_frame: 1.4757395e20f32,
-        end_frame: 2.405757e8f32,
-        loop_frame: 2.6912729e20f32,
-    },
-    AnimLoopSettings {
-        start_frame: 7.3738955e28f32,
-        end_frame: 1.5307577e19f32,
-        loop_frame: 1.6892836e19f32,
-    },
-    AnimLoopSettings {
-        start_frame: 1.8878586e28f32,
-        end_frame: 2.405757e8f32,
-        loop_frame: 2.6912729e20f32,
-    },
-    AnimLoopSettings {
-        start_frame: 7.3738955e28f32,
-        end_frame: 1.5307577e19f32,
-        loop_frame: 1.6244036e19f32,
-    },
-    AnimLoopSettings {
-        start_frame: 4.5346362e27f32,
-        end_frame: 1.8878586e28f32,
-        loop_frame: 2.405757e8f32,
-    },
-    AnimLoopSettings {
-        start_frame: 2.6912729e20f32,
-        end_frame: 7.3738955e28f32,
-        loop_frame: 1.5307577e19f32,
-    },
-    AnimLoopSettings {
-        start_frame: 1.710508e19f32,
-        end_frame: 2.7487011e20f32,
-        loop_frame: 1.6892836e19f32,
-    },
-    AnimLoopSettings {
-        start_frame: 1.8878586e28f32,
-        end_frame: 2.405757e8f32,
-        loop_frame: 2.6912729e20f32,
-    },
-    AnimLoopSettings {
-        start_frame: 7.3738955e28f32,
-        end_frame: 1.5307577e19f32,
-        loop_frame: 1.7539375e19f32,
-    },
-    AnimLoopSettings {
-        start_frame: 2.8395941e29f32,
-        end_frame: 1.7935375e25f32,
-        loop_frame: 7.2243537e28f32,
-    },
-];
+/// The first 12 bytes of the C's `MnInfoDataLayout`; the strings after them are at their uses.
+pub static mut mnInfo_803EFC08: AnimLoopSettings = AnimLoopSettings { start_frame: 0.0, end_frame: 199.0, loop_frame: 0.0 };
 pub static mut gap_07_803EFCE0_data: [::core::ffi::c_char; 8] = unsafe {
     ::core::mem::transmute::<[u8; 8], [::core::ffi::c_char; 8]>(*b"\0\0\0\0\0\0\0\0")
 };
@@ -293,13 +175,9 @@ pub unsafe extern "C" fn mnInfo_80251D58(
     let mut slot: *mut *mut HSD_Text = ::core::ptr::null_mut::<*mut HSD_Text>();
     let mut text: *mut HSD_Text = ::core::ptr::null_mut::<HSD_Text>();
     let mut data: *mut MnInfoData = ::core::ptr::null_mut::<MnInfoData>();
-    let mut layout: *mut MnInfoDataLayout = ::core::ptr::null_mut::<MnInfoDataLayout>();
     data = (*arg0).user_data as *mut MnInfoData;
-    layout = &raw mut mnInfo_803EFC08 as *mut AnimLoopSettings as *mut MnInfoDataLayout;
-    slot = (data as *mut u8_0)
-        .offset((arg1 as ::core::ffi::c_int * 4 as ::core::ffi::c_int) as isize)
-        as *mut *mut HSD_Text;
-    slot = slot.offset(2 as ::core::ffi::c_int as isize);
+    // (the C: data + arg1 * 4, then += 2, which counts 4-byte pointers)
+    slot = &raw mut (*data).left_column[arg1 as usize];
     if !(*slot).is_null() {
         HSD_SisLib_803A5CC4((*data).left_column[arg1 as usize]);
     }
@@ -344,11 +222,11 @@ pub unsafe extern "C" fn mnInfo_80251D58(
         sp18.day as u32_0,
     );
     if lbLang_IsSavedLanguageUS() != 0 as ::core::ffi::c_int {
-        HSD_SisLib_803A6B98(text, 0.0f32, 0.0f32, &raw mut (*layout).date_format as *mut ::core::ffi::c_char, &[(&raw mut sp24 as *mut ::core::ffi::c_char) as usize, (&raw mut sp20 as *mut ::core::ffi::c_char) as usize, (&raw mut sp34 as *mut ::core::ffi::c_char) as usize]);
+        HSD_SisLib_803A6B98(text, 0.0f32, 0.0f32, c"%s.%s.%s".as_ptr() as *mut ::core::ffi::c_char, &[(&raw mut sp24 as *mut ::core::ffi::c_char) as usize, (&raw mut sp20 as *mut ::core::ffi::c_char) as usize, (&raw mut sp34 as *mut ::core::ffi::c_char) as usize]);
     } else {
-        HSD_SisLib_803A6B98(text, 0.0f32, 0.0f32, &raw mut (*layout).date_format as *mut ::core::ffi::c_char, &[(&raw mut sp34 as *mut ::core::ffi::c_char) as usize, (&raw mut sp24 as *mut ::core::ffi::c_char) as usize, (&raw mut sp20 as *mut ::core::ffi::c_char) as usize]);
+        HSD_SisLib_803A6B98(text, 0.0f32, 0.0f32, c"%s.%s.%s".as_ptr() as *mut ::core::ffi::c_char, &[(&raw mut sp34 as *mut ::core::ffi::c_char) as usize, (&raw mut sp24 as *mut ::core::ffi::c_char) as usize, (&raw mut sp20 as *mut ::core::ffi::c_char) as usize]);
     }
-    return HSD_SisLib_803A6B98(text, 0.0f32, 40.0f32, &raw mut (*layout).time_format as *mut ::core::ffi::c_char, &[(&raw mut sp30 as *mut ::core::ffi::c_char) as usize, (&raw mut sp2C as *mut ::core::ffi::c_char) as usize, (&raw mut sp28 as *mut ::core::ffi::c_char) as usize]) as s32;
+    return HSD_SisLib_803A6B98(text, 0.0f32, 40.0f32, c"%s:%s:%s".as_ptr() as *mut ::core::ffi::c_char, &[(&raw mut sp30 as *mut ::core::ffi::c_char) as usize, (&raw mut sp2C as *mut ::core::ffi::c_char) as usize, (&raw mut sp28 as *mut ::core::ffi::c_char) as usize]) as s32;
 }
 pub unsafe extern "C" fn mnInfo_80251F04(
     mut arg0: *mut mnInfo_GObj,
@@ -362,10 +240,8 @@ pub unsafe extern "C" fn mnInfo_80251F04(
     let mut text: *mut HSD_Text = ::core::ptr::null_mut::<HSD_Text>();
     let mut data: *mut MnInfoData = ::core::ptr::null_mut::<MnInfoData>();
     data = (*arg0).user_data as *mut MnInfoData;
-    slot = (data as *mut u8_0)
-        .offset((arg1 as ::core::ffi::c_int * 4 as ::core::ffi::c_int) as isize)
-        as *mut *mut HSD_Text;
-    slot = slot.offset(6 as ::core::ffi::c_int as isize);
+    // (the C: data + arg1 * 4, then += 6, which counts 4-byte pointers)
+    slot = &raw mut (*data).right_column[arg1 as usize];
     if !(*slot).is_null() {
         HSD_SisLib_803A5CC4((*data).right_column[arg1 as usize]);
     }
@@ -526,7 +402,7 @@ pub unsafe extern "C" fn mnInfo_802522B8(mut gobj: *mut HSD_GObj) {
     }
     mn_8022ED6C(
         jobj as *mut HSD_JObj,
-        &raw mut mnInfo_803EFC08 as *mut AnimLoopSettings,
+        &raw mut mnInfo_803EFC08,
     );
 }
 pub unsafe extern "C" fn fn_802523B8(mut gobj: *mut HSD_GObj) {
@@ -589,7 +465,7 @@ pub unsafe extern "C" fn fn_802523D8_inline(
         }
         mn_8022ED6C(
             jobj as *mut HSD_JObj,
-            &raw mut mnInfo_803EFC08 as *mut AnimLoopSettings,
+            &raw mut mnInfo_803EFC08,
         );
     };
 }
@@ -734,10 +610,6 @@ pub unsafe extern "C" fn mnInfo_80252758() -> s32 {
     let mut gobj: *mut HSD_GObj = ::core::ptr::null_mut::<HSD_GObj>();
     let mut archive: *mut HSD_Archive = ::core::ptr::null_mut::<HSD_Archive>();
     let mut model: *mut StaticModelDesc = &raw mut mnInfo_804A0958;
-    let mut layout: *mut MnInfoDataLayout = &raw mut mnInfo_803EFC08
-        as *mut AnimLoopSettings as *mut MnInfoDataLayout;
-    let mut top_joint: *mut ::core::ffi::c_char = &raw mut (*layout).top_joint
-        as *mut ::core::ffi::c_char;
     let mut animjoint: *mut *mut HSD_AnimJoint = &raw mut (*model).animjoint;
     let mut _pad: [::core::ffi::c_uchar; 8] = [0; 8];
     mn_804D6BC8.cooldown = 5 as u16_0;
@@ -745,18 +617,18 @@ pub unsafe extern "C" fn mnInfo_80252758() -> s32 {
     mn_804A04F0.cur_menu = 0x1d as MenuKind8;
     mn_804A04F0.hovered_selection = 0 as u16_0;
     archive = mn_804D6BB8;
-    lbArchive_LoadSections(archive, &raw mut (*model).joint as *mut *mut ::core::ffi::c_void, &[(top_joint) as usize, (animjoint) as usize, (&raw mut (*layout).top_animjoint as *mut ::core::ffi::c_char) as usize, (&raw mut (*model).matanim_joint) as usize, (&raw mut (*layout).top_matanim_joint as *mut ::core::ffi::c_char) as usize, (&raw mut (*model).shapeanim_joint) as usize, (&raw mut (*layout).top_shapeanim_joint as *mut ::core::ffi::c_char) as usize, (0 as ::core::ffi::c_int) as usize]);
+    lbArchive_LoadSections(archive, &raw mut (*model).joint as *mut *mut ::core::ffi::c_void, &[(c"MenMainConCo_Top_joint".as_ptr()) as usize, (animjoint) as usize, (c"MenMainConCo_Top_animjoint".as_ptr() as *mut ::core::ffi::c_char) as usize, (&raw mut (*model).matanim_joint) as usize, (c"MenMainConCo_Top_matanim_joint".as_ptr() as *mut ::core::ffi::c_char) as usize, (&raw mut (*model).shapeanim_joint) as usize, (c"MenMainConCo_Top_shapeanim_joint".as_ptr() as *mut ::core::ffi::c_char) as usize, (0 as ::core::ffi::c_int) as usize]);
     mnInfo_80251AFC();
     gobj = GObj_Create(6 as u16_0, 7 as u8_0, 0x80 as u8_0);
     mnInfo_804D6C78 = gobj;
     user_data = HSD_MemAlloc(::core::mem::size_of::<MnInfoData>() as ssize_t)
         as *mut MnInfoData;
     if user_data.is_null() {
-        OSReport(&raw mut (*layout).assert_report as *mut ::core::ffi::c_char, &[]);
+        OSReport(c"Can't get user_data.\n".as_ptr() as *mut ::core::ffi::c_char, &[]);
         __assert(
-            &raw mut (*layout).assert_file as *mut ::core::ffi::c_char,
+            c"mninfo.c".as_ptr() as *mut ::core::ffi::c_char,
             0x267 as u32_0,
-            &raw mut (*layout).assert_expr as *mut ::core::ffi::c_char,
+            c"user_data".as_ptr() as *mut ::core::ffi::c_char,
         );
     }
     mnInfo_80252720(user_data);

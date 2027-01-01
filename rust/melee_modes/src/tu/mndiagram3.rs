@@ -160,9 +160,9 @@ rw pub mnDiagram3_803EEC4C: mnDiagram3_StatTable  = mnDiagram3_StatTable {
         0x7b as ::core::ffi::c_int as u16,
     ],
 };
-rw pub MenMainConB3_Top: StaticModelDesc = unsafe {core::mem::zeroed()};
-rw pub MenMainCursorB3_Top: StaticModelDesc = unsafe {core::mem::zeroed()};
 }
+// the models mnDiagram_Init loads, not private copies
+pub use super::mndiagram::{MenMainConB3_Top, MenMainCursorB3_Top};
 pub unsafe fn Menu_GetAllInputs()->u64 { melee_core::ct!("Menu_GetAllInputs"); mn_804A04F0.buttons=mn_80229624(4) as u64;mn_804A04F0.buttons }
 
 pub unsafe extern "C" fn mnDiagram3_PopulateRankings(mut gobj: *mut HSD_GObj) {

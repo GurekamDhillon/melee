@@ -14,8 +14,8 @@ use core::ptr::{addr_of_mut, null_mut};
 
 use melee_types::{
     GObj_RenderFunc, HSD_AnimJoint, HSD_Archive, HSD_CObj, HSD_GObj, HSD_GObjEvent, HSD_GObjProc, HSD_JObj,
-    HSD_MObj, HSD_MatAnimJoint, HSD_PadStatus, HSD_SObj, HSD_ShapeAnimJoint, HSD_TObj, HSD_Text, HSD_Joint,
-    MenuFlow, MenuInputState, StaticModelDesc, Vec3, _HSD_RectS16, _Scissor, gmMainLib_8046B0F0_t,
+    HSD_MObj, HSD_MatAnimJoint, HSD_SObj, HSD_ShapeAnimJoint, HSD_TObj, HSD_Text, HSD_Joint,
+    MenuFlow, MenuInputState, StaticModelDesc, Vec3, _HSD_RectS16, _Scissor,
 };
 
 use super::hsd::{jobj_child, jobj_next, sfxBack, sfxMove};
@@ -119,12 +119,10 @@ crate::globals! {
     rw pub mnGallery_804A0BB0: StaticModelDesc = StaticModelDesc { joint: null_mut(), animjoint: null_mut(), matanim_joint: null_mut(), shapeanim_joint: null_mut() };
     rw pub mnGallery_804D6C88: *mut HSD_GObj = null_mut();
     rw pub rate_table: *mut u32 = null_mut();
-    // ---- defined by other TUs (placeholders until they are ported)
-    /// baselib/controller.c
-    rw pub HSD_PadCopyStatus: [HSD_PadStatus; 4] = unsafe { core::mem::zeroed() };
-    /// gm/gmmain_lib.c
-    rw pub gmMainLib_8046B0F0: gmMainLib_8046B0F0_t = unsafe { core::mem::zeroed() };
 }
+// the live pads and reset state: with private zeroed copies no button ended a film
+use super::gmmain_lib::gmMainLib_8046B0F0;
+use melee_runtime::tu::controller::HSD_PadCopyStatus;
 
 #[inline]
 unsafe fn get_804d6c88(g: *mut HSD_GObj) -> *mut mnGallery_804D6C88_userdata {

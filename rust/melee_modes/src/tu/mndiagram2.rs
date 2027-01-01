@@ -83,8 +83,9 @@ pub use super::mnmain::{mn_804A04F0};
 pub use melee_runtime::tu::gobj_native::{HSD_GObj_804D783C, HSD_GObj_JObjKind};
 // menuguard: the menu state is mnmain's and gobj.c's, not a private copy (a NULL mn_804D6BB8 faulted the Event menu)
 pub use melee_runtime::tu::gobj_native::{HSD_GObj_CurrentInvokedProc};
+// the models mnDiagram_Init loads (a private zeroed copy panicked the page on L/R)
+pub use super::mndiagram::MenMainConB2_Top;
 crate::globals! {
-rw pub MenMainConB2_Top: StaticModelDesc = unsafe { core::mem::zeroed() };
 rw pub mnDiagram2_804D4FB8: GXColor  = GXColor {
     r: 0 as u8,
     g: 0 as u8,
@@ -1099,7 +1100,7 @@ pub unsafe extern "C" fn mnDiagram2_Think(mut gobj: *mut HSD_GObj) {
             );
             (*proc_0).set_flags_3(HSD_GObj_804D783C as u8 as u8);
             HSD_JObjSetFlagsAll(
-                *(data as *mut *mut HSD_JObj).offset(4 as i32 as isize),
+                (*data).x10, // (the C: ((HSD_JObj**) data)[4])
                 JOBJ_HIDDEN as u32,
             );
             if !(*data).header_text.is_null() {
@@ -1203,9 +1204,10 @@ pub unsafe extern "C" fn mnDiagram2_Create(mut arg0: i32) {
     );
     offset = 0 as i32;
     i = offset;
-    cursor = (user_data as *mut *mut HSD_JObj).offset(i as isize);
+    // (the C: (HSD_JObj**) user_data + 2, which counts 4-byte pointers)
+    cursor = &raw mut (*user_data).x8 as *mut *mut HSD_JObj;
     loop {
-        lb_80011E24(jobj as *mut HSD_JObj, cursor.offset(2 as i32 as isize), &[Va::I32(i), Va::I32(-(1 as i32))]);
+        lb_80011E24(jobj as *mut HSD_JObj, cursor, &[Va::I32(i), Va::I32(-(1 as i32))]);
         i += 1;
         cursor = cursor.offset(1);
         if !(i < 15 as i32) {

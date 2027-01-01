@@ -8,7 +8,7 @@ use melee_types::*;
 /// One static for the world and mode crates (it used to be two copies; the engine sets the canonical one).
 pub use melee_world::gmmain::gmMainLib_804D3EE0;
 /// gm_1884.c `/* 473814 */ CssSubStruct gm_80473814`.
-pub static mut gm_80473814: CssSubStruct = unsafe { core::mem::zeroed() };
+pub use super::gm_1884::gm_80473814;
 
 /// gmapproach.c `UNK_T gmVsMelee_ApproachData[2]` (scene data of the approach screen).
 pub static mut gmVsMelee_ApproachData: [*mut core::ffi::c_void; 2] = [null_mut(); 2];

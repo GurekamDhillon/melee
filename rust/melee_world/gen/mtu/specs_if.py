@@ -422,7 +422,6 @@ SPECS["ifmagnify"] = dict(
          "Ground_801C0604": _gcol_ret(0), "Ground_801C0618": _gcol_ret(2), "Ground_801C062C": _gcol_ret(6),
          "Ground_801C0640": _gcol_ret(8), "Ground_801C0654": _gcol_ret(3), "Ground_801C0668": _gcol_ret(5),
          "Ground_801C067C": _gcol_ret(7), "Ground_801C0690": _gcol_ret(1), "Ground_801C06A4": _gcol_ret(4),
-         "View_AspectBits": ("view_bits()", "super::view_bits()"),
          "Camera_80030A50": ("((fv() & 1) ? &P_HSD_GObj[0] : 0)", "if fv() & 1 != 0 { &raw mut P_HSD_GObj[0] } else { null_mut() }"),
          "gm_80160968": ("rcol()", "super::rcol()"),
          "Player_GetEntity": ("((fv() & 3) == 0 ? 0 : &P_HSD_GObj[1 + fv() % 5])",
@@ -447,8 +446,7 @@ SPECS["ifmagnify"] = dict(
     custom_stubs={"lbArchive_LoadSections": sections_stub(
         "lbArchive_LoadSections", ("HSD_Archive*", "T(PI(a0));", "*mut HSD_Archive", "t(pi(a0));"),
         {"lupe": ("PMDL", "&raw mut super::PMDL")}), "lb_80011E24": jobjs_stub()},
-    ops=[dict(name="ifMagnify_ViewAspect"),
-         dict(name="ifMagnify_VisualOffscreen", args=["p:HSD_GObj"]),
+    ops=[dict(name="ifMagnify_VisualOffscreen", args=["p:HSD_GObj"]),
          "ifMagnify_IsHUDVisible",
          dict(name="ifMagnify_GetPlayerColor", args=[("raw", "&GCOL[0]", "&raw mut GCOL[0]"), "i:6"]),
          dict(name="ifMagnify_802FB6E8", args=["i:6"]),

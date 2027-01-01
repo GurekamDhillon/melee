@@ -757,7 +757,6 @@ nodef Ui_RetailHidden melee_world/tu/ifcoget.rs 1
 nodef Ui_RetailHidden melee_world/tu/ifhazard.rs 1
 nodef GXGetTexBufferSize melee_world/tu/ifmagnify.rs 1
 nodef Ui_RetailHidden melee_world/tu/ifmagnify.rs 1
-nodef View_AspectBits melee_world/tu/ifmagnify.rs 1
 nodef Wb_RenderActive melee_world/tu/ifmagnify.rs 1
 nodef Mex_Enabled melee_world/tu/ifnametag.rs 1
 nodef Ui_RetailHidden melee_world/tu/ifnametag.rs 1

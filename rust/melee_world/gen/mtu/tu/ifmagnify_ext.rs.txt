@@ -66,7 +66,6 @@ pub mod ext {
     fn Stage_GetCamBoundsRightOffset() -> f32;
     fn Stage_GetCamBoundsTopOffset() -> f32;
     fn Ui_RetailHidden(a0: i32) -> i32;
-    fn View_AspectBits() -> i32;
     fn Wb_RenderActive() -> i32;
     fn atan2f(a0: f32, a1: f32) -> f32;
     fn ftDrawCommon_80080C28(a0: *mut HSD_GObj, a1: i32);

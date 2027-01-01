@@ -144,9 +144,9 @@ The engine's is 1.778752: CObjLoad marks every perspective CObj `view_auto` (TAR
 HSD_CObjGetProjectionType -> HSD_CObjUpdateView sets the aspect to authored x window scale. So the jumbotron's
 logic depended on the PC window's shape. That is also an online desync between players with different windows.
 
-Fix: grStadium_801D32D0 projects inside `HSD_CObjWithAuthoredView` (melee_runtime tu/cobj.rs: the auto view off and
-the authored aspect for the call, then restored). Rendering is unchanged. A replay's widescreen code still applies: it
-changes the authored aspect in CObjLoad, as the console's CObjLoad hook does.
+Fix: grStadium_801D32D0 projects inside `HSD_CObjWithAspect` (melee_runtime tu/cobj.rs: the auto view off and
+the authored aspect for the call, then restored). Rendering is unchanged. A replay's widescreen code still applies here,
+to the logic only (`cobj::logic_aspect`, what the console's CObjLoad hook makes of the aspect).
 
 **marth9-jigglypuff9_ps_items** (5412) and **mario9-pikachu9_ps_pokeball** (2997) match after the same fix. Marth's
 first item difference (slippi 5371, `x70_nudge` sign of two stacked items, it_80271D2C) follows a frame whose draw

@@ -102,7 +102,6 @@ pub mod ext {
     pub fn HSD_CObjEraseScreen(cobj: *mut HSD_CObj, enable_color: s32, enable_alpha: s32, enable_depth: s32) {
         match unsafe { HSD_COBJERASESCREEN } { Some(f) => f(cobj, enable_color, enable_alpha, enable_depth), None => { unsafe { melee_runtime::tu::cobj::HSD_CObjEraseScreen(cobj as _, enable_color as _, enable_alpha as _, enable_depth as _); } return; } }
     }
-    hook_or!(HSD_COBJGETAUTHOREDASPECT, HSD_CObjGetAuthoredAspect, (cobj: *mut HSD_CObj) -> f32, |cobj: *mut HSD_CObj| unsafe { melee_runtime::tu::cobj_world::HSD_CObjGetAuthoredAspect(cobj as _) as _ });
     hook_or!(HSD_COBJGETEYEPOSITION, HSD_CObjGetEyePosition, (cobj: *mut HSD_CObj, cam_pos: *mut Vec3), |cobj: *mut HSD_CObj, cam_pos: *mut Vec3| { unsafe { melee_runtime::tu::cobj_world::HSD_CObjGetEyePosition(cobj as _, cam_pos as _); } });
     pub static mut HSD_COBJGETFAR: Option<fn(*mut HSD_CObj) -> f32> = None;
     #[allow(non_snake_case)]
@@ -834,11 +833,6 @@ pub unsafe fn grIzumi_801CCD98() -> *mut HSD_GObj {
     gobj
 }
 
-/// TARGET_PC: how much wider than its authored aspect the present draws the match (view.rs `present_widen`; None: 1).
-/// The mirror's camera and its texture projection take it, so the reflection reaches the edges of a widescreen picture
-/// (the renderer does not widen render-to-texture draws). Drawing only.
-pub static mut REFLECT_WIDEN: Option<fn() -> f32> = None;
-
 pub unsafe extern "C" fn grIzumi_801CCEA0(gobj: *mut HSD_GObj, _renderpass: isize) {
     melee_core::ct!("grIzumi_801CCEA0");
     melee_core::referee_native!(grIzumi_801CCEA0, [R(gobj, "HSD_GObj"), I(_renderpass)], v, grIzumi_801CCEA0(gobj, _renderpass)); // referee: entry hook (gen_entry_hooks.py)
@@ -858,12 +852,20 @@ pub unsafe extern "C" fn grIzumi_801CCEA0(gobj: *mut HSD_GObj, _renderpass: isiz
             if !src.is_null() {
                 ext::HSD_CObjSetNear(dst, ext::HSD_CObjGetNear(src));
                 ext::HSD_CObjSetFar(dst, ext::HSD_CObjGetFar(src));
-                ext::HSD_CObjSetFov(dst, ext::HSD_CObjGetFov(src));
-                ext::HSD_CObjSetAspect(dst, ext::HSD_CObjGetAuthoredAspect(src) * REFLECT_WIDEN.map_or(1.0, |f| f()));
+                // PORT: the mirror shows what the picture's own camera sees (a director's, fn_800301D0)
+                let pose = super::camera::present_pose(src);
+                ext::HSD_CObjSetFov(dst, pose.map_or(ext::HSD_CObjGetFov(src), |p| p.fov));
+                ext::HSD_CObjSetAspect(dst, (*src).view_authored_aspect);
                 ext::HSD_CObjGetEyePosition(src, &mut vec);
+                if let Some(p) = pose {
+                    vec = Vec3 { x: p.eye[0], y: p.eye[1], z: p.eye[2] };
+                }
                 vec.y = -vec.y;
                 ext::HSD_CObjSetEyePosition(dst, &mut vec);
                 ext::HSD_CObjGetInterest(src, &mut vec);
+                if let Some(p) = pose {
+                    vec = Vec3 { x: p.interest[0], y: p.interest[1], z: p.interest[2] };
+                }
                 vec.y = -vec.y;
                 ext::HSD_CObjSetInterest(dst, &mut vec);
             }

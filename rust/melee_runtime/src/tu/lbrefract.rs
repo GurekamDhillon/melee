@@ -104,9 +104,11 @@ pub struct RefractState {
     pub imagedesc: *mut HSD_ImageDesc,
     pub tobj_list: *mut *mut HSD_TObj,
     pub texture_mtx: Mtx,
+    /// TARGET_PC: the camera's `HSD_CObjViewScale`.
+    pub view_scale: f32,
 }
 pub static mut lbl_804336D0: RefractState =
-    RefractState { refractionUserCount: 0, image_ptr: null_mut(), imagedesc: null_mut(), tobj_list: null_mut(), texture_mtx: [[0.0; 4]; 3] };
+    RefractState { refractionUserCount: 0, image_ptr: null_mut(), imagedesc: null_mut(), tobj_list: null_mut(), texture_mtx: [[0.0; 4]; 3], view_scale: 1.0 };
 
 /// `refract_data`: the `lbRefData` symbol of LbRf.dat.
 #[repr(C)]
@@ -388,6 +390,7 @@ pub unsafe fn lbRefract_8002247C(cobj: *mut HSD_CObj) {
     if lbl_804336D0.refractionUserCount == 0 {
         return;
     }
+    lbl_804336D0.view_scale = crate::tu::cobj_world::HSD_CObjViewScale(cobj);
     let p = &(*cobj).projection_param;
     let t = ext::HSD_CObjGetProjectionType(cobj);
     lbl_804336D0.texture_mtx = if t == PROJ_PERSPECTIVE {
@@ -589,7 +592,10 @@ pub unsafe fn lbRefract_80022998(_mobj: *mut HSD_MObj, rendermode: u32, arg2: i3
     ext::GXSetNumIndStages(1);
     ext::GXSetIndTexOrder(GX_INDTEXSTAGE0 as _, GX_TEXCOORD0 as _, GX_TEXMAP0 as _);
     ext::GXSetIndTexCoordScale(GX_INDTEXSTAGE0 as _, GX_ITS_1 as _, GX_ITS_1 as _);
-    ext::GXSetIndTexMtx(GX_ITM_0 as _, addr_of_mut!(texture_offset) as *mut c_void, 1);
+    // the offsets are in widths of the copied picture: a wider one is bent by as much of the world, not as much of itself
+    let mut offset = texture_offset;
+    offset[0][0] /= lbl_804336D0.view_scale;
+    ext::GXSetIndTexMtx(GX_ITM_0 as _, addr_of_mut!(offset) as *mut c_void, 1);
 
     ext::GXSetTevIndirect(GX_TEVSTAGE0 as _, GX_INDTEXSTAGE0 as _, write_z0 as _, GX_ITB_ST as _, GX_ITM_0 as _, GX_ITW_OFF as _, GX_ITW_OFF as _, 0, 0, GX_ITBA_OFF as _);
 

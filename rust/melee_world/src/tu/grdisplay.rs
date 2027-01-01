@@ -50,6 +50,7 @@ pub mod ext {
     fn HSD_GObj_80390ED0(a0: *mut HSD_GObj, a1: u32) = |a0: *mut HSD_GObj, a1: u32| { unsafe { melee_runtime::tu::gobj_native::HSD_GObj_80390ED0(a0 as _, a1 as _); } };
     fn HSD_GObj_JObjCallback(a0: *mut HSD_GObj, a1: isize) = |a0: *mut HSD_GObj, a1: isize| { unsafe { melee_runtime::tu::gobj::HSD_GObj_JObjCallback(a0 as _, a1 as _); } };
     fn HSD_JObjDisp(a0: *mut HSD_JObj, a1: *mut c_void, a2: u32, a3: u32);
+    fn HSD_JObjDispAll(a0: *mut HSD_JObj, a1: MtxPtr, a2: u32, a3: u32) = |a0: *mut HSD_JObj, a1: MtxPtr, a2: u32, a3: u32| unsafe { melee_runtime::tu::jobj::HSD_JObjDispAll(a0, a1.cast(), a2, a3) };
     fn HSD_JObjSetupMatrixSub(a0: *mut HSD_JObj);
     fn HSD_MtxInverseConcat(a0: *mut c_void, a1: *mut c_void, a2: *mut c_void) = |a0: *mut c_void, a1: *mut c_void, a2: *mut c_void| { unsafe { melee_runtime::tu::mtx_world::HSD_MtxInverseConcat(a0 as _, a1 as _, a2 as _); } };
     fn HSD_StateInvalidate(a0: i32);
@@ -161,6 +162,101 @@ pub unsafe extern "C" fn grDisplay_801C5B90(mut jobj: *mut HSD_JObj, vmtx: MtxPt
     }
 }
 
+/// TARGET_PC: the stages whose background is one flat painting, and its map object. It ends just past what the console's
+/// camera can see; a widescreen picture sees further (`widescreen_ruler.py`'s `holes`).
+const PAINTINGS: [(GrKind, i32); 1] = [(Gr_Kind_OldPupupu, 3)];
+
+/// Draws a painting again on both sides, mirrored at its own edges. Draw state only: the model is as it was after.
+unsafe fn draw_past_edges(mut joint: *mut HSD_JObj, flags: u32) {
+    let cobj = ext::HSD_CObjGetCurrent();
+    if cobj.is_null() || melee_runtime::tu::cobj_world::HSD_CObjViewScale(cobj) <= 1.0 {
+        return;
+    }
+    while !joint.is_null() && ((*joint).flags & (JOBJ_PTCL | JOBJ_SPLINE) as u32 != 0 || (*joint).u.dobj.is_null()) {
+        joint = (*joint).child;
+    }
+    if joint.is_null() {
+        return;
+    }
+    let (mut pobjs, mut span) = (std::vec::Vec::new(), [f32::MAX, f32::MIN]);
+    let mut dobj = (*joint).u.dobj;
+    while !dobj.is_null() {
+        let mut pobj = (*dobj).pobj;
+        while !pobj.is_null() {
+            let Some(own) = span_x(pobj) else { return };
+            own.map(|x| widen(&mut span, x));
+            pobjs.push((pobj, (*pobj).flags));
+            pobj = (*pobj).next;
+        }
+        dobj = (*dobj).next;
+    }
+    // where it stands, turned to the camera (it is a billboard), and the way back out of the joint's own matrix
+    let joint_flags = (*joint).flags;
+    let place = melee_runtime::tu::displayfunc::HSD_JObjMakePositionMtx(joint_flags, (*joint).rotate.z, &*HSD_CObjGetViewingMtxPtrDirect(cobj).cast(), &(*joint).mtx);
+    let Some(out) = melee_runtime::mtx::inverse(&(*joint).mtx) else { return };
+    (*joint).flags &= !JOBJ_BILLBOARD_FIELD as u32;
+    for p in &pobjs {
+        (*p.0).flags &= !(POBJ_CULLFRONT | POBJ_CULLBACK) as u16; // a mirror turns every face round
+    }
+    for edge in span {
+        let mut mirrored = place;
+        for row in &mut mirrored {
+            row[3] += 2.0 * edge * row[0];
+            row[0] = -row[0];
+        }
+        ext::HSD_JObjDispAll(joint, melee_runtime::mtx::concat(&mirrored, &out).as_mut_ptr(), flags, 0);
+    }
+    (*joint).flags = joint_flags;
+    for p in &pobjs {
+        (*p.0).flags = p.1;
+    }
+}
+
+/// The lowest and the highest x of a polygon object's vertices, in its joint's space. None: a layout paintings do not have.
+unsafe fn span_x(pobj: *mut HSD_PObj) -> Option<[f32; 2]> {
+    let (mut size, mut position) = (0usize, None);
+    let mut v = (*pobj).verts;
+    while (*v).attr as i32 != GX_VA_NULL as i32 {
+        let wide = match (*v).attr_type as i32 {
+            2 => 1, // GX_INDEX8
+            3 => 2, // GX_INDEX16
+            _ => return None,
+        };
+        if (*v).attr as i32 == GX_VA_POS as i32 {
+            position = Some((v, size, wide));
+        }
+        size += wide;
+        v = v.add(1);
+    }
+    let (v, at, wide) = position?;
+    let list = core::slice::from_raw_parts((*pobj).display, (*pobj).n_display as usize * 32);
+    let (mut i, mut span) = (0, [f32::MAX, f32::MIN]);
+    while i + 3 <= list.len() && list[i] != 0 {
+        let n = u16::from_be_bytes([list[i + 1], list[i + 2]]) as usize;
+        for vertex in list.get(i + 3..i + 3 + n * size)?.chunks_exact(size) {
+            let index = vertex[at..at + wide].iter().fold(0, |a, &b| a * 256 + b as usize);
+            let p = (*v).vertex.cast::<u8>().add(index * (*v).stride as usize);
+            let x = match (*v).comp_type as i32 {
+                3 => i16::from_be_bytes(*p.cast()) as f32 / (1u32 << (*v).frac) as f32, // GX_S16; semantics: allow(GXSetVtxAttrFmt frac is 0..=31)
+                4 => f32::from_be_bytes(*p.cast()),                                      // GX_F32
+                _ => return None,
+            };
+            widen(&mut span, x);
+        }
+        i += 3 + n * size;
+    }
+    Some(span)
+}
+
+fn widen(span: &mut [f32; 2], x: f32) {
+    if x < span[0] {
+        span[0] = x;
+    }
+    if x > span[1] {
+        span[1] = x;
+    }
+}
+
 /// `grDisplay_801C5DB0_surface_impl` (the TARGET_PC body of 1C5DB0).
 #[inline(never)]
 pub unsafe extern "C" fn grDisplay_801C5DB0_surface_impl(gobj: *mut HSD_GObj, code: i32) {
@@ -217,6 +313,9 @@ pub unsafe extern "C" fn grDisplay_801C5DB0_surface_impl(gobj: *mut HSD_GObj, co
                     fighter = (*fighter).next;
                 }
                 ext::HSD_GObj_JObjCallback(gobj, code as isize);
+                if PAINTINGS.contains(&(ext::stage_info.grkind, (*gp).map_id as i32)) {
+                    draw_past_edges((*gobj).hsd_obj.cast(), ext::HSD_GObj_80390EB8(code));
+                }
             }
 
             if (*gp).x10_flags.b2() == 0 && ext::Camera_80030A78() == 0 && ext::Ground_801C1E18() != 0 {

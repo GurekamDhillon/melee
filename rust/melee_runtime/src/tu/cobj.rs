@@ -223,25 +223,35 @@ pub unsafe fn HSD_CObjSetFar(cobj: *mut HSD_CObj, v: f32) {
     }
 }
 
+/// TARGET_PC: an auto-view camera's aspect in the console's logic: the authored one, or what the widescreen code of the
+/// replay being played made of it (its hook in CObjLoad: (aspect * num) / den, f32 ops). Never what is drawn: the code
+/// counts on a screen that stretches the 4:3 picture, and ours is as wide as it says.
+pub unsafe fn logic_aspect(cobj: *mut HSD_CObj) -> f32 {
+    let authored = (*cobj).view_authored_aspect;
+    melee_core::codes::replay_widescreen().map_or(authored, |(_, _, num, den)| (authored * num) / den)
+}
+
 /// `HSD_CObjUpdateView` (TARGET_PC): an auto-view perspective camera's aspect follows the window.
 pub unsafe fn HSD_CObjUpdateView(cobj: *mut HSD_CObj) {
     melee_core::ct!("HSD_CObjUpdateView");
     if !cobj.is_null() && (*cobj).view_auto != 0 && (*cobj).projection_type == PROJ_PERSPECTIVE_ {
-        let scale = f32::from_bits(ext::View_ProjectionScaleBits() as u32);
-        (*cobj).projection_param.perspective.aspect = (*cobj).view_authored_aspect * scale;
+        (*cobj).projection_param.perspective.aspect = if melee_core::codes::replay_widescreen().is_some() && !super::gobj::DRAWING {
+            logic_aspect(cobj)
+        } else {
+            (*cobj).view_authored_aspect * f32::from_bits(ext::View_ProjectionScaleBits() as u32)
+        };
     }
 }
 
-/// TARGET_PC: run `f` with an auto-view camera at its authored aspect (the aspect the console uses), not the window's.
-/// For simulation code that projects through the main camera (grStadium_801D32D0, the Stadium monitor's follow test):
-/// the Hor+ widening is presentation only, so a logic projection must not depend on the window shape. The auto-view
-/// state is put back afterwards (HSD_CObjUpdateView is a pure function of the authored aspect and the window).
-pub unsafe fn HSD_CObjWithAuthoredView<R>(cobj: *mut HSD_CObj, f: impl FnOnce() -> R) -> R {
+/// TARGET_PC: run `f` with an auto-view camera at `aspect`, not the window's. For simulation code that projects through
+/// the main camera (`logic_aspect`: grStadium_801D32D0, the Stadium monitor's follow test) and for a layer laid out in the
+/// authored view (the name tags). The auto-view state is put back afterwards.
+pub unsafe fn HSD_CObjWithAspect<R>(cobj: *mut HSD_CObj, aspect: f32, f: impl FnOnce() -> R) -> R {
     if cobj.is_null() || (*cobj).view_auto == 0 || (*cobj).projection_type != PROJ_PERSPECTIVE_ {
         return f();
     }
     (*cobj).view_auto = 0;
-    (*cobj).projection_param.perspective.aspect = (*cobj).view_authored_aspect;
+    (*cobj).projection_param.perspective.aspect = aspect;
     let r = f();
     (*cobj).view_auto = 1;
     HSD_CObjUpdateView(cobj);
@@ -886,14 +896,9 @@ pub unsafe extern "C" fn CObjLoad(cobj: *mut HSD_CObj, desc: *mut HSD_CObjDesc) 
     match d.projection_type {
         1 => {
             let p = &(*desc).perspective;
-            let mut aspect = p.aspect;
-            // A replay's widescreen code (CObjLoad hook in place of this aspect load): (aspect * num) / den, f32 ops.
-            if let Some((_, _, num, den)) = melee_core::codes::replay_widescreen() {
-                aspect = (aspect * num) / den;
-            }
-            HSD_CObjSetPerspective(cobj, p.fov, aspect);
+            HSD_CObjSetPerspective(cobj, p.fov, p.aspect);
             // TARGET_PC Hor+ generalisation: remember the authored aspect and follow the window.
-            (*cobj).view_authored_aspect = aspect;
+            (*cobj).view_authored_aspect = p.aspect;
             (*cobj).view_auto = 1;
             HSD_CObjUpdateView(cobj);
         }

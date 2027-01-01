@@ -242,7 +242,14 @@ pub unsafe extern "C" fn fn_802FCAC4(gobj: *mut HSD_GObj, _pass: isize) {
                 ext::HSD_SisLib_803A746C(un_804D6D78, un_804A1EF8[i], -5000.0, 0.0);
             }
         }
-    } else if ext::HSD_CObjSetCurrent((*gobj).hsd_obj.cast()) != 0 {
+        return;
+    }
+    // TARGET_PC: the tags keep their size and follow the players across a widescreen picture: the 640 units span the
+    // authored view of the world (NameTag_RenderCallback places them in it), and the layer shows as much more as the world does
+    let world: *mut HSD_CObj = (*ext::Camera_80030A50()).hsd_obj.cast();
+    let half = 320.0 * melee_runtime::tu::cobj_world::HSD_CObjViewScale(world);
+    melee_runtime::tu::cobj::HSD_CObjSetOrtho((*gobj).hsd_obj.cast(), 0.0, -480.0, 320.0 - half, 320.0 + half);
+    if ext::HSD_CObjSetCurrent((*gobj).hsd_obj.cast()) != 0 {
         ext::HSD_GObj_80390ED0(gobj, 7);
         ext::HSD_CObjEndCurrent();
     }
@@ -318,7 +325,8 @@ pub unsafe extern "C" fn fn_802FCC44(gobj: *mut HSD_GObj) {
     ext::Player_LoadPlayerCoords(*slot as i32, &mut vec);
     vec.y += ext::Player_800360D8(*slot as i32);
     vec.y -= 2.5;
-    ext::lbVector_WorldToScreen((*ext::Camera_80030A50()).hsd_obj.cast(), &vec, &mut vec2, 0);
+    let world: *mut HSD_CObj = (*ext::Camera_80030A50()).hsd_obj.cast();
+    melee_runtime::tu::cobj::HSD_CObjWithAspect(world, (*world).view_authored_aspect, || ext::lbVector_WorldToScreen(world, &vec, &mut vec2, 0));
     HSD_JObjSetTranslateX(jobj, vec2.x);
     HSD_JObjSetTranslateY(jobj, -vec2.y);
     if has_nametag(*slot as i32) {

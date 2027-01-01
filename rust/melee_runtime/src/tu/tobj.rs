@@ -884,7 +884,11 @@ pub unsafe extern "C" fn HSD_ImageDescFree(p:*mut HSD_ImageDesc){ core::hint::bl
 pub unsafe extern "C" fn HSD_ImageDescCopyFromEFB(p:*mut HSD_ImageDesc,x:u16,y:u16,clear:u8,sync:i32){
     core::hint::black_box(0x7F4950D6u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("HSD_ImageDescCopyFromEFB");
-    if p.is_null(){return;}ext::GXSetTexCopySrc(x,y,(*p).width,(*p).height);ext::GXSetTexCopyDst((*p).width,(*p).height,(*p).format,((*p).mipmap!=0) as u8);
+    if p.is_null(){return;}HSD_ImageDescCopyRect(p,[x,y,(*p).width,(*p).height],clear,sync);
+}
+/// `HSD_ImageDescCopyFromEFB` of any rectangle [x, y, w, h], scaled to the image.
+pub unsafe fn HSD_ImageDescCopyRect(p:*mut HSD_ImageDesc,[x,y,w,h]:[u16;4],clear:u8,sync:i32){
+    ext::GXSetTexCopySrc(x,y,w,h);ext::GXSetTexCopyDst((*p).width,(*p).height,(*p).format,((*p).mipmap!=0) as u8);
     if clear!=0{ext::HSD_StateSetZMode(1,GX_LEQUAL as i32,1);}ext::GXCopyTex((*p).image_ptr as *mut c_void,clear);if sync!=0{ext::GXPixModeSync();ext::GXInvalidateTexAll();}
 }
 #[inline(never)]

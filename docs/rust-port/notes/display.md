@@ -17,7 +17,6 @@ the settings row then shows the flag's value with "A launch option sets this one
 | `--render-scale N\|auto` | `MELEE_RENDER_SCALE` / `render_scale` | 1..8, auto | auto (follows the window, at most 4) |
 | `--msaa N` | `MELEE_MSAA` / `msaa` | 1, 2, 4, 8 | 1 (off) |
 | `--vsync on\|off` | `MELEE_VSYNC` / `vsync` | on, off | on |
-| `--widescreen-mode renderer\|camera` | `MELEE_WIDESCREEN_MODE` / `widescreen_mode` | renderer, camera | renderer |
 | `--fps-cap N\|off` | `MELEE_FPS_CAP` / `fps_cap` | 20..1000, off | off |
 | `--vrr auto\|on\|off` | `MELEE_VRR` / `vrr` | auto, on, off | auto |
 | `--interp auto\|on\|off` | `MELEE_INTERP` / `interp` | on, off (an old "auto" reads as off) | off |
@@ -39,30 +38,31 @@ msaa=4
 vsync=on
 ```
 
-## Widescreen, camera mode (`widescreen_mode=camera`, the C build's way)
+## Widescreen
 
-This follows the C build's view policy (`pc/platform/shim_vi.c` `gw_video_sync_viewport_policy`,
-`gw_view_math.h`). Here it lives in `melee_engine/src/view.rs`.
+The game itself draws 16:9, and only draws it: inside the draw pass (`HSD_GObj_80390FC0`, `melee_runtime::tu::gobj::DRAWING`)
+`View_ProjectionScaleBits` answers the picture's shape, everywhere else the console's 4:3. So the
+simulation is the console's, and nothing has to guess which draws to widen: the renderer draws what it is given
+(`melee_engine/src/view.rs`).
 
-- It applies only in the wide scenes, `gw_view_scene_wide` (GameSceneKind 2 VS, 3 sudden death,
-  4 training, 44, 46). The title, the menus, the CSS, the SSS and the results keep their authored
-  4:3 and are pillarboxed. Hero's Source Port does the same: "native 2D main menus retain their
-  authored proportions".
-- Content aspect: the window's, clamped to 4:3..32:9 (`gw_view_aspect`). A 4:3 window with
-  widescreen on stays 4:3.
-- Perspective cameras: `HSD_CObjUpdateView` scales each authored aspect by
-  `View_ProjectionScaleBits` = `aspect * 60/73` (Hor+; 16:9 gives 320/219).
-- The EFB target is widened to `480*scale*aspect` x `480*scale`. GX viewports and scissors (logical
-  640x480) are stretched across it in x, as Aurora's `AURORA_VIEWPORT_ASPECT` does
-  (`melee_gx::render::Renderer::set_target`). Ortho 2D therefore stretches as it does in C. The
-  match HUD (damage, stock icons, timer) draws through perspective cameras, so it stays centred
-  and keeps its proportions. `HSD_SisLib_SetWideCanvas` text canvases widen with
-  `View_AspectBits`.
-- The simulation does not read any of this. The C keeps logic on the authored aspect
-  (`Camera_LogicToScreen`, `HSD_CObjGetAuthoredAspect`), and the headless engine (goldens, gate)
-  installs its own fixed values and never these hooks (`engine.rs` `boot_host`).
-  The FD and Stadium shots taken at the same tick with 4:3 and 16:9 show identical damage, timer
-  and positions.
+- Wide scenes only (`scene_wide`: VS, sudden death, training, 44, 46). Menus and results keep their 4:3.
+- `HSD_CObjUpdateView` multiplies each authored perspective aspect by `aspect * 60/73` (Hor+; 16:9 gives 320/219). The
+  EFB target is `480*scale*aspect` x `480*scale`, and GX viewports and scissors (logical 640x480) stretch over it.
+- Code that measures in the picture asks `HSD_CObjViewScale` how much wider than authored it is: the magnifier bubble's
+  edge, the name tag layer, the refraction strength, the Stadium jumbotron's copy of the frame, the angle of particle
+  trails (`psDispParticles`). `viewlogic_lint.py` lists every such read.
+- A background that is one flat painting ends just past the 4:3 view. `grdisplay.rs` `PAINTINGS` lists them (Dream Land's
+  sky) and draws them again on both sides, mirrored at their own edges.
+- Most Slippi replays were recorded with its "Widescreen 16:9" code (`slp::widescreen_code`), which widens the cameras and
+  counts on the screen to stretch them back. The code stays in the logic (`cobj::logic_aspect`, off-screen damage needs it)
+  and out of the drawing, which is 16:9 already.
+- A replay or an online host that names a wide sim view (old clients' camera mode) gets it in the simulation too.
+
+**The ruler.** `tools/rust-port/widescreen_ruler.py` plays a replay four times (`MELEE_RULER`, `melee/src/ruler.rs`) and
+says in percent how far the 16:9 picture is from Melee's own 4:3 drawing of the same ticks, in the middle and at the
+sides, and how much of the 16:9 picture is empty where the 4:3 one is not (`holes`). `melee play` takes
+`MELEE_RULER` too. Run it on any change that draws. Two differences are right: the off-screen bubble sits at the 16:9 edge, and the
+Stadium jumbotron shows the ruler's taller lens (`world` 3%).
 
 ## MSAA
 
@@ -83,7 +83,7 @@ There are N x 480 lines internally (8 at most, further capped by the device's 2D
 How the picture is fitted to the window, as Dolphin's Aspect Ratio setting does (settings.cfg `aspect`; the VIDEO page's
 "Aspect ratio", live from the next present). Presentation only: the EFB, its copies, screenshots (`--shot-dir` reads
 the EFB), frame hashes and the simulation never see it, so it cannot desync and two players may pick different ones
-(`melee_gx::render::PresentAspect`, `Renderer::blit_rect`; the renderer-side widescreen above for 16:9).
+(`melee_gx::render::PresentAspect`, `Renderer::blit_rect`; the widescreen view above for 16:9).
 
 | entry | a match | the menus, CSS, SSS, results (4:3 scenes) |
 |---|---|---|
@@ -125,15 +125,13 @@ the EFB), frame hashes and the simulation never see it, so it cannot desync and 
   columns into 640 of 720 samples, and Slippi Dolphin's default is "Force 73:60 (Melee)"). A 4:3 frame shown at 4:3
   is 9.6% wider than the console's picture; at 73:60 round things are round.
 - A wide frame is not squeezed: the renderer already corrects its cameras for the wide shape
-  (`interp::Widen::for_aspect`, factor (73/60) / aspect), so it is right at its own aspect. This is what Dolphin does
+  (`View_ProjectionScaleBits`, aspect * 60/73), so it is right at its own aspect. This is what Dolphin does
   with the Slippi widescreen code (73/60 x 320/219 = 16/9, shown at 16:9).
 - Melee Unlocked's default is Auto (73:60 without widescreen, 16:9 with it; render_options.h `AspectMode::Auto`).
 - The gd-ui layer (the settings overlay, the set flow's screens) keeps its place in every mode (`Renderer::ui_rect`): at
   73:60 it is the band 4:3 would give (the set flow lays out against the window's 4:3 band, setflow/look.rs), so it
   is a little wider than the squeezed picture; with stretch it is the window's 4:3 band, as before; at 16:9 the 4:3
   band of the wide picture.
-- With `widescreen_mode=camera` (fixed for the run) the 16:9 on / off part of a change waits for the next launch (the
-  row says "Saved. Next launch.").
 - `melee_gx::render::PresentAspect`'s own default stays `4:3`: headless runs and tools that never resolve the setting
   keep their pixels (16:9 fits exactly as 4:3 does; only the widescreen switch differs, and that is display.rs's).
 
@@ -201,25 +199,6 @@ Solve (`melee_gx/src/interp.rs`): once per new frame pair, then per present at p
 
 It never touches sim state or the hash (proof below).
 
-## True widescreen (renderer side, default `widescreen_mode=renderer`)
-
-The game's view hooks (`View_ProjectionScaleBits`, `View_AspectBits`) keep answering 4:3. The EFB target is widened to
-the content aspect as before, and the presenter scales row 0 of each **perspective** draw's projection by
-`(73/60) / aspect`: 219/320 at 16:9, since Melee's cameras are authored at 73:60 (cm/camera.c `1.2173333`).
-Not widened:
-- draws into a viewport smaller than the screen (render-to-texture: the Stadium screen, FoD's reflection);
-- a frustum authored for a 4:3 screen fill (no off-centre shift, y/x scale exactly 4/3: lbbgflash's flash and wipes);
-- backdrop planes whose vertices cover the whole 4:3 frustum (decoded from the draw: f32/s16/s8, direct or indexed
-  positions, up to 64 vertices);
-- corner-pinned perspective layers (off-centre shifts at +-1 on both axes);
-- the orthographic HUD and 2D layers. The exception is the P1/P2 nametag layer (ifnametag.c's 640x480 ortho camera,
-  near 0.1 / far 32768): it is placed from the widened world, so it is widened with it.
-
-This applies to matches only (the scene policy above); menus stay 4:3.
-
-The mod UI's window-space mode (`melee_gx/src/ui.rs`, the SPACE record) is untouched: the UI batch is still drawn after
-the EFB blit at window size, and the `melee_modhost` ui tests pass.
-
 ## Window size (`window`, port/a9-window-size)
 
 The VIDEO page's "Window size", as Dolphin's and Melee Unlocked's window setup (his presets, pc_settings.cpp): 640x480,
@@ -230,7 +209,7 @@ port-settings.ini: his `window` key also holds `follow` (keep a dragged size).
 
 - Live in game: the window is asked for that client size at once (`display::apply_window_size`, winit
   `request_inner_size`, logical pixels as at start-up); the OS may give less than a desktop can hold. The resize
-  reaches the presenter and the renderer-side widescreen as a drag does; the camera-mode sim view stays the launch's.
+  reaches the presenter and the widescreen view as a drag does.
 - Shown in windowed mode only: the row leaves the page while the game is fullscreen (Alt+Enter included; checked each
   present while the overlay is open) and, in the settings window, while the saved Fullscreen is not Off.
 - `MELEE_WINDOW` set: the row's change is saved and applied now, but the next launch takes the environment's size (the
@@ -243,8 +222,7 @@ port-settings.ini: his `window` key also holds `follow` (keep a dragged size).
 
 Determinism: `MELEE_HASH_LOG=<file>` writes the NHV1 hash of every match tick. Setup: FD, 4 CPUs at level 9, 1800
 ticks. Three runs: interp off at 4:3; interp on with renderer widescreen 16:9, vsync off, cap 240; extrapolate with
-widescreen. All three logs are identical (same file hash). `widescreen_mode=camera` was also identical over these 1800
-ticks.
+widescreen. All three logs are identical (same file hash).
 
 Frame pacing setup: FD, Fox/Marth/Falco/Peach CPU 9, 3600 ticks, vsync off, window 1280x960 (render scale 2), Vulkan.
 Figures cover match ticks 300..3600, from `MELEE_FRAME_TIMES`:

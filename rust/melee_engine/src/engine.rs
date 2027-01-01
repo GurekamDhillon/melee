@@ -255,9 +255,9 @@ impl Engine {
                     WIDE_SCALE_BITS = scale.to_bits() as i32;
                 }
             } else {
-                // the session's sim view (view.rs; 4:3 unless the camera widescreen mode or a recording says otherwise)
+                // the session's sim view (view.rs; 4:3 unless a recording or a netplay host says otherwise)
                 if crate::view::sim_view().is_none() {
-                    crate::view::set_sim_view(crate::view::local_sim_view());
+                    crate::view::set_sim_view(0);
                 }
                 crate::view::install();
             }

@@ -10,9 +10,8 @@
 //! `--hash-out FILE` writes golden's CSV (`frame,hash,seed,...`, one row per engine tick, [`csv_row`]) so a windowed
 //! playback can be compared with `melee golden --slp FILE --out GOLDEN.csv --frames N` row for row.
 //!
-//! The sim view: a console replay names none, and golden then runs the C recordings' fixed 16:9 camera scale (engine.rs
-//! `boot_host`). A rendered run takes the view hooks instead, so the playback sets the session's sim view to that same
-//! 16:9 (the projection scale the VS scene answers is then bit-identical) and the presenter draws 16:9 content.
+//! The sim view: a console replay names none, and its logic saw the console's 4:3, so the playback's does too; the draw
+//! pass alone is as wide as the picture (melee_engine view.rs).
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -349,7 +348,6 @@ impl Game for SlpPlay {
         }
         let packed = self.packed.take();
         let p = self.presenter.as_mut().unwrap();
-        p.set_true_widescreen(melee_engine::view::renderer_widen());
         p.set_content_aspect(melee_engine::view::aspect());
         let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
         p.set_match_scene(true);
@@ -482,9 +480,9 @@ pub fn play(args: &[String], path: &str) -> ExitCode {
         }
         melee_engine::engine::RENDER = true;
     }
+    // a replay that names no sim view is a console's or Dolphin's: its logic saw 4:3
     if melee_engine::view::sim_view().is_none() {
-        // golden's fixed camera scale for a replay without a sim view (see the module doc)
-        melee_engine::view::set_sim_view((1920.0f32 / 1080.0f32).to_bits());
+        melee_engine::view::set_sim_view(0);
     }
     crate::replay_modes_active(pl.slippi_version());
     // --hide-names / --hide-hud (hide.rs): presentation only

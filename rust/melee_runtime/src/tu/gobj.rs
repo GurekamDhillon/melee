@@ -293,12 +293,17 @@ pub unsafe fn HSD_GObj_80390ED0(gobj: *mut HSD_GObj, mut mask: u32) {
     }
 }
 
+/// PORT: the render callbacks are running. The view hooks (melee_engine view.rs) answer a widescreen picture's shape here
+/// and the authored 4:3 everywhere else, so the game draws for the screen it is shown on and its logic never sees it.
+pub static mut DRAWING: bool = false;
+
 pub unsafe fn HSD_GObj_80390FC0() {
     melee_core::ct!("HSD_GObj_80390FC0");
     melee_core::referee_native!(HSD_GObj_80390FC0, [], v, HSD_GObj_80390FC0()); // referee: entry hook (gen_entry_hooks.py)
     if let Some(f) = HSD_RandRenderBegin {
         f();
     }
+    DRAWING = true;
     let mut cur = *at(HSD_GObjGXLinkHead, HSD_GObjLibInitData.gx_link_max as usize + 1);
     while !cur.is_null() {
         if let Some(cb) = (*cur).render_cb {
@@ -312,6 +317,7 @@ pub unsafe fn HSD_GObj_80390FC0() {
         }
         cur = (*cur).next_gx;
     }
+    DRAWING = false;
     if let Some(f) = HSD_RandRenderEnd {
         f();
     }

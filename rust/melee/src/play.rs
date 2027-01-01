@@ -1281,7 +1281,6 @@ impl Play {
             let frame = self.em.as_mut().and_then(|m| m.frame.take());
             let packed = self.em.as_mut().and_then(|m| m.packed.take());
             let p = self.presenter.as_mut().unwrap();
-            p.set_true_widescreen(melee_engine::view::renderer_widen());
             p.set_content_aspect(melee_engine::view::aspect());
             let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
             p.set_match_scene(true);

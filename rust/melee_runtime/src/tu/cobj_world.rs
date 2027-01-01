@@ -51,11 +51,19 @@ pub unsafe fn HSD_CObjGetAspect(cobj: *mut HSD_CObj) -> f32 {
     (*cobj).projection_param.perspective.aspect
 }
 
-/// `HSD_CObjGetAuthoredAspect`.
+/// TARGET_PC: how many times wider than authored a perspective camera draws now (Hor+; 1 in a 4:3 picture).
+pub unsafe fn HSD_CObjViewScale(cobj: *mut HSD_CObj) -> f32 {
+    if !cobj.is_null() && (*cobj).view_auto != 0 && (*cobj).view_authored_aspect > 0.0 {
+        return HSD_CObjGetAspect(cobj) / (*cobj).view_authored_aspect;
+    }
+    1.0
+}
+
+/// `HSD_CObjGetAuthoredAspect` (TARGET_PC): the console's own aspect, for logic (`logic_aspect`).
 pub unsafe fn HSD_CObjGetAuthoredAspect(cobj: *mut HSD_CObj) -> f32 {
     melee_core::ct!("HSD_CObjGetAuthoredAspect");
     if !cobj.is_null() && (*cobj).view_auto != 0 {
-        return (*cobj).view_authored_aspect;
+        return super::cobj::logic_aspect(cobj);
     }
     HSD_CObjGetAspect(cobj)
 }

@@ -50,11 +50,17 @@ melee_world/src/tu/camera.rs	Camera_LogicToScreen	Camera_ProjectToScreen	authore
 melee_world/src/tu/camera.rs	Camera_ProjectToScreen	lbVector_WorldToScreen	impl	projects through the CObj it is given
 melee_world/src/tu/grhomerun.rs	fn_8021EB10	HSD_CObjGetPerspective	render	Home-Run Contest target camera copies the main view for drawing
 melee_world/src/tu/grizumi.rs	grIzumi_801CCEA0	perspective.aspect	render	Fountain of Dreams reflection texture matrix (its CObj copy takes the authored aspect)
-melee_world/src/tu/grpstadium.rs	grStadium_801D32D0	lbVector_WorldToScreen	authored	inside HSD_CObjWithAuthoredView (port/psfloor)
+melee_world/src/tu/grpstadium.rs	grStadium_801D32D0	lbVector_WorldToScreen	authored	inside HSD_CObjWithAspect (port/psfloor)
 melee_world/src/tu/ifmagnify.rs	ifMagnify_802FB8C0	Camera_80030BBC	render	magnifier arrow direction
-melee_world/src/tu/ifmagnify.rs	ifMagnify_ViewAspect	View_AspectBits	render	magnifier arrow direction
 melee_world/src/tu/ifmagnify.rs	ifMagnify_VisualOffscreen	Camera_80030BBC	render	which bubbles to draw (render pass); logic reads ifMagnify_LogicOffscreen
-melee_world/src/tu/ifnametag.rs	fn_802FCC44	lbVector_WorldToScreen	render	name tag HUD placement over the widened view; no logic reads it back
+melee_world/src/tu/ifnametag.rs	fn_802FCC44	lbVector_WorldToScreen	authored	name tag HUD placement in the authored view; fn_802FCAC4 shows the sides
 melee_modes/src/tu/select_scene.rs	probe	perspective.aspect	render	set-flow overlay: places its sprites on the select screen camera; draw only, no game logic
 melee_modes/src/tu/select_scene.rs	project	lbVector_WorldToScreen	render	set-flow overlay: a joint's screen position for its sprites; draw only
 melee_modes/src/tu/select_scene.rs	view_aspect	View_AspectBits	render	set-flow overlay: the sprites' aspect correction; draw only
+melee_runtime/src/tu/cobj_world.rs	HSD_CObjViewScale	HSD_CObjGetAspect	impl	the getters
+melee_runtime/src/tu/lbrefract.rs	lbRefract_8002247C	HSD_CObjViewScale	render	refraction strength in a wider copy
+melee_runtime/src/tu/psdisp.rs	psDispParticles	HSD_CObjViewScale	render	angle of a trail on the screen
+melee_world/src/tu/grdisplay.rs	draw_past_edges	HSD_CObjViewScale	render	Dream Land's sky, past its own edges
+melee_world/src/tu/grpstadium.rs	copy_authored	HSD_CObjViewScale	render	the jumbotron's copy of the finished frame
+melee_world/src/tu/ifmagnify.rs	view_scale	HSD_CObjViewScale	render	magnifier bubble at the picture's edge, arrow direction
+melee_world/src/tu/ifnametag.rs	fn_802FCAC4	HSD_CObjViewScale	render	width of the name tag layer

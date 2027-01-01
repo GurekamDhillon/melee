@@ -764,7 +764,6 @@ impl Game for Follow {
         if self.play.as_ref().is_some_and(|p| p.shown) && self.e.is_some() {
             let frame = self.frame.take();
             let packed = self.packed.take();
-            p.set_true_widescreen(melee_engine::view::renderer_widen());
             p.set_content_aspect(melee_engine::view::aspect());
             let pose = if frame.is_some() { melee_engine::gxbridge::shim().gx.pose.take() } else { None };
             p.set_match_scene(true);
@@ -897,8 +896,9 @@ pub fn run(args: &[String]) -> ExitCode {
         }
         melee_engine::engine::RENDER = true;
     }
+    // a replay that names no sim view is a console's or Dolphin's: its logic saw 4:3
     if melee_engine::view::sim_view().is_none() {
-        melee_engine::view::set_sim_view((1920.0f32 / 1080.0f32).to_bits());
+        melee_engine::view::set_sim_view(0);
     }
     let dir = std::env::temp_dir().join(format!("melee-spectate-follow-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

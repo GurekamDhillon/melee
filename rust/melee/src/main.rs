@@ -38,6 +38,7 @@ mod firstrun;
 mod geno_suite;
 mod cosmetics;
 mod cosmetics_convert;
+mod ruler;
 mod slippi_menus;
 mod cosmetics_import;
 mod dat_copy;

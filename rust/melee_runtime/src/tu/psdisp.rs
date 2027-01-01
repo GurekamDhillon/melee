@@ -3187,6 +3187,11 @@ pub unsafe fn psDispParticles(mut target_link: u32, mut sw: u32) {
                         let mut y0: f32 = 0.;
                         let mut y1: f32 = 0.;
                         GXGetProjectionv(&raw mut prj as *mut f32);
+                        // TARGET_PC: `prj` and `pvmtx` only give the angle of a trail or a direction quad on the
+                        // screen; taken through the lens as drawn, a wider one turns them
+                        let wider = crate::tu::cobj_world::HSD_CObjViewScale(HSD_CObjGetCurrent().cast());
+                        prj[1] *= wider;
+                        prj[2] *= wider;
                         if 0.0f32 == prj[0 as i32 as usize] {
                             x_scale = prj[1 as i32 as usize];
                             x_offset = prj[2 as i32 as usize];

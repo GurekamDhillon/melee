@@ -10,10 +10,10 @@ Stadium monitor's grStadium_801D32D0; port/aspectaudit: the audit of every calle
 
 This lint lists every call of the window-dependent APIs below in the game crates and fails on a (file, enclosing fn,
 api) that is not in viewlogic_allow.tsv. Each allowed entry carries its verdict: `render` (presentation only, never
-reaches game state), `authored` (runs at the authored aspect: HSD_CObjWithAuthoredView / a view_auto-off copy /
+reaches game state), `authored` (runs at the authored aspect: HSD_CObjWithAspect / a view_auto-off copy /
 the authored getter), `menu` (a scene with no simulation: results, trophies, frontend) or `audio`.
 Direct reads of `perspective.aspect` are listed as the pseudo-api `perspective.aspect`.
-A new logic caller must project inside HSD_CObjWithAuthoredView (melee_runtime tu/cobj.rs) or use
+A new logic caller must project inside HSD_CObjWithAspect (melee_runtime tu/cobj.rs) or use
 Camera_LogicToScreen / Camera_LogicBounds, then be listed as `authored`.
 
 usage: viewlogic_lint.py [RUST_DIR] [--list]   (default: ../../rust from this file; --list prints every site)
@@ -27,6 +27,7 @@ APIS = [
     "lbVector_WorldToScreen", "Camera_ProjectToScreen", "Camera_80030BBC", "Camera_80030CD8", "Camera_80030CFC",
     "Camera_800307D0", "HSD_CObjGetAspect", "HSD_CObjGetPerspective", "HSD_CObjGetLeft", "HSD_CObjGetRight",
     "HSD_CObjGetTop", "HSD_CObjGetBottom", "View_AspectBits", "View_ProjectionScaleBits",
+    "HSD_CObjViewScale",
 ]
 CALL = re.compile(r"(?<![A-Za-z0-9_])(" + "|".join(APIS) + r")\s*\(")
 # a direct read of a CObj's perspective aspect (after HSD_CObjUpdateView it is the window's); writes are not reads

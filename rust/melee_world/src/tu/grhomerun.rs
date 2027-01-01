@@ -165,8 +165,9 @@ pub static mut grHr_804D6AE0: f32 = 0.0;
 pub static mut grHr_804D6AE4: f32 = 0.0;
 /// `static void* yakumono_param`
 pub static mut yakumono_param: *mut c_void = null_mut();
-/// `static int grHr_804D4998[2]`
-pub static mut grHr_804D4998: [i32; 2] = [0xA, 0];
+/// Joint 0 moves with map 10. The C has `static int grHr_804D4998[2] = { 0xA, 0 }` cast to `GrJoint*`, which is this
+/// in the console's byte order; read the other way round the floor was never refreshed (`Ground_UpdateMapColl`).
+pub static mut grHr_804D4998: [GrJoint; 1] = [GrJoint { x: 0, y: 0xA, z: 0 }];
 /// `static char grHr_804D49A0[]`
 pub static mut grHr_804D49A0: [u8; 6] = *b"/GrHr\0";
 

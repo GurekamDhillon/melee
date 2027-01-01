@@ -225,7 +225,8 @@ pub fn install() {
         {
             use melee_runtime::tu::lbsnap::ext::hook as sn; // hand-written hook block, not an ext_fns! list
             sn::CARDProbe = Some(|_| -3);
-            sn::DCFlushRange = Some(|_, _| {});
+            // the album decodes each page into the same four buffers (lbSnap_8001DE8C): GX's copies of the last page go stale
+            sn::DCFlushRange = Some(|p, n| crate::gxbridge::forget_range(p as usize, p as usize + n as usize));
             sn::OSGetTime = Some(os_get_time);
             sn::OSTicksToCalendarTime = Some(|_, _| {});
             sn::ft_GetFtKindMask = Some(|| 0);
@@ -545,36 +546,20 @@ fn ext_hand(name: &str, args: &[u64]) -> Option<u64> {
     })
 }
 
-/// A C `printf` of `fmt` (a NUL-terminated guest string) with its variadic words: %s %d %i %u %x %X %c %%, widths kept.
-/// Byte-exact: the game's text is Shift-JIS, so nothing goes through a Rust `String`.
+/// A C `printf` of `fmt` (a NUL-terminated guest string) with its variadic words (`melee_runtime::cformat`).
+/// Byte-exact: the game's text is Shift-JIS, so the output is not a Rust `String`.
 pub unsafe fn c_format(fmt: u64, va: &[u64]) -> Vec<u8> {
-    let cstr = |p: u64| if p == 0 { Vec::new() } else { unsafe { std::ffi::CStr::from_ptr(p as usize as *const core::ffi::c_char) }.to_bytes().to_vec() };
-    let f = cstr(fmt);
-    let mut out = Vec::new();
-    let mut it = f.iter().copied().peekable();
-    let mut k = 0;
-    while let Some(c) = it.next() {
-        if c != b'%' { out.push(c); continue; }
-        let mut spec = String::new();
-        while let Some(&d) = it.peek() { if d.is_ascii_digit() || d == b'-' || d == b'.' || d == b'l' { spec.push(d as char); it.next(); } else { break; } }
-        let width: usize = spec.trim_start_matches('-').trim_start_matches('0').split('.').next().unwrap_or("").trim_end_matches('l').parse().unwrap_or(0);
-        let zero = spec.starts_with('0');
-        let w = va.get(k).copied().unwrap_or(0);
-        let body: Vec<u8> = match it.next() {
-            Some(b'%') => { out.push(b'%'); continue; }
-            Some(b's') => { k += 1; cstr(w) }
-            Some(b'd') | Some(b'i') => { k += 1; (w as i32).to_string().into_bytes() }
-            Some(b'u') => { k += 1; (w as u32).to_string().into_bytes() }
-            Some(b'x') => { k += 1; format!("{:x}", w as u32).into_bytes() }
-            Some(b'X') => { k += 1; format!("{:X}", w as u32).into_bytes() }
-            Some(b'c') => { k += 1; vec![w as u8] }
-            Some(o) => { k += 1; vec![o] }
-            None => break,
-        };
-        if body.len() < width { out.extend(std::iter::repeat(if zero { b'0' } else { b' ' }).take(width - body.len())); }
-        out.extend_from_slice(&body);
-    }
-    out
+    use melee_runtime::cformat::{c_format, PrintfArg};
+    if fmt == 0 { return Vec::new(); }
+    let fmt = fmt as usize as *const core::ffi::c_char;
+    // the words carry no type: the conversion each one is for names it
+    let text = std::ffi::CStr::from_ptr(fmt).to_string_lossy().replace("%%", "");
+    let args: Vec<PrintfArg> = text.split('%').skip(1).zip(va).map(|(spec, &w)| match spec.chars().find(|c| c.is_ascii_alphabetic() && !"hlL".contains(*c)) {
+        Some('s') => PrintfArg::Str(if w == 0 { c"".as_ptr() } else { w as usize as *const _ }),
+        Some('f' | 'e' | 'g') => PrintfArg::Dbl(f64::from_bits(w)),
+        _ => PrintfArg::Int(w as i32),
+    }).collect();
+    c_format(fmt, &args)
 }
 
 /// `MELEE_LOG_STUBS=1`: the first call of each host seam answered with its "off" value through the by-name table

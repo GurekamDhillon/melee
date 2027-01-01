@@ -322,12 +322,14 @@ unsafe fn fn_8001EF5C(data: *mut THPDecComp) -> i32 {
 
         if (*data).width == 0x280 {
             ext::THPDec_80331340((*data).unk_98, (*data).unk_50, (*data).unk_54, (*data).unk_58);
-            ext::DCStoreRange((*data).unk_50, (*data).width.wrapping_mul((*data).height));
-            ext::DCStoreRange((*data).unk_54, (*data).width.wrapping_mul((*data).height) >> 2);
-            ext::DCStoreRange((*data).unk_58, (*data).width.wrapping_mul((*data).height) >> 2);
         } else {
             ext::THPDec_803313D0((*data).unk_98, (*data).unk_50, (*data).unk_54, (*data).unk_58, (*data).width);
         }
+        // port: the C stores only the 640-wide planes (the other decoder writes past the cache). Here the call also drops
+        // GX's copy, so every width needs it: the narrower films kept their first frame.
+        ext::DCStoreRange((*data).unk_50, (*data).width.wrapping_mul((*data).height));
+        ext::DCStoreRange((*data).unk_54, (*data).width.wrapping_mul((*data).height) >> 2);
+        ext::DCStoreRange((*data).unk_58, (*data).width.wrapping_mul((*data).height) >> 2);
 
         let intr = ext::OSDisableInterrupts();
         (*data).unk_94 = (*data).unk_90 as i32;

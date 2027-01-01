@@ -14,7 +14,7 @@ pub mod snap;
 
 use crate::arena::SysStatic;
 use model::{PropInstance, MAX_PROPS_PER_FIGHTER};
-use profile::FIGHTER_COUNT;
+use profile::{FighterProfile, FIGHTER_COUNT};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -88,13 +88,13 @@ pub fn load_toy_box_store(store: &BTreeMap<usize, Vec<PropInstance>>) {
     refresh_enabled();
 }
 
-fn sanitize_online_recipe(recipe: &str) -> Option<(Vec<PropInstance>, String)> {
+fn sanitize_online_recipe(on: &FighterProfile, recipe: &str) -> Option<(Vec<PropInstance>, String)> {
     let decoded = save::decode_recipe(recipe)?;
     let cleaned: Vec<PropInstance> = decoded
         .into_iter()
         .filter(|p| registry::by_id(&p.prop).is_some())
         .take(MAX_PROPS_PER_FIGHTER)
-        .map(PropInstance::clamp_online)
+        .map(|p| p.clamp_online(on))
         .collect();
     if cleaned.is_empty() {
         return None;
@@ -106,9 +106,9 @@ fn sanitize_online_recipe(recipe: &str) -> Option<(Vec<PropInstance>, String)> {
 /// Encode the local player's saved Toy Box props for external character `ck` as an online-clamped
 /// `PROP1;...` recipe string for netplay exchange (`SkinsMsg.props`).
 pub fn saved_props_recipe(ck: u8) -> Option<String> {
-    let &fk = profile::CK_TO_FK.get(ck as usize)?;
+    let on = profile::by_ck(ck as usize)?;
     TOY_BOX_PROPS.with(|tbl| {
-        let props = tbl.get(fk)?;
+        let props = tbl.get(on.fk)?;
         if props.is_empty() {
             return None;
         }
@@ -117,7 +117,7 @@ pub fn saved_props_recipe(ck: u8) -> Option<String> {
             .filter(|p| registry::by_id(&p.prop).is_some())
             .take(MAX_PROPS_PER_FIGHTER)
             .cloned()
-            .map(PropInstance::clamp_online)
+            .map(|p| p.clamp_online(on))
             .collect();
         (!online.is_empty()).then(|| save::encode_recipe(&online))
     })
@@ -142,21 +142,17 @@ pub fn begin_match(ports: [Option<(usize, Vec<PropInstance>)>; 4]) {
 /// wire slot is `None` (e.g. against a legacy Slippi peer), local Toy Box props still show on that port.
 pub fn begin_match_recipes(ports: [Option<(u8, &str, bool)>; 4], local: Option<(u8, u8)>) {
     let mut built: [Option<MatchPort>; 4] = [None, None, None, None];
-    for (i, entry) in ports.into_iter().enumerate() {
-        if let Some((ck, recipe, remote)) = entry {
-            if let (Some(&fk), Some((props, normalized))) = (profile::CK_TO_FK.get(ck as usize), sanitize_online_recipe(recipe)) {
-                built[i] = Some(MatchPort { fk, props, remote, recipe: normalized });
-            }
-        }
+    let port = |ck: u8, recipe: &str, remote| {
+        let on = profile::by_ck(ck as usize)?;
+        let (props, recipe) = sanitize_online_recipe(on, recipe)?;
+        Some(MatchPort { fk: on.fk, props, remote, recipe })
+    };
+    for (to, entry) in built.iter_mut().zip(ports) {
+        *to = entry.and_then(|(ck, recipe, remote)| port(ck, recipe, remote));
     }
-    if let Some((lp, lck)) = local {
-        let li = lp as usize;
-        if li < 4 && built[li].is_none() {
-            if let Some(recipe) = saved_props_recipe(lck) {
-                if let (Some(&fk), Some((props, normalized))) = (profile::CK_TO_FK.get(lck as usize), sanitize_online_recipe(&recipe)) {
-                    built[li] = Some(MatchPort { fk, props, remote: false, recipe: normalized });
-                }
-            }
+    if let Some((to, ck)) = local.and_then(|(p, ck)| Some((built.get_mut(p as usize)?, ck))) {
+        if to.is_none() {
+            *to = saved_props_recipe(ck).and_then(|recipe| port(ck, &recipe, false));
         }
     }
     MATCH_PROPS.with(|m| *m = Some(MatchProps { ports: built }));

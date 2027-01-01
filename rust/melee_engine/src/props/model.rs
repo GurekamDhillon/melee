@@ -4,11 +4,13 @@
 //! OR parent to other placed props (`Parent::Prop`), with 9-DOF spatial controls, fit modes,
 //! colour tinting, and deterministic recipe serialization.
 
+use super::profile::FighterProfile;
 use std::collections::HashSet;
 
 pub const MAX_PROPS_PER_FIGHTER: usize = 32;
-pub const MIN_PROP_SCALE: f32 = 0.05;
-pub const MAX_PROP_SCALE: f32 = 4.0;
+/// A prop as large as on a head is eight times its scale on some hands.
+pub const MIN_PROP_SCALE: f32 = 0.005;
+pub const MAX_PROP_SCALE: f32 = 40.0;
 pub const MAX_PROP_OFFSET: f32 = 24.0;
 /// Competitive online bounds preventing giant or far-detached props from obscuring attacks/hurtboxes.
 pub const ONLINE_MAX_POS: f32 = 6.0;
@@ -154,13 +156,6 @@ pub struct SocketProfile {
     pub dimensions: [f32; 3],
 }
 
-impl SocketProfile {
-    /// Uniform reference size of this socket for proportional sizing.
-    pub fn reference_size(&self) -> f32 {
-        (self.dimensions[0] + self.dimensions[1] + self.dimensions[2]) / 3.0
-    }
-}
-
 /// How a universal prop automatically adapts its default size to a fighter's [`SocketProfile`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FitMode {
@@ -250,12 +245,12 @@ impl Behaviour {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Rigid => "Rigid",
+            Self::Rigid => "Still",
             Self::Spin => "Spin",
             Self::Hover => "Hover",
             Self::Orbit => "Orbit",
             Self::Spring => "Spring",
-            Self::Pendulum => "Pendulum",
+            Self::Pendulum => "Swing",
         }
     }
 
@@ -339,12 +334,13 @@ impl PropInstance {
 
     /// Tighter competitive bounds applied to online/opponent prop recipes so oversized or detached
     /// props can never obscure a fighter's hurtbox or attacks during netplay.
-    pub fn clamp_online(mut self) -> Self {
+    pub fn clamp_online(mut self, on: &FighterProfile) -> Self {
         self = self.clamped();
+        let (reach, fit) = (on.reach(), on.fit(&self.prop, self.parent));
         for i in 0..3 {
-            self.position[i] = self.position[i].clamp(-ONLINE_MAX_POS, ONLINE_MAX_POS);
+            self.position[i] = self.position[i].clamp(-reach, reach);
             let sign = if self.scale[i] < 0.0 { -1.0 } else { 1.0 };
-            self.scale[i] = sign * self.scale[i].abs().clamp(ONLINE_MIN_SCALE, ONLINE_MAX_SCALE);
+            self.scale[i] = sign * (self.scale[i].abs() * fit[i]).clamp(ONLINE_MIN_SCALE, ONLINE_MAX_SCALE) / fit[i];
         }
         self
     }
@@ -362,8 +358,6 @@ pub struct ResolvedProp {
     pub socket: SocketId,
     /// Full transform from prop-mesh space into the target bone's local space.
     pub bone_local: Mat4,
-    /// Transform from the instance's pivot into bone-local space (for gizmo rendering).
-    pub pivot_bone_local: Mat4,
 }
 
 /// Resolve an instance's root socket and full bone-local transform, guarding against cycles or missing parents.
@@ -391,11 +385,9 @@ pub fn resolve_instance(
     };
     let sock = profile.socket_or_fallback(root_socket);
     let mut m = sock.local;
-    let mut pivot = m;
     for (depth, node) in chain.into_iter().rev().enumerate() {
         let (fit_mode, default_mtx) = prop_fit(&node.prop);
         let node_local = node.local_matrix();
-        pivot = m.mul(&Mat4::from_trs(node.position, quat_from_euler_deg(node.rotation_deg), [1.0, 1.0, 1.0]));
         // Only the root prop (attached directly to the socket) applies the socket's FitMode scale;
         // child props inherit their parent's already-fitted coordinate frame so nested props don't compound-scale.
         m = if depth == 0 {
@@ -405,7 +397,7 @@ pub fn resolve_instance(
             m.mul(&node_local).mul(&default_mtx)
         };
     }
-    Some(ResolvedProp { socket: root_socket, bone_local: m, pivot_bone_local: pivot })
+    Some(ResolvedProp { socket: root_socket, bone_local: m })
 }
 
 // ---- Minimal, zero-dependency 3D math (row-major 4x4, unit quaternions [x, y, z, w]) ----
@@ -438,6 +430,12 @@ impl Mat4 {
             [r[2][0] * s[0], r[2][1] * s[1], r[2][2] * s[2], t[2]],
             [0.0, 0.0, 0.0, 1.0],
         ])
+    }
+
+    /// A turn of `angle` radians about a unit axis.
+    pub fn turn([x, y, z]: [f32; 3], angle: f32) -> Self {
+        let (s, c) = (0.5 * angle).sin_cos();
+        Self::from_trs([0.0; 3], [x * s, y * s, z * s, c], [1.0; 3])
     }
 
     pub fn mul(&self, rhs: &Self) -> Self {
@@ -547,6 +545,12 @@ pub fn quat_from_euler_deg(deg: [f32; 3]) -> [f32; 4] {
     if l > 1e-6 { q.map(|v| v / l) } else { [0.0, 0.0, 0.0, 1.0] }
 }
 
+/// The `[pitch, yaw, roll]` in degrees that [`quat_from_euler_deg`] turns into this rotation matrix.
+pub fn euler_deg(m: &Mat4) -> [f32; 3] {
+    let r = &m.0;
+    [r[2][1].atan2(r[2][2]), (-r[2][0]).clamp(-1.0, 1.0).asin(), r[1][0].atan2(r[0][0])].map(f32::to_degrees)
+}
+
 pub fn quat_to_mat3([x, y, z, w]: [f32; 4]) -> [[f32; 3]; 3] {
     let (xx, yy, zz) = (x * x, y * y, z * z);
     let (xy, xz, yz) = (x * y, x * z, y * z);
@@ -599,6 +603,14 @@ mod tests {
     }
 
     #[test]
+    fn angles_come_back_from_their_matrix() {
+        for deg in [[0.0, 0.0, 0.0], [20.0, -35.0, 110.0], [-70.0, 80.0, -15.0]] {
+            let back = euler_deg(&Mat4::from_trs([0.0; 3], quat_from_euler_deg(deg), [1.0; 3]));
+            assert!((0..3).all(|i| (back[i] - deg[i]).abs() < 0.01), "{deg:?} {back:?}");
+        }
+    }
+
+    #[test]
     fn negative_scale_keeps_outward_normal() {
         let m = Mat4::from_scale([-1.0, 1.0, 1.0]);
         let n = m.transform_normal([1.0, 0.0, 0.0]);
@@ -610,7 +622,7 @@ mod tests {
         let mut p = PropInstance::new(1, "prim_cube", SocketId::Head);
         p.position = [18.0, -15.0, 2.5];
         p.scale = [3.8, -3.5, 0.06];
-        let c = p.clamp_online();
+        let c = p.clamp_online(super::super::profile::by_fk(0).unwrap());
         assert_eq!(c.position, [ONLINE_MAX_POS, -ONLINE_MAX_POS, 2.5]);
         assert!((c.scale[0] - ONLINE_MAX_SCALE).abs() < 1e-5);
         assert!((c.scale[1] + ONLINE_MAX_SCALE).abs() < 1e-5);

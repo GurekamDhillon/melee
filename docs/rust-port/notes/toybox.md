@@ -12,4 +12,30 @@ Two places dress a fighter from the same outfit pieces, and both save the same w
   pieces, so the select's wardrobe page has them too. The effects are handed to `own_fx::toy_box` at boot and on every
   change.
 
-Not there: the room does not try a piece on while it is only highlighted; effects online are untested.
+## The room
+
+The design is `docs/superpowers/specs/2027-01-01-toybox-ui-design.md`. The fighter and the one camera stay; one piece of
+furniture stands beside them (`room.rs` `FURNITURE`, `SHELVES`; L and R change it).
+
+| file | what |
+|---|---|
+| `room.rs` | loading, the camera, the hand (`step_cursor`, `go_to`, `moved`), trying on (`try_on`), `equip`, the scene |
+| `room/adjust.rs` | a prop on the body: slide, turn, resize, mouse; copies, mirrors, what it is attached to |
+| `room/modal.rs` | the menus: prop, size and turn, item, fighter, room |
+| `room/hud.rs` | the plates over the scene, each painted again only when its words change |
+| `room/undo.rs` | 64 whole looks; a visit to Adjust or a run on one menu row is one step |
+| `room/cupboard.rs`, `bench.rs`, `editor.rs` | the Prop Cupboard, the effects bench, the card editor |
+
+- **Any fighter fits** (`room::measured`): the size on the dais comes from the standing body's box, not from a table.
+- **Sliding** (`props/snap.rs`): `Skin` is the costume's triangles in joint space without the parts hidden at rest,
+  `Posed` is the body as it stands. A ray from the camera finds the contact; `carry` moves the prop with no more turn
+  than the surface's, and `adjust::place` hangs it on the contact's socket at the size it had.
+- **Size is relative to the prop's first socket** (`FighterProfile::fit`): the same crown is up to eight times its head
+  scale on a small hand, so limits (`adjust::grow`, `PropInstance::clamp_online`) are on the product, never on the scale.
+- **Online** another player's prop stays within `FighterProfile::reach` of its socket; `every_body_can_be_touched` checks
+  that no part of any body is farther away.
+
+Pictures without a window: `MELEE_SCENE=mode=toybox` with `MELEE_PAD_SCRIPT`, `MELEE_WINDOW_HIDDEN=1`, `MELEE_FRAME_DUMP`
+and `MELEE_FRAME_DUMP_MENUS=1`.
+
+Not tested: effects and props online between two computers; the mouse in Adjust.

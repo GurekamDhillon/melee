@@ -1,223 +1,366 @@
-//! The room's menus and button prompts. The main stick moves a cursor, L/R are the tabs, A and B confirm and back
-//! out, and X (the move), Y (the fighters) and Start (saving and leaving) each open one modal, which B or its own
-//! button closes. The C-stick and D-pad stay with the camera and Z resets it.
-
+//! The menus, which open at the right so that the fighter stays in view. Everything that can be done to a thing is
+//! written out here by name: left and right change a value, A does an action, B goes back.
 use super::*;
+use melee_engine::props::profile;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Menu {
+    Prop(u32),
+    Numbers(u32),
+    /// What the hand is at on its shelf.
     Item,
     Fighter,
     Room,
 }
 
 impl Menu {
-    fn button(self) -> i32 {
-        match self {
-            Menu::Item => HSD_PAD_X,
-            Menu::Fighter => HSD_PAD_Y,
-            Menu::Room => HSD_PAD_START,
-        }
+    /// The fighters stand in a grid.
+    pub fn across(self) -> usize {
+        if self == Menu::Fighter { 4 } else { 1 }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Open {
-    menu: Menu,
-    at: usize,
+    pub menu: Menu,
+    pub at: usize,
+}
+
+pub(super) struct Row {
+    pub text: String,
+    pub value: Option<String>,
+    /// It takes something away.
+    pub warn: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Entry {
-    Preview,
-    Workshop,
-    PropEdit,
-    SaveAssembly,
-    SaveSubtree,
-    CopyCode,
-    PasteCode,
-    CycleAnim,
-    FreezePose,
-    ClearProps,
+    Adjust,
+    Colour,
+    Motion,
+    Attach,
+    Duplicate,
+    Mirror,
+    Exact,
+    Hide,
+    TakeOff,
+    Number(usize),
+    PutOn,
+    SaveSet,
+    Paste,
+    OnlySet,
+    CopySet,
+    DeleteSet,
+    Tune,
     Cards,
+    Play,
     Vanilla,
-    Fighter(usize),
+    WholeOutfit,
+    NoOutfit,
+    SaveSkin,
+    CopyLook,
+    Redo,
     Get,
-    Save,
-    Exit,
+    NoProps,
     Reload,
+    Leave,
+    Fighter(usize),
 }
 
-/// The fighters stand in a grid this wide.
-const ACROSS: usize = 4;
-
-/// What an open modal was painted from: it is repainted when this changes.
-pub(super) type Shown = Option<(Open, usize, usize)>;
-
-/// What a modal offers on this screen. With nothing, its button does nothing and its prompt is hidden.
-fn entries(s: &Room, open: Open) -> Vec<Entry> {
+fn entries(s: &Room, menu: Menu) -> Vec<Entry> {
     use Entry::*;
-    match open.menu {
-        Menu::Item if s.prop_editor.active => vec![SaveAssembly, SaveSubtree, CopyCode, PasteCode, CycleAnim, FreezePose, ClearProps],
-        Menu::Item if s.bench.editing => vec![Cards, Vanilla],
-        Menu::Item if s.slot >= SLOT_PROPS => vec![PropEdit, SaveAssembly, CopyCode, PasteCode, CycleAnim, FreezePose, ClearProps],
-        Menu::Item if s.slot >= SLOT_MOVES => vec![Preview, Workshop],
-        Menu::Item => vec![],
-        Menu::Fighter => (0..melee_engine::props::profile::CAST_COUNT).map(Fighter).collect(),
+    match menu {
+        Menu::Prop(_) => vec![Adjust, Colour, Motion, Attach, Duplicate, Mirror, Exact, Hide, TakeOff],
+        Menu::Numbers(_) => (0..7).map(Number).collect(),
+        Menu::Item if s.slot == SLOT_SETS => {
+            let own = s.assemblies.get(s.cursors[SLOT_SETS]).is_some_and(|a| !a.builtin);
+            [PutOn, OnlySet, CopySet, SaveSet, Paste].into_iter().chain(own.then_some(DeleteSet)).collect()
+        }
+        Menu::Item if s.slot >= SLOT_PROPS => vec![PutOn, SaveSet, Paste],
+        Menu::Item if s.slot >= SLOT_MOVES => vec![Tune, Cards, Play, Vanilla],
+        Menu::Item => vec![WholeOutfit, NoOutfit],
+        Menu::Fighter => (0..profile::CAST_COUNT).map(Fighter).collect(),
         Menu::Room => {
             let get = (s.getting.is_none() && !missing(s).is_empty()).then_some(Get);
-            let prop_tools: &[Entry] = if s.prop_editor.active {
-                &[SaveAssembly, SaveSubtree, CopyCode, PasteCode, CycleAnim, FreezePose, ClearProps]
-            } else if s.slot >= SLOT_PROPS {
-                &[SaveAssembly, CopyCode, PasteCode]
-            } else {
-                &[]
-            };
-            get.into_iter().chain(prop_tools.iter().copied()).chain([Save, Exit, Reload]).collect()
+            [SaveSkin, CopyLook, Redo].into_iter().chain(get).chain([NoProps, Reload, Leave]).collect()
         }
     }
 }
 
-fn first(menu: Menu) -> Open {
-    Open { menu, at: 0 }
-}
-
-fn title(s: &Room, open: Open) -> &'static str {
-    match open.menu {
-        Menu::Item if s.prop_editor.active || s.slot >= SLOT_PROPS => "Props",
-        Menu::Item if s.bench.editing => "Effect",
-        Menu::Item => "Move",
-        Menu::Fighter => "Fighter",
-        Menu::Room => "Toy Box",
+pub(super) fn title(s: &Room, menu: Menu) -> String {
+    let prop = |id| adjust::find(placed(s), id).map_or_else(String::new, |p| adjust::name(&p.prop));
+    match menu {
+        Menu::Prop(id) => prop(id),
+        Menu::Numbers(id) => format!("{}: exact", prop(id)),
+        Menu::Item => s.compartments[s.slot].get(s.cursors[s.slot]).map_or_else(String::new, |it| it.name.clone()),
+        Menu::Fighter => "Fighter".into(),
+        Menu::Room => "Toy Box".into(),
     }
 }
 
-fn label(s: &Room, entry: Entry) -> &'static str {
+pub(super) fn rows(s: &Room, menu: Menu) -> Vec<Row> {
+    entries(s, menu).into_iter().map(|e| Row {
+        text: text(s, menu, e),
+        value: value(s, menu, e),
+        warn: matches!(e, Entry::TakeOff | Entry::NoOutfit | Entry::NoProps | Entry::DeleteSet),
+    }).collect()
+}
+
+fn prop_of<'a>(s: &'a Room, menu: Menu) -> Option<&'a PropInstance> {
+    match menu {
+        Menu::Prop(id) | Menu::Numbers(id) => adjust::find(placed(s), id),
+        _ => None,
+    }
+}
+
+fn text(s: &Room, menu: Menu, entry: Entry) -> String {
     match entry {
-        Entry::Preview => "Preview",
-        Entry::Workshop => "Effects workshop",
-        Entry::PropEdit => "Prop editor",
-        Entry::SaveAssembly => "Save as assembly",
-        Entry::SaveSubtree => "Save selected stack",
-        Entry::CopyCode => "Copy share code",
-        Entry::PasteCode => "Paste share code",
-        Entry::CycleAnim => ["Anim: Idle", "Anim: Landing", "Anim: Neutral-B", "Anim: Side-B", "Anim: Up-B", "Anim: Down-B"][s.prop_anim_idx % 6],
-        Entry::FreezePose => if s.prop_editor.pose_frozen { "Resume pose" } else { "Freeze pose" },
-        Entry::ClearProps => "Clear fighter props",
+        Entry::Adjust => "Adjust",
+        Entry::Colour => "Colour",
+        Entry::Motion => "Motion",
+        Entry::Attach => "Attach to",
+        Entry::Duplicate => "Duplicate",
+        Entry::Mirror => "Mirror to the other side",
+        Entry::Exact => "Exact numbers",
+        Entry::Hide if prop_of(s, menu).is_some_and(|p| !p.visible) => "Show",
+        Entry::Hide => "Hide",
+        Entry::TakeOff => "Take off",
+        Entry::Number(i) => ["Left / right", "Up / down", "Forward / back", "Tilt", "Turn", "Lean", "Size"][i],
+        Entry::PutOn if s.slot == SLOT_SETS => "Add to what I am wearing",
+        Entry::PutOn => "Put on without adjusting",
+        Entry::SaveSet => "Save what I am wearing as a set",
+        Entry::Paste => "Paste a share code",
+        Entry::OnlySet => "Wear only this set",
+        Entry::CopySet | Entry::CopyLook => "Copy share code",
+        Entry::DeleteSet => "Delete this set",
+        Entry::Tune => "Tune the effect",
         Entry::Cards => "Edit cards",
-        Entry::Vanilla => "Reset to vanilla",
+        Entry::Play => "Play the move",
+        Entry::Vanilla => "Back to normal Melee",
+        Entry::WholeOutfit => "Wear the whole outfit",
+        Entry::NoOutfit => "Take off everything",
+        Entry::SaveSkin => "Save as skin (works in Slippi)",
+        Entry::Redo => "Redo",
+        Entry::Get => "Get more outfits",
+        Entry::NoProps => "Take off all props",
+        Entry::Reload => "Reload my files",
+        Entry::Leave => "Leave the Toy Box",
         Entry::Fighter(ck) => cast_name(ck),
-        Entry::Get => "Get outfits",
-        Entry::Save => "Save as skin",
-        Entry::Exit => "Back to menu",
-        Entry::Reload => "Reload .fx / .glb",
     }
+    .into()
 }
 
-/// Says how something went, where the player is looking: the workshop's screen, or the box's tag.
-pub(super) fn note(s: &mut Room, result: Result<String, String>) {
-    let ok = result.is_ok();
-    let text = match result {
-        Ok(text) => {
-            unsafe { hsd::sfxForward() };
-            text
+fn value(s: &Room, menu: Menu, entry: Entry) -> Option<String> {
+    let p = prop_of(s, menu)?;
+    Some(match entry {
+        Entry::Colour => adjust::tint(p).into(),
+        Entry::Motion => p.behaviour.name().into(),
+        Entry::Attach => adjust::attached(placed(s), p),
+        Entry::Number(i @ 0..=2) => format!("{:.2}", p.position[i]),
+        Entry::Number(i @ 3..=5) => format!("{:.0}", p.rotation_deg[i - 3]),
+        Entry::Number(_) => format!("{}%", adjust::size(s.fk, p)),
+        _ => return None,
+    })
+}
+
+pub(super) unsafe fn open(s: &mut Room, menu: Menu) {
+    if entries(s, menu).is_empty() || menu == Menu::Item && s.compartments[s.slot].is_empty() {
+        return;
+    }
+    hsd::sfxForward();
+    s.history.settle();
+    s.open = Some(Open { menu, at: if menu == Menu::Fighter { s.ck } else { 0 } });
+}
+
+unsafe fn change(s: &mut Room, menu: Menu, entry: Entry, at: usize, by: i32) {
+    let (Menu::Prop(id) | Menu::Numbers(id)) = menu else { return };
+    if value(s, menu, entry).is_none() {
+        return;
+    }
+    hsd::sfxMove();
+    mark(s, Some(at));
+    let (fk, now) = (s.fk, prop_of(s, menu).map_or(100, |p| adjust::size(s.fk, p)));
+    let props = worn_props(s);
+    if entry == Entry::Attach {
+        if let Some(prof) = profile::by_fk(fk) {
+            adjust::attach(prof, props, id, by);
         }
+    } else if let Some(p) = props.iter_mut().find(|p| p.id == id) {
+        match entry {
+            Entry::Colour => adjust::step_tint(p, by),
+            Entry::Motion => p.behaviour = p.behaviour.step(by),
+            Entry::Number(i @ 0..=2) => p.position[i] += 0.1 * by as f32,
+            Entry::Number(i @ 3..=5) => p.rotation_deg[i - 3] += 5. * by as f32,
+            Entry::Number(_) => adjust::grow(fk, p, (now + 5 * by).max(5) as f32 / now.max(1) as f32),
+            _ => {}
+        }
+        *p = p.clone().clamped();
+    }
+    autosave(s);
+}
+
+/// Put on what the hand is at, as it comes; with `only`, in place of every other prop.
+pub(super) unsafe fn put_on(s: &mut Room, only: bool) -> Result<Option<u32>, String> {
+    let Some(item) = s.compartments[s.slot].get(s.cursors[s.slot]).cloned() else { return Ok(None) };
+    let was = look(s);
+    if only {
+        worn_props(s).clear();
+    }
+    let added = match &item.kind {
+        Kind::Prop { id } => Some(adjust::put(worn_props(s), id)?),
+        Kind::Assembly { index } => {
+            let set = s.assemblies.get(*index).cloned().ok_or("That set is gone")?;
+            props::assembly::spawn_assembly(worn_props(s), &set)?;
+            None
+        }
+        _ => None,
+    };
+    s.history.mark(was, None);
+    s.trying = false;
+    mncharsel::ext::lbAudioAx_800237A8(0xB7, 0x7F, 0x40);
+    autosave(s);
+    toast(s, format!("Put on {}", item.name));
+    Ok(added)
+}
+
+/// Says how something went.
+pub(super) fn note(s: &mut Room, result: Result<String, String>) {
+    match &result {
+        Ok(_) => unsafe { hsd::sfxForward() },
         Err(e) => {
             eprintln!("Toy Box: {e}");
-            unsafe { hsd::sfxBack() };
-            e
+            unsafe { hsd::sfxBack() }
         }
-    };
-    if s.bench.editing {
-        s.bench.status = Some((80, text));
-        refresh_crt(s);
-    } else if s.prop_editor.active {
-        s.prop_editor.push_status(text);
-        refresh_crt(s);
-    } else {
-        replace_tag(s, paint_tag(&text, ok, false, None));
-        s.notice = 150;
     }
+    toast(s, result.unwrap_or_else(|e| e));
 }
 
-unsafe fn run(s: &mut Room, entry: Entry) {
+unsafe fn run(s: &mut Room, menu: Menu, entry: Entry) {
     s.open = None;
+    s.history.settle();
+    let id = prop_of(s, menu).map_or(0, |p| p.id);
+    let move_slot = s.slot.clamp(SLOT_MOVES, SLOT_PROPS - 1) - SLOT_MOVES;
     match entry {
-        Entry::Preview => {
+        Entry::Adjust => {
             hsd::sfxForward();
-            let demo = move_demo_for(s, s.slot - SLOT_MOVES);
-            start_demo(s, Some(demo));
+            if s.adjust.is_none() {
+                adjust::enter(s, id, false);
+            }
         }
-        Entry::Workshop => {
+        Entry::Duplicate | Entry::Mirror => {
+            adjust::close(s);
+            let was = look(s);
+            match adjust::copy(worn_props(s), id, entry == Entry::Mirror) {
+                Ok(new) => {
+                    s.history.mark(was, None);
+                    adjust::enter(s, new, true);
+                    note(s, Ok(if entry == Entry::Mirror { "Mirrored" } else { "Duplicated" }.into()));
+                }
+                Err(e) => note(s, Err(e)),
+            }
+        }
+        Entry::Exact => {
             hsd::sfxForward();
-            open_workshop(s);
+            s.open = Some(Open { menu: Menu::Numbers(id), at: 0 });
         }
-        Entry::PropEdit => {
-            hsd::sfxForward();
-            open_prop_editor(s, None);
+        Entry::Hide => {
+            mark(s, None);
+            let visible = worn_props(s).iter_mut().find(|p| p.id == id).is_some_and(|p| {
+                p.visible = !p.visible;
+                p.visible
+            });
+            autosave(s);
+            note(s, Ok(if visible { "Shown" } else { "Hidden" }.into()));
         }
-        Entry::SaveAssembly => {
-            let res = save_current_assembly(s, false);
+        Entry::TakeOff => {
+            let name = title(s, menu);
+            mark(s, None);
+            adjust::remove(worn_props(s), id);
+            autosave(s);
+            hsd::sfxBack();
+            toast(s, format!("Took off {name}. Z puts it back"));
+        }
+        Entry::PutOn => {
+            if let Err(e) = put_on(s, false) {
+                note(s, Err(e));
+            }
+        }
+        Entry::OnlySet => {
+            if let Err(e) = put_on(s, true) {
+                note(s, Err(e));
+            }
+        }
+        Entry::SaveSet => {
+            let res = save_set(s);
             note(s, res);
         }
-        Entry::SaveSubtree => {
-            let res = save_current_assembly(s, true);
-            note(s, res);
-        }
-        Entry::CopyCode => {
-            let res = copy_share_code(s);
-            note(s, res);
-        }
-        Entry::PasteCode => {
+        Entry::Paste => {
             let res = paste_share_code(s);
             note(s, res);
         }
-        Entry::CycleAnim => {
+        Entry::CopySet => {
+            let set = s.assemblies.get(s.cursors[SLOT_SETS]).cloned();
+            note(s, set.ok_or("That set is gone".into()).and_then(|a| copy_share_code(&a.name, &a.props)));
+        }
+        Entry::CopyLook => {
+            let name = format!("{} Look", cast_name(s.ck));
+            let res = copy_share_code(&name, placed(s));
+            note(s, res);
+        }
+        Entry::DeleteSet => {
+            mark(s, None);
+            let name = s.assemblies.remove(s.cursors[SLOT_SETS]).name;
+            let res = sets_changed(s);
+            note(s, res.map(|()| format!("Deleted {name}. Z puts it back")));
+        }
+        Entry::Tune | Entry::Cards => {
             hsd::sfxForward();
-            s.prop_anim_idx = (s.prop_anim_idx + 1) % 6;
-            s.prop_editor.pose_frozen = false;
-            match s.prop_anim_idx {
-                0 => start_demo(s, None),
-                1 => start_demo(s, Some(Demo::Landing)),
-                m => {
-                    let demo = move_demo_for(s, m - 2);
-                    start_demo(s, Some(demo));
-                }
+            s.bench.editing = true;
+            s.zoom = 0.;
+            sync_bench(s);
+            if entry == Entry::Cards {
+                open_cards(s);
             }
-            refresh_crt(s);
         }
-        Entry::FreezePose => {
+        Entry::Play => {
             hsd::sfxForward();
-            s.prop_editor.pose_frozen = !s.prop_editor.pose_frozen;
-            refresh_crt(s);
-        }
-        Entry::ClearProps => {
-            hsd::sfxBack();
-            s.roster_props.remove(&s.fk);
-            s.prop_editor.reset_for_fighter(&[]);
-            sync_fighter_props(s);
-            autosave(s);
-            refresh_crt(s);
-            refresh_tag(s);
-            note(s, Ok("Cleared props".into()));
-        }
-        Entry::Cards => {
-            hsd::sfxForward();
-            open_cards(s);
+            let demo = move_demo_for(s, move_slot);
+            start_demo(s, Some(demo));
         }
         Entry::Vanilla => {
-            s.worn[SLOT_MOVES + s.bench.slot] = None;
+            mark(s, None);
+            s.worn[s.slot] = None;
+            s.trying = false;
             autosave(s);
-            refresh_tag(s);
-            note(s, Ok("Reset to vanilla Melee".into()));
+            note(s, Ok(format!("{} is normal again", cast_move(s.ck, move_slot))));
         }
+        Entry::WholeOutfit => {
+            let line = |it: &Item| if let Kind::Piece { have, .. } = &it.kind { Some(have.outfit.line) } else { None };
+            let chosen = line(&s.compartments[s.slot][s.cursors[s.slot]]);
+            let all = std::array::from_fn(|i| s.compartments[i].iter().position(|it| line(it) == chosen).or(s.worn[i]));
+            wear(s, all, "Wearing the whole outfit".into());
+        }
+        Entry::NoOutfit => wear(s, [None; SLOT_MOVES], "Took off the outfit. Z puts it back".into()),
         Entry::Fighter(ck) => {
             hsd::sfxForward();
             switch_fighter(s, ck);
-            if s.bench.editing {
-                let demo = move_demo_for(s, s.bench.slot);
-                start_demo(s, Some(demo));
+        }
+        Entry::Redo => {
+            let now = look(s);
+            match s.history.redo(now) {
+                Some(next) => {
+                    bring_back(s, next);
+                    note(s, Ok("Done again".into()));
+                }
+                None => note(s, Ok("Nothing to redo".into())),
             }
+        }
+        Entry::NoProps => {
+            mark(s, None);
+            worn_props(s).clear();
+            s.trying = false;
+            autosave(s);
+            note(s, Ok("Took off all props. Z puts them back".into()));
         }
         Entry::Get => {
             hsd::sfxForward();
@@ -226,201 +369,60 @@ unsafe fn run(s: &mut Room, entry: Entry) {
                 s.getting = Some(Fetch { scans: crate::stage_looks::scans(), ..Fetch::default() });
             }
         }
-        Entry::Save => {
+        Entry::SaveSkin => {
             hsd::sfxForward();
+            let worn = s.worn;
+            dress(s, std::array::from_fn(|i| worn[i]));
             let shot = TABLE.shot(s.fk, &Mix::default(), None).expect("a fighter of the room has a wardrobe");
             let mut stand = mnfigure::Stand::new(shot);
             stand.show(&s.current);
             let _ = crate::stage_looks::shot();
             s.saving = Some(Shoot { stand, frames: 90, asked: false });
-            replace_tag(s, paint_tag("Saving…", false, false, None));
-        }
-        Entry::Exit => {
-            hsd::sfxBack();
-            autosave(s);
-            leave();
+            toast(s, "Saving...".into());
         }
         Entry::Reload => {
             let (ok, errs) = melee_gx::own_fx::cards::reload();
             let (glb_ok, glb_errs) = reload_custom_props();
             load_fighter(s, s.ck);
-            let result = match errs.first().or_else(|| glb_errs.first()) {
-                None => Ok(format!("Reloaded {ok} .fx, {glb_ok} .glb")),
-                Some(e) => Err(e.clone()),
-            };
-            note(s, result);
-            let demo = move_demo_for(s, if s.slot >= SLOT_MOVES && s.slot < SLOT_PROPS { s.slot - SLOT_MOVES } else { s.bench.slot });
-            start_demo(s, Some(demo));
+            let wrong = errs.into_iter().chain(glb_errs).next();
+            note(s, wrong.map_or(Ok(format!("Read {ok} effects and {glb_ok} models")), Err));
         }
+        Entry::Leave => {
+            hsd::sfxBack();
+            adjust::close(s);
+            autosave(s);
+            leave();
+        }
+        Entry::Colour | Entry::Motion | Entry::Attach | Entry::Number(_) => {}
     }
 }
 
-/// True when a modal opened, or was open and had this frame's buttons. `dx` / `dy` are the stick's step (up: +1).
-pub(super) unsafe fn controls(s: &mut Room, press: i32, dx: i32, dy: i32) -> bool {
-    let Some(mut open) = s.open else {
-        // B with nothing to back out of asks for the way out
-        let at_table = !s.bench.editing && !s.prop_editor.active;
-        let menu = [Menu::Item, Menu::Fighter, Menu::Room].into_iter().find(|m| {
-            // Inside the prop editor, X/Y belong directly to Delete/Duplicate rather than modals.
-            if s.prop_editor.active && matches!(m, Menu::Item | Menu::Fighter) {
-                return false;
-            }
-            press & m.button() != 0
-        });
-        let Some(menu) = menu.or((at_table && press & HSD_PAD_B != 0).then_some(Menu::Room)) else { return false };
-        if !entries(s, first(menu)).is_empty() {
-            hsd::sfxForward();
-            let at = if menu == Menu::Fighter { s.ck } else { 0 };
-            s.open = Some(Open { menu, at });
-        }
-        return true;
-    };
-    let list = entries(s, open);
-    let across = if open.menu == Menu::Fighter { ACROSS } else { 1 };
-    let step = dx * (across > 1) as i32 - dy * across as i32;
-    if press & HSD_PAD_B != 0 || press & open.menu.button() != 0 {
+/// An open menu has the frame's buttons. `dx` / `dy` are the stick's step (up: +1).
+pub(super) unsafe fn controls(s: &mut Room, open: Open, press: i32, dx: i32, dy: i32) {
+    let Open { menu, at } = open;
+    let list = entries(s, menu);
+    let across = menu.across() as i32;
+    let step = if across > 1 { dx - dy * across } else { -dy };
+    if press & HSD_PAD_B != 0 {
         hsd::sfxBack();
-        s.open = None;
+        s.history.settle();
+        s.open = if let Menu::Numbers(id) = menu {
+            let at = entries(s, Menu::Prop(id)).iter().position(|e| *e == Entry::Exact).unwrap_or(0);
+            Some(Open { menu: Menu::Prop(id), at })
+        } else {
+            None
+        };
     } else if step != 0 {
         hsd::sfxMove();
-        open.at = (open.at as i32 + step).rem_euclid(list.len() as i32) as usize;
-        s.open = Some(open);
-    } else if press & HSD_PAD_A != 0 {
-        run(s, list[open.at]);
-    }
-    true
-}
-
-/// The bar of prompts for the screen as it is. The card editor prints its own.
-fn prompts(s: &Room) -> String {
-    if s.open.is_some() {
-        return "A Select     B Close".into();
-    }
-    if s.editor.is_some() {
-        return String::new();
-    }
-    if s.prop_editor.active {
-        return if s.prop_editor.mode == prop_editor::EditMode::Snap {
-            "Stick/Mouse Aim     A/Click Snap     D-Pad Mode     R Center     Z Undo     START Share     B Back".into()
-        } else {
-            "D-Pad Mode     R Axis     L Fine     A Next     Y Dup     X Del     Z Undo     START Share     B Back".into()
-        };
-    }
-    let mut bar: Vec<&str> = if s.bench.editing {
-        vec!["A Mint", "B Back"]
-    } else if s.slot >= SLOT_PROPS {
-        vec!["A Place", "L/R Station"]
-    } else {
-        vec!["A Wear", "L/R Station"]
-    };
-    if !entries(s, first(Menu::Item)).is_empty() {
-        bar.push(if s.bench.editing {
-            "X Effect"
-        } else if s.slot >= SLOT_PROPS {
-            "X Edit props"
-        } else {
-            "X Move"
-        });
-    }
-    bar.push("Y Fighter");
-    if !s.bench.editing {
-        bar.push("Z Reset view");
-    }
-    bar.push("START Menu");
-    bar.join("     ")
-}
-
-fn texture(c: Canvas) -> Box<[u8]> {
-    let pixels = c.tiles().remove(0).0;
-    melee_engine::gxbridge::register_host_range(pixels.as_ptr(), pixels.len());
-    pixels
-}
-
-fn centered(c: &mut Canvas, font: &mut Font, text: &str, y: f32, width: f32, size: f32, color: u32) {
-    let mut style = TextStyle { bold: 1.3, ..TextStyle::plain(size, color) };
-    style.size *= ((c.w as f32 - width) / measure(font, text, &style)).min(1.);
-    let x = (c.w as f32 - measure(font, text, &style)) / 2.;
-    c.text(font, text, x, y - style.size * 0.52, &style);
-}
-
-const PANEL: (f32, f32) = (512., 384.);
-const BAR: (f32, f32) = (1024., 64.);
-
-fn paint_bar(text: &str) -> Box<[u8]> {
-    let mut c = Canvas::new(BAR.0, BAR.1, 1.);
-    let mut font = Font::new();
-    c.round_box(8., 4., BAR.0 - 16., BAR.1 - 8., 16., 0x10182ce0, 0x55b8e8ff, 3.);
-    centered(&mut c, &mut font, text, BAR.1 / 2., 60., 30., 0xf4f0dcff);
-    texture(c)
-}
-
-fn paint_panel(s: &Room, open: Open) -> Box<[u8]> {
-    let mut c = Canvas::new(PANEL.0, PANEL.1, 1.);
-    let mut font = Font::new();
-    let list = entries(s, open);
-    let across = if open.menu == Menu::Fighter { ACROSS } else { 1 };
-    let rows = list.len().div_ceil(across);
-    let (row, size) = if across > 1 {
-        (42., 24.)
-    } else if rows > 5 {
-        (((PANEL.1 - 104.) / rows as f32).clamp(32., 48.), 23.)
-    } else {
-        (56., 29.)
-    };
-    let height = 86. + row * list.len().div_ceil(across) as f32;
-    let top = (PANEL.1 - height) / 2.;
-    c.round_box(16., top, PANEL.0 - 32., height, 22., 0x1c2233f4, 0xd49a42ff, 6.);
-    centered(&mut c, &mut font, title(s, open), top + 40., 80., 40., 0xffc84eff);
-    let wide = (PANEL.0 - 72.) / across as f32;
-    for (i, &entry) in list.iter().enumerate() {
-        let (x, y) = (36. + wide * (i % across) as f32, top + 70. + row * (i / across) as f32);
-        let on = i == open.at;
-        let (fill, edge) = if on { (0x1d4363ff, 0x66f4f0ff) } else { (0x151c2bff, 0x3b4863ff) };
-        c.round_box(x + 4., y, wide - 8., row - 8., 10., fill, edge, if on { 3. } else { 1.5 });
-        let mut style = TextStyle { bold: 1.3, ..TextStyle::plain(size, if on { 0xffc84eff } else { 0xf4f0dcff }) };
-        let text = label(s, entry);
-        style.size *= ((wide - 24.) / measure(&mut font, text, &style)).min(1.);
-        let w = measure(&mut font, text, &style);
-        c.text(&mut font, text, x + (wide - w) / 2., y + (row - 8.) / 2. - style.size * 0.52, &style);
-    }
-    texture(c)
-}
-
-/// Once a frame: repaint the bar and the open modal if what they show has changed.
-pub(super) fn repaint(s: &mut Room) {
-    let text = prompts(s);
-    if text != s.bar.0 {
-        let next = if text.is_empty() { Box::default() } else { paint_bar(&text) };
-        retire_tex(&mut s.retired_tags, std::mem::replace(&mut s.bar, (text, next)).1);
-    }
-    let shown = s.open.map(|open| (open, s.ck, s.slot));
-    if shown != s.panel.0 {
-        let next = s.open.map_or_else(Box::default, |open| paint_panel(s, open));
-        retire_tex(&mut s.retired_tags, std::mem::replace(&mut s.panel, (shown, next)).1);
-    }
-}
-
-/// The bar and the modal over the finished scene, in the 640 x 480 of the screen.
-pub(super) unsafe fn draw(s: &Room) {
-    use melee_runtime::tu::hsd_3A76::ext as gx;
-    if !cobj::HSD_CObjSetCurrent(s.hud) {
-        return;
-    }
-    textured_quads(cobj_world::HSD_CObjGetViewingMtxPtr(s.hud));
-    gx::GXSetZMode(0, GX_ALWAYS as _, 0);
-    for (buf, (w, h), [x, y, sw, sh]) in [
-        (&s.bar.1, BAR, [64., 438., 512., 32.]),
-        (&s.panel.1, PANEL, [160., 108., 320., 240.]),
-    ] {
-        if buf.is_empty() {
-            continue;
+        s.open = Some(Open { menu, at: (at as i32 + step).rem_euclid(list.len() as i32) as usize });
+    } else if value(s, menu, list[at]).is_some() {
+        let by = dx + (press & HSD_PAD_A != 0) as i32;
+        if by != 0 {
+            change(s, menu, list[at], at, by);
         }
-        let mut tex: GXTexObj = std::mem::zeroed();
-        gx::GXInitTexObj(&mut tex, buf.as_ptr().cast_mut(), w as _, h as _, GX_TF_RGBA8 as _, GX_CLAMP as _, GX_CLAMP as _, 0);
-        gx::GXLoadTexObj(&mut tex, 0);
-        textured_quad([[x, -y, 0.], [x + sw, -y, 0.], [x + sw, -y - sh, 0.], [x, -y - sh, 0.]], [0., 0., w, h], w, h);
+    } else if press & HSD_PAD_A != 0 {
+        run(s, menu, list[at]);
     }
-    cobj::HSD_CObjEndCurrent();
 }
 
 /// One menu step from the main stick: its stronger axis, pressed at 40% of its travel and released under 25%, then

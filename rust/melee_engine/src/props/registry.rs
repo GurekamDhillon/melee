@@ -8,9 +8,9 @@
 //! - 12 sculpted starter props spanning Head, Face, Chest/Back, Weapon/Hand, and Novelty/Decorative
 //! - 5 geometric construction primitives (Cube, Sphere, Cylinder, Cone, Ring)
 
+use crate::arena::SysStatic;
 use super::model::{normalize3, quat_from_euler_deg, FitMode, Mat4, PropCategory, SocketId};
 use std::f32::consts::{PI, TAU};
-use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PropVertex {
@@ -82,14 +82,15 @@ impl PropDef {
     }
 }
 
-pub static CATALOG: LazyLock<Vec<PropDef>> = LazyLock::new(build_catalog);
+/// Leaked, and made off the arena: a match may be the first to ask for it, and roll back.
+static CATALOG: SysStatic<&'static [PropDef]> = SysStatic::new(|| build_catalog().leak());
 
 pub fn all() -> &'static [PropDef] {
-    &CATALOG
+    CATALOG.with(|c| *c)
 }
 
 pub fn by_id(id: &str) -> Option<&'static PropDef> {
-    CATALOG.iter().find(|p| p.id == id)
+    all().iter().find(|p| p.id == id)
 }
 
 fn build_catalog() -> Vec<PropDef> {

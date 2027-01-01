@@ -75,7 +75,7 @@ mod tests {
 
     /// Every key in order.
     const HOMES: [&str; 7] = [
-        "aspect fullscreen window vsync fps_cap interp interp_mode video_quality render_scale msaa anisotropy",
+        "aspect fullscreen window vsync fps_cap interp interp_mode video_quality render_scale msaa anisotropy opponent_props",
         "volume music sfx audio_device audio_mode audio_buffer_ms voice_enabled voice_muted voice_mute_key voice_device voice_mode voice_dpad_down voice_key voice_meter voice_gain voice_threshold voice_test voice_volume voice_range",
         "overlay input_display lcancel_indicator no_screen_shake",
         "skip_intro input_delay online_delay early_inputs skip_results frozen_stages no_wobble ledge_grab_limit link_handler tournament_mode check_updates check_updates_now quit",

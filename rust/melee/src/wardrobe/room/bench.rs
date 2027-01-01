@@ -127,7 +127,6 @@ pub(super) struct Bench {
     pub slot: usize,
     pub field: usize,
     pub live: Tune,
-    pub status: Option<(u8, String)>,
     pub customs: Vec<Vec<(String, Tune)>>, // indexed by ck * 4 + move_slot
 }
 
@@ -138,7 +137,6 @@ impl Default for Bench {
             slot: 0,
             field: 0,
             live: DEFAULT_TUNE,
-            status: None,
             customs: vec![Vec::new(); 26 * 4],
         }
     }
@@ -179,13 +177,11 @@ impl Bench {
         ck: usize,
         worn_move: Option<&str>,
         editor: Option<&super::editor::Editor>,
-        prop_editor: Option<(&super::prop_editor::PropEditor, &[melee_engine::props::model::PropInstance])>,
     ) -> Box<[u8]> {
         let mut c = Canvas::new(512., 512., 1.);
         let mut font = Font::new();
         let gold = 0xffc84eff;
         let cyan = 0x66f4f0ff;
-        let green = 0x4ef6a8ff;
         let cream = 0xf4f0dcff;
 
         // Heavy retro instrument bezel & brushed slate lower deck.
@@ -195,17 +191,10 @@ impl Bench {
             c.disc(sx, sy, 6.5, 0x8d99b0ff, 0x141824ff, 2.);
         }
 
-        if let Some((ped, props)) = prop_editor {
-            if let Some(prof) = profile::by_ck(ck) {
-                ped.paint(&mut c, &mut font, prof, props);
-                return crt_texture(c);
-            }
-        }
-
         if let Some(editor) = editor {
             let style = shape_names(ck, self.slot)[self.live[0] as usize];
             editor.paint(&mut c, &mut font, &format!("{style} / Modifier Stack"));
-            return crt_texture(c);
+            return super::hud::texture(c);
         }
 
         // Upper recessed phosphor CRT monitor (y = 20..186).
@@ -228,9 +217,7 @@ impl Bench {
         draw_txt(&mut c, &mut font, &header, 46., 36., 420., 31., gold, 1.5);
 
         let budget;
-        let badge = if let Some((_, msg)) = &self.status {
-            msg.as_str()
-        } else if let Some(card) = card_budget(ck, self.slot, self.live[0]) {
+        let badge = if let Some(card) = card_budget(ck, self.slot, self.live[0]) {
             budget = card;
             &budget
         } else if let Some(w) = worn_move {
@@ -238,8 +225,7 @@ impl Bench {
         } else {
             "LIVE SHADER PREVIEW"
         };
-        let badge_col = if self.status.is_some() { green } else { cyan };
-        draw_txt(&mut c, &mut font, badge, 48., 74., 416., 21., badge_col, 1.1);
+        draw_txt(&mut c, &mut font, badge, 48., 74., 416., 21., cyan, 1.1);
 
         // Live CRT waveform trace visualizing the current Style, Width, Trail, and Speed.
         let t = self.live;
@@ -345,12 +331,6 @@ impl Bench {
             }
         }
 
-        crt_texture(c)
+        super::hud::texture(c)
     }
-}
-
-fn crt_texture(c: Canvas) -> Box<[u8]> {
-    let pixels = c.tiles().remove(0).0;
-    melee_engine::gxbridge::register_host_range(pixels.as_ptr(), pixels.len());
-    pixels
 }

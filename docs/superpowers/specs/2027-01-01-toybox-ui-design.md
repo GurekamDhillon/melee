@@ -46,7 +46,7 @@ The fighter stands on the trophy stand at the left. At the right, one of three p
 |---|---|---|
 | **Outfits**: the Toy Box, lid open, steps with pedestals | HEAD BACK BODY LEGS SHOES, on the lid | outfit pieces |
 | **Moves**: the same steps, with the bench standing behind them | the fighter's four specials, on the bench crown | effect styles |
-| **Props**: the Prop Cupboard | PROPS MELEE SHAPES SETS (MINE when there are imported models), plaques on the cupboard | props and saved sets |
+| **Props**: the Prop Cupboard | PROPS MELEE SHAPES SETS, plaques on the cupboard | props and saved sets |
 
 Around them on the screen: the furniture bar top right (`L OUTFITS | MOVES | PROPS R`), **Wearing** top left (everything
 the fighter has on, one line each, scrolls), the item's name tag under the furniture, and one line of button prompts at

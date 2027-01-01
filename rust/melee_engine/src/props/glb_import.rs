@@ -144,6 +144,17 @@ pub fn lookup_default_socket(id: &str) -> Option<SocketId> {
     with_custom(id, |c| c.default_socket)
 }
 
+/// The middle of a prop's model, in the model's own space.
+pub fn lookup_center(id: &str) -> [f32; 3] {
+    use registry::PropSource;
+    match registry::by_id(id).map(|d| &d.source) {
+        Some(PropSource::Mesh(mesh)) => Some(mesh.center),
+        Some(PropSource::Disc { file, base_at_zero }) => super::disc_mesh::with_model(file, *base_at_zero, |m| m.center),
+        None => with_custom(id, |c| c.model.center),
+    }
+    .unwrap_or_default()
+}
+
 fn prettify_stem(stem: &str) -> String {
     stem.split(['_', '-'])
         .filter(|w| !w.is_empty())

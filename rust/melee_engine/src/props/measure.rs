@@ -110,14 +110,23 @@ fn binds(r: &Reader, joints: &[JointAt]) -> Vec<Mat4> {
     joints.iter().map(|j| inverse_bind(j).unwrap_or(j.world)).collect()
 }
 
-/// Every corner of the body in the bind pose, under the joint that moves it most.
-fn corners(r: &Reader, joints: &[JointAt], bind: &[Mat4]) -> Vec<Vec<[f32; 3]>> {
-    let mut by_joint = vec![Vec::new(); joints.len()];
+/// A corner of the body in the bind pose, and the joint that moves it most.
+#[derive(Clone, Copy)]
+pub(super) struct Corner {
+    pub joint: usize,
+    pub at: [f32; 3],
+}
+
+/// The body's triangles in the bind pose, without the parts that `hidden` names by their number.
+fn body(r: &Reader, joints: &[JointAt], bind: &[Mat4], hidden: &[bool]) -> Vec<[Corner; 3]> {
+    let mut out = Vec::new();
+    let mut part = 0;
     for (i, j) in joints.iter().enumerate() {
         let flags = r.u32_at(j.at + 4).unwrap_or(0);
         let mut dobj = if flags & 0x4020 == 0 { r.ptr_at(j.at + 0x10) } else { None }; // JOBJ_SPLINE | JOBJ_PTCL
         while let Some(d) = dobj {
-            let mut pobj = r.ptr_at(d + 0x0C);
+            let mut pobj = r.ptr_at(d + 0x0C).filter(|_| !hidden.get(part).is_some_and(|h| *h));
+            part += 1;
             while let Some(p) = pobj {
                 // POBJ_ENVELOPE: a list of envelopes, each (joint, weight) pairs; the heaviest joint owns the corner.
                 let mut env = Vec::new();
@@ -136,37 +145,67 @@ fn corners(r: &Reader, joints: &[JointAt], bind: &[Mat4]) -> Vec<Vec<[f32; 3]>> 
                 }
                 let mut tris = Vec::new();
                 decode_pobj(r, p, &Mat4::IDENTITY, [1.0; 2], [0.0; 2], &mut tris);
-                for v in tris.iter().flatten() {
-                    let (w, owner) = if env.is_empty() { (1.0, i) } else { env.get(v.slot as usize).copied().unwrap_or((0.0, i)) };
-                    // HSD_PObjSetupEnvelope: under the skeleton root one full weight is joint space, a blend model space.
-                    let at = match (env.is_empty(), flags & 2 != 0) {
-                        (false, true) if w >= 1.0 => bind[owner].transform_point(v.pos),
-                        (false, true) => v.pos,
-                        _ => bind[i].transform_point(v.pos),
-                    };
-                    by_joint[owner].push(at);
-                }
+                out.extend(tris.iter().map(|t| {
+                    t.map(|v| {
+                        let (w, joint) = if env.is_empty() { (1.0, i) } else { env.get(v.slot as usize).copied().unwrap_or((0.0, i)) };
+                        // HSD_PObjSetupEnvelope: under the skeleton root one full weight is joint space, a blend model space.
+                        let at = match (env.is_empty(), flags & 2 != 0) {
+                            (false, true) if w >= 1.0 => bind[joint].transform_point(v.pos),
+                            (false, true) => v.pos,
+                            _ => bind[i].transform_point(v.pos),
+                        };
+                        Corner { joint, at }
+                    })
+                }));
                 pobj = r.ptr_at(p + 0x04);
             }
             dobj = r.ptr_at(d + 0x04);
         }
     }
-    by_joint
+    out
 }
 
-fn measure(fk: usize, co: &[u8], body: &[u8]) -> Option<Sockets> {
-    let (co, body) = (DatArchive::parse(co).ok()?, DatArchive::parse(body).ok()?);
+/// A costume file's triangles, each corner in its joint's own space, and every joint's parent.
+pub(super) fn skin(dat: &[u8], hidden: &[bool]) -> Option<(Vec<[Corner; 3]>, Vec<Option<usize>>)> {
+    let dat = DatArchive::parse(dat).ok()?;
+    let root = dat.publics.iter().find(|p| p.name.ends_with("_Share_joint"))?.offset as usize;
+    let r = Reader::new(&dat);
+    let joints = r.joints(root);
+    let bind = binds(&r, &joints);
+    let back: Vec<Mat4> = bind.iter().map(|b| b.inverse().unwrap_or(Mat4::IDENTITY)).collect();
+    let tris = body(&r, &joints, &bind, hidden).into_iter().map(|t| t.map(|c| Corner { at: back[c.joint].transform_point(c.at), ..c })).collect();
+    Some((tris, joints.iter().map(|j| j.parent).collect()))
+}
+
+/// Measure without a host, for the tests.
+#[cfg(test)]
+pub(super) fn measure_from(fk: usize, co: &[u8], costume: &[u8]) {
+    let got = measure(fk, co, costume).unwrap();
+    MEASURED.with(|m| m[fk] = Some(Box::leak(Box::new(got))));
+}
+
+#[cfg(test)]
+pub(super) fn bind_pose(dat: &[u8]) -> Option<Vec<Mat4>> {
+    let dat = DatArchive::parse(dat).ok()?;
+    let root = dat.publics.iter().find(|p| p.name.ends_with("_Share_joint"))?.offset as usize;
+    let r = Reader::new(&dat);
+    Some(binds(&r, &r.joints(root)))
+}
+
+fn measure(fk: usize, co: &[u8], costume: &[u8]) -> Option<Sockets> {
+    let (co, costume) = (DatArchive::parse(co).ok()?, DatArchive::parse(costume).ok()?);
     let root = |a: &DatArchive, end: &str| a.publics.iter().find(|p| p.name.ends_with(end)).map(|p| p.offset as usize);
     let common = root(&co, "ftLoadCommonData")?;
-    let skeleton = root(&body, "_Share_joint")?;
-    let (co, r) = (Reader::new(&co), Reader::new(&body));
+    let skeleton = root(&costume, "_Share_joint")?;
+    let (co, r) = (Reader::new(&co), Reader::new(&costume));
 
     let table = co.ptr_at(co.ptr_at(common + 0x10)? + 4 * fk)?;
     let part_to_slot = co.ptr_at(table + 4)?;
     let joint_of = slot_joints(&co, common, fk, co.u32_at(table + 8)? as usize)?;
     let joints = r.joints(skeleton);
     let bind = binds(&r, &joints);
-    let pts = corners(&r, &joints, &bind);
+    let mut pts = vec![Vec::new(); joints.len()];
+    body(&r, &joints, &bind, &[]).iter().flatten().for_each(|c| pts[c.joint].push(c.at));
     let whole = Box3::of(pts.iter().flatten())?;
     let tall = whole.size()[1].max(1.0);
 
@@ -237,7 +276,7 @@ fn measure(fk: usize, co: &[u8], body: &[u8]) -> Option<Sockets> {
 
 impl Mat4 {
     /// The nearest rotation to the upper 3x3 (polar decomposition, Higham's iteration).
-    fn rotation(&self) -> Mat4 {
+    pub fn rotation(&self) -> Mat4 {
         let mut m = *self;
         (0..3).for_each(|i| m.0[i][3] = 0.0);
         for _ in 0..16 {

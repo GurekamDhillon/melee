@@ -1,7 +1,8 @@
 //! Per-fighter profile: names, Toy Box move tables and rendering exceptions of the 27 retail fighters, in
 //! `FighterKind` order. The sockets come from the disc (measure.rs).
 
-use super::model::{SocketId, SocketProfile};
+use super::glb_import::{lookup_default_socket, lookup_fit_and_default};
+use super::model::{Parent, SocketId, SocketProfile};
 use std::sync::LazyLock;
 
 pub const FIGHTER_COUNT: usize = 27;
@@ -54,6 +55,19 @@ impl FighterProfile {
         self.socket(fallback)
             .or_else(|| self.socket(SocketId::Root))
             .expect("every fighter profile has a Root socket")
+    }
+
+    /// How many times larger a prop is on this parent than where it goes by itself, at the same scale.
+    pub fn fit(&self, prop: &str, parent: Parent) -> [f32; 3] {
+        let (Parent::Socket(to), Some(first)) = (parent, lookup_default_socket(prop)) else { return [1.0; 3] };
+        let [to, first] = [to, first].map(|s| lookup_fit_and_default(prop).0.scale_for(self.socket_or_fallback(s).dimensions));
+        std::array::from_fn(|i| to[i] / first[i].max(1e-4))
+    }
+
+    /// How far from its socket another player's prop may be: as far as this fighter's own body goes.
+    pub fn reach(&self) -> f32 {
+        let all = self.socket_or_fallback(SocketId::Root).dimensions;
+        (0.8 * all.into_iter().fold(0.0, f32::max)).max(super::model::ONLINE_MAX_POS)
     }
 
     /// All sockets available on this fighter in canonical order.

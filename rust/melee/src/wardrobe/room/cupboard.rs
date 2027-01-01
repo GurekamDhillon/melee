@@ -1,31 +1,33 @@
 //! Fantastical wooden Curio & Prop Cupboard station for the Toy Box room.
 //!
-//! Sits on the far-right of the Melee bedroom table (`TyMnDisp.usd`) with warm carved walnut panels,
-//! velvet-lined 3x3 open cubbies, brass corner hardware, an arched `CURIOS & PROPS` pediment,
-//! and 3 spacious shelf plaques (`PROPS`, `MELEE`, `SHAPES`) — freeing the Toy Box lid from prop tabs.
+//! Walnut panels, velvet-lined 3 x 3 cubbies, brass hardware, a pediment with its name and a plaque for each shelf. It
+//! slides in beside the fighter: `dx` is how far it still has to go.
 
-use super::{rot_y, star, textured_quad};
+use super::{rot_y, star, textured_quad, SHELVES, SLOT_PROPS};
 use crate::setflow::paint::{measure, Canvas, Font, TextStyle};
 use melee_types::*;
 
-pub(super) const CUPBOARD_PIVOT: [f32; 3] = [19.6, 0.0, -2.6];
-pub(super) const CUPBOARD_YAW: f32 = -0.24;
+const CUPBOARD_PIVOT: [f32; 3] = [5.1, 0.0, 1.6];
+pub(super) const CUPBOARD_YAW: f32 = -0.10;
 
-const SHELF_LABELS: [&str; 4] = ["PROPS", "MELEE", "SHAPES", "SETS"];
+fn placed([x, y, z]: [f32; 3], dx: f32) -> [f32; 3] {
+    let [x, y, z] = rot_y([x, y, z], CUPBOARD_PIVOT, CUPBOARD_YAW);
+    [x + dx, y, z]
+}
 
 /// World-space center of each of the 9 cubbies (3 rows top-to-bottom, 3 columns left-to-right).
-pub(super) fn cubby_spot(cell: usize) -> [f32; 3] {
+pub(super) fn cubby_spot(cell: usize, dx: f32) -> [f32; 3] {
     let row = (cell / 3).min(2);
     let col = cell % 3;
     let lx = CUPBOARD_PIVOT[0] + (col as f32 - 1.0) * 3.85;
     let ly = [8.55, 5.05, 1.55][row];
     let lz = CUPBOARD_PIVOT[2] + 0.35;
-    rot_y([lx, ly, lz], CUPBOARD_PIVOT, CUPBOARD_YAW)
+    placed([lx, ly, lz], dx)
 }
 
 /// Top-center finial point on the arched pediment (where Melee's Super Star sits!).
-pub(super) fn pediment_top() -> [f32; 3] {
-    rot_y([CUPBOARD_PIVOT[0], 13.75, CUPBOARD_PIVOT[2] - 0.8], CUPBOARD_PIVOT, CUPBOARD_YAW)
+pub(super) fn pediment_top(dx: f32) -> [f32; 3] {
+    placed([CUPBOARD_PIVOT[0], 13.75, CUPBOARD_PIVOT[2] - 0.8], dx)
 }
 
 /// Paint the 1024x1024 texture atlas for the Prop Cupboard wood, velvet cubbies, pediment sign, and 3 plaques.
@@ -94,7 +96,7 @@ pub(super) fn paint_texture() -> Box<[u8]> {
     }
 
     // 7. Four shelf plaques: PROPS, MELEE, SHAPES, SETS (660..1016, active left / inactive right)
-    for (i, label) in SHELF_LABELS.into_iter().enumerate() {
+    for (i, &label) in SHELVES[SLOT_PROPS..].iter().enumerate() {
         let y = 12. + i as f32 * 70.;
         // Active plaque (660..834)
         c.round_box(660., y, 174., 60., 11., 0xe4fff3ff, 0x14583aff, 4.);
@@ -113,29 +115,18 @@ pub(super) fn paint_texture() -> Box<[u8]> {
         c.text(&mut font, label, 929. - wi / 2., y + 30. - sti.size * 0.52, &sti);
     }
 
-    let pixels = c.tiles().remove(0).0;
-    melee_engine::gxbridge::register_host_range(pixels.as_ptr(), pixels.len());
-    pixels
+    super::hud::texture(c)
 }
 
-/// Draw the 3D carved wooden Prop Cupboard and its 3 shelf plaques.
-pub(super) unsafe fn draw(
-    tex_bytes: &[u8],
-    active_shelf: Option<usize>, // 0 = PROPS, 1 = MELEE, 2 = SHAPES
-    active_cell: Option<usize>,  // 0..9 cursor cubby when browsing cupboard
-    pulse: f32,
-    tray_pop: f32,
-) {
+/// Draw the cupboard with the plaque of `shelf` raised, and a glow in the cubby that the hand is at.
+pub(super) unsafe fn draw(tex_bytes: &[u8], shelf: usize, active_cell: Option<usize>, pulse: f32, tray_pop: f32, dx: f32) {
     use melee_runtime::tu::hsd_3A76::ext as gx;
-    if tex_bytes.is_empty() {
-        return;
-    }
     let mut ctex: GXTexObj = std::mem::zeroed();
     gx::GXInitTexObj(&mut ctex, tex_bytes.as_ptr().cast_mut(), 1024, 1024, GX_TF_RGBA8 as _, GX_CLAMP as _, GX_CLAMP as _, 0);
     gx::GXLoadTexObj(&mut ctex, 0);
 
     let cq = |pts: [[f32; 3]; 4], uv: [f32; 4]| {
-        textured_quad(pts.map(|p| rot_y(p, CUPBOARD_PIVOT, CUPBOARD_YAW)), uv, 1024., 1024.);
+        textured_quad(pts.map(|p| placed(p, dx)), uv, 1024., 1024.);
     };
 
     let wood = [6., 238., 634., 454.];
@@ -189,7 +180,7 @@ pub(super) unsafe fn draw(
 
     // Four brass-framed shelf plaques along the cornice (PROPS / MELEE / SHAPES / SETS)
     for i in 0..4 {
-        let on = active_shelf == Some(i);
+        let on = shelf == i;
         let px0 = l + 0.42 + i as f32 * 2.91;
         let px1 = px0 + 2.72;
         let py0 = y_top - 0.08;

@@ -90,7 +90,12 @@ pub fn with_model<R>(file: &'static str, base_at_zero: bool, f: impl FnOnce(&Dis
 
 fn load_from_disc(file: &str, base_at_zero: bool) -> Option<DiscModel> {
     let bytes = crate::host::Host::get().disc.read_vanilla(file).ok()?;
-    parse_dat(bytes, base_at_zero)
+    let mut model = parse_dat(bytes, base_at_zero)?;
+    if file == "TyMSword.dat" {
+        // the rest is the stone it stands in
+        model.submeshes.truncate(3);
+    }
+    Some(model)
 }
 
 /// Parse a `Ty*.dat` archive into a normalized [`DiscModel`] (pure Rust, zero game-heap allocations).

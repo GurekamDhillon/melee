@@ -373,9 +373,16 @@ unsafe fn run(s: &mut Room, menu: Menu, entry: Entry) {
             hsd::sfxForward();
             let worn = s.worn;
             dress(s, std::array::from_fn(|i| worn[i]));
-            let shot = TABLE.shot(s.fk, &Mix::default(), None).expect("a fighter of the room has a wardrobe");
+            let (fk, props) = (s.fk, placed(s).to_vec());
+            let mut shot = TABLE.shot(fk, &Mix::default(), None).expect("a fighter of the room has a wardrobe");
+            if props.iter().any(|p| p.visible) {
+                // a hat stands over the head
+                shot.half *= 1.3;
+            }
             let mut stand = mnfigure::Stand::new(shot);
             stand.show(&s.current);
+            stand.trees.iter().for_each(|&tree| ink(fk, tree));
+            stand.with = Some(Box::new(move |view, tree| props::render::draw_on_jobj_tree(fk, tree, view, &props)));
             let _ = crate::stage_looks::shot();
             s.saving = Some(Shoot { stand, frames: 90, asked: false });
             toast(s, "Saving...".into());

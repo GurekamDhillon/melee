@@ -189,24 +189,25 @@ fn bindable(d: &Dat, t: &Tree, i: usize) -> Result<bool, String> {
     if t.inv[i] != 0 {
         return Ok(false);
     }
-    let mut chain = Vec::new();
-    let mut p = Some(i);
-    while let Some(k) = p {
-        let o = t.off[k];
-        let v = |b: usize| -> Result<melee_types::Vec, String> { Ok(melee_types::Vec { x: d.f32(o + b)?, y: d.f32(o + b + 4)?, z: d.f32(o + b + 8)? }) };
+    let chain: Vec<u32> = std::iter::successors(Some(i), |&k| t.parent[k]).map(|k| t.off[k] as u32).collect();
+    match rest_inverse(&chain, |at| d.f32(at as usize))? {
+        Some(_) => Ok(true),
+        None => Err(format!("joint {i} has no inverse bind matrix and its rest pose is singular or not finite")),
+    }
+}
+
+/// `envelope_bind::rest_inverse_of_chain` for a file's joints: `chain` is the joint's offset, its parent's and so on.
+pub fn rest_inverse(chain: &[u32], f: impl Fn(u32) -> Result<f32, String>) -> Result<Option<melee_runtime::mtx::Mtx>, String> {
+    let mut joints = Vec::new();
+    for o in chain.iter().rev() {
+        let v = |b: u32| -> Result<melee_types::Vec, String> { Ok(melee_types::Vec { x: f(o + b)?, y: f(o + b + 4)?, z: f(o + b + 8)? }) };
         let mut j = HSD_Joint::zeroed();
         j.rotation = v(0x14)?;
         j.scale = v(0x20)?;
         j.position = v(0x2C)?;
-        chain.push(j);
-        p = t.parent[k];
+        joints.push(j);
     }
-    chain.reverse();
-    let refs: Vec<&HSD_Joint> = chain.iter().collect();
-    match melee_runtime::envelope_bind::rest_inverse_of_chain(&refs) {
-        Some(_) => Ok(true),
-        None => Err(format!("joint {i} has no inverse bind matrix and its rest pose is singular or not finite")),
-    }
+    Ok(melee_runtime::envelope_bind::rest_inverse_of_chain(&joints.iter().collect::<Vec<_>>()))
 }
 
 /// The render check of one costume file against its fighter's `PlXx.dat` (None: not on hand, the second mesh is not

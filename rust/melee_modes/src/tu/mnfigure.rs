@@ -56,7 +56,7 @@ pub struct Stand {
     cam: *mut HSD_CObj,
     /// Ambient, then a lamp that moves with the camera.
     lights: *mut HSD_LObj,
-    trees: Vec<*mut HSD_JObj>,
+    pub trees: Vec<*mut HSD_JObj>,
     figure: Option<Rc<Figure>>,
     /// Of the animation.
     frame: f32,
@@ -65,6 +65,8 @@ pub struct Stand {
     /// Frames on the way, up to [`DRAWN`].
     turned: u32,
     pic: Picture,
+    /// Drawn with the first figure, whose tree it gets: the props of a skin.
+    pub with: Option<Box<dyn Fn(&Mtx, *mut HSD_JObj)>>,
 }
 
 pub unsafe fn light(kind: i32, grey: u8, next: *mut HSD_LObj) -> *mut HSD_LObj {
@@ -87,7 +89,7 @@ impl Stand {
         // the pair of Yoshi's Story
         let lights = light(LOBJ_AMBIENT | LOBJ_DIFFUSE, 0xcc, light(LOBJ_INFINITE | LOBJ_DIFFUSE | LOBJ_SPECULAR, 0xdc, null_mut()));
         let pic = Picture::new(w as usize, h as usize, 6);
-        let mut s = Box::new(Stand { gobj: null_mut(), cam, lights, trees: Vec::new(), figure: None, frame: 0.0, from: at, to: at, turned: TURN, pic });
+        let mut s = Box::new(Stand { gobj: null_mut(), cam, lights, trees: Vec::new(), figure: None, frame: 0.0, from: at, to: at, turned: TURN, pic, with: None });
         let g = gobj_new(addr_of_mut!(s.gobj), 2, 3);
         HSD_GObjObject_80390A70(g, HSD_GObj_CameraKind, cam.cast());
         // before the select's camera
@@ -189,6 +191,9 @@ unsafe extern "C" fn pass(gobj: *mut HSD_GObj, _: isize) {
             for &tree in &s.trees {
                 HSD_JObjDispAll(tree, null(), HSD_GObj_80390EB8(i), 0);
             }
+        }
+        if let Some(draw) = &s.with {
+            draw(&(*s.cam).view_mtx, s.trees[0]);
         }
         // this draws the see-through parts
         cobj::HSD_CObjEndCurrent();

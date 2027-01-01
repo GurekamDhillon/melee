@@ -241,12 +241,13 @@ fn build_catalog() -> Vec<PropDef> {
         disc_prop("melee_heart", "Heart Container", "TyHeart.dat", SocketId::Chest, [0.0, 0.0, -0.55], 0.85, FitMode::MatchWidth, false),
         disc_prop("melee_green_shell", "Green Shell", "TyGShell.dat", SocketId::Chest, [0.0, 0.0, -0.60], 1.05, FitMode::MatchWidth, false),
         disc_prop("melee_red_shell", "Red Shell", "TyRShell.dat", SocketId::Chest, [0.0, 0.0, -0.60], 1.05, FitMode::MatchWidth, false),
-        disc_prop("melee_beam_sword", "Beam Sword", "TyBSword.dat", SocketId::Weapon, [0.0, 0.0, 0.0], 2.20, FitMode::MatchLargestDimension, true),
-        disc_prop("melee_master_sword", "Master Sword", "TyMSword.dat", SocketId::Weapon, [0.0, 0.0, 0.0], 2.20, FitMode::MatchLargestDimension, true),
-        disc_prop("melee_homerun_bat", "Home-Run Bat", "TyHomBat.dat", SocketId::Weapon, [0.0, 0.0, 0.0], 2.10, FitMode::MatchLargestDimension, true),
-        disc_prop("melee_hammer", "Hammer", "TyHammer.dat", SocketId::Weapon, [0.0, 0.0, 0.0], 2.00, FitMode::MatchLargestDimension, true),
-        disc_prop("melee_star_rod", "Star Rod", "TyStarod.dat", SocketId::Weapon, [0.0, 0.0, 0.0], 1.95, FitMode::MatchLargestDimension, true),
-        disc_prop("melee_ray_gun", "Ray Gun", "TyRaygun.dat", SocketId::Weapon, [0.0, 0.0, 0.0], 1.75, FitMode::MatchLargestDimension, false),
+        // the trophies lie or stand as they like: how each is turned to point up, and where it is held
+        disc_weapon("melee_beam_sword", "Beam Sword", "TyBSword.dat", [0.0, 0.0, -28.7], [0.33, 0.13, 0.0], 2.20),
+        disc_weapon("melee_master_sword", "Master Sword", "TyMSword.dat", [180.0, 0.0, 0.0], [0.0, 1.35, 0.0], 2.20),
+        disc_weapon("melee_homerun_bat", "Home-Run Bat", "TyHomBat.dat", [0.0, 0.0, -42.0], [0.36, 0.15, 0.0], 2.10),
+        disc_weapon("melee_hammer", "Hammer", "TyHammer.dat", [10.5, 0.0, -38.2], [0.36, 0.15, 0.11], 2.00),
+        disc_weapon("melee_star_rod", "Star Rod", "TyStarod.dat", [0.0, 0.0, -47.0], [0.40, 0.11, 0.0], 1.95),
+        disc_weapon("melee_ray_gun", "Ray Gun", "TyRaygun.dat", [0.0, 0.0, 0.0], [0.20, 0.25, -0.03], 1.75),
         disc_prop("melee_crate", "Wooden Crate", "TyBox.dat", SocketId::Head, [0.0, 0.0, 0.0], 1.05, FitMode::MatchWidth, true),
         disc_prop("melee_bucket", "Bucket", "TyBacket.dat", SocketId::Head, [0.0, -0.05, 0.0], 1.15, FitMode::MatchWidth, true),
         // ---- 5 Construction Primitives ----
@@ -329,6 +330,12 @@ fn disc_prop(
         fit,
         source: PropSource::Disc { file, base_at_zero },
     }
+}
+
+/// One that is held: `turn` points it up, and `grip` of its model is in the hand.
+fn disc_weapon(id: &'static str, name: &'static str, file: &'static str, turn: [f32; 3], grip: [f32; 3], scale: f32) -> PropDef {
+    let held = Mat4::from_trs([0.0; 3], quat_from_euler_deg(turn), [scale; 3]).transform_point(grip);
+    PropDef { default_rotation_deg: turn, ..disc_prop(id, name, file, SocketId::Weapon, held.map(|v| -v), scale, FitMode::MatchLargestDimension, true) }
 }
 
 // ---- Reusable geometry builders ----

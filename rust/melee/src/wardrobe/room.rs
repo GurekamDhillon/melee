@@ -438,7 +438,10 @@ fn make_skin(s: &Room, portrait: Option<Captured>) -> Result<String, String> {
             }
             super::build::build(&TABLE.fighters[s.fk], &vanilla_dat, &worn_ref, 0)?
         };
-        let (baked_dat, budget) = props_bake::bake_props_into_dat(&vanilla_dat, &base_dat, s.fk, cur_props)?;
+        let baked_dat = props_bake::bake_props_into_dat(&vanilla_dat, &base_dat, s.fk, cur_props)?;
+        if baked_dat.len() > super::SLIPPI_MOST {
+            return Err("Too big for Slippi. Take a prop off".into());
+        }
         let out_dir = if crate::agent_direct::agent_run() {
             s.mods.parent().unwrap_or(&s.mods).join("Skins")
         } else {
@@ -467,16 +470,7 @@ fn make_skin(s: &Room, portrait: Option<Captured>) -> Result<String, String> {
         }
         let zip_bytes = crate::cosmetics_import::zip(&members);
         std::fs::write(&zip_path, zip_bytes).map_err(|e| e.to_string())?;
-        let suffix = if budget.skipped_props > 0 {
-            format!(" ({} skipped: 124 cap)", budget.skipped_props)
-        } else {
-            String::new()
-        };
-        return Ok(format!(
-            "Slippi zip saved (+{} parts, {}/124){suffix}",
-            budget.added_parts,
-            budget.total_parts()
-        ));
+        return Ok(format!("Saved as {} for Slippi", zip_path.file_stem().unwrap_or_default().to_string_lossy()));
     }
     let job = Job { port: 0, made: Made { port: 0, fighter: s.fk, mix }, bodies: closet.pieces(s.fk, &mix), portrait };
     let skin = Shelf::default().make(&s.mods, &job, &mut |name| disc.read_vanilla(name).ok());

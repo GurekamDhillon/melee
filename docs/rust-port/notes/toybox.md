@@ -38,4 +38,18 @@ furniture stands beside them (`room.rs` `FURNITURE`, `SHELVES`; L and R change i
 Pictures without a window: `MELEE_SCENE=mode=toybox` with `MELEE_PAD_SCRIPT`, `MELEE_WINDOW_HIDDEN=1`, `MELEE_FRAME_DUMP`
 and `MELEE_FRAME_DUMP_MENUS=1`.
 
-Not tested: effects and props online between two computers; the mouse in Adjust.
+## Props in Slippi
+
+`room/props_bake.rs` writes the props into the costume, as parts behind all others: the game numbers the parts from joint to
+joint and its tables hide them by number, so a part in front shifts them (Game & Watch got his hammer, Falco lost his props).
+Each mesh follows its bone by weight. A model's own picture is a part of its own, and all plain colours together are one more
+with a picture of them, because the game has no light on vertex colours. A costume has room for 124 parts: Bowser has 9 left,
+Game & Watch 8, and a Melee item takes up to five. The vertices are shared 16-bit numbers as in the game's own models: with
+floats for every corner Mario's three props weighed 192 KB, and the game's file cache (`lbMemory_80014FC8`) once ran out of
+room in the third match of a row.
+
+Seen in the netplay Slippi Dolphin with an m-ex ISO from Nucleus' `mexcli` (2027-01-01): Falco, Roy, Kirby, Mario, Bowser and
+Game & Watch standing, taunting, running, jumping, crouching and in a jab. Our own engine and the tests showed none of these
+faults, so look there after a change. Our zip has no stock icon; the Nucleus app adds one, bare `mexcli` does not.
+
+Not tested: effects and props online between two computers.

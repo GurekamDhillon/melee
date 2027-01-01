@@ -497,7 +497,7 @@ fn setup_prop_gx(s: &mut GxShim, depth_test: bool) {
     }
     s.set_blend_mode(gxc::GX_BM_NONE, gxc::GX_BL_ONE, gxc::GX_BL_ZERO, gxc::GX_LO_CLEAR);
     s.set_color_update(true);
-    s.set_alpha_update(false);
+    s.set_alpha_update(true); // as a fighter does: a portrait keeps what has alpha
     s.set_dst_alpha(false, 0);
     s.set_num_chans(1);
     s.set_chan_ctrl(gxc::GX_COLOR0A0, false, gxc::GX_SRC_REG, gxc::GX_SRC_VTX, gxc::GX_LIGHT_NULL, gxc::GX_DF_NONE, gxc::GX_AF_NONE);
@@ -542,7 +542,7 @@ fn setup_textured_prop_gx(s: &mut GxShim) {
     s.set_z_mode(true, gxc::GX_LEQUAL, true);
     s.set_blend_mode(gxc::GX_BM_BLEND, gxc::GX_BL_SRCALPHA, gxc::GX_BL_INVSRCALPHA, gxc::GX_LO_NOOP);
     s.set_color_update(true);
-    s.set_alpha_update(false);
+    s.set_alpha_update(true); // as a fighter does: a portrait keeps what has alpha
     s.set_dst_alpha(false, 0);
     s.set_num_chans(1);
     s.set_chan_ctrl(gxc::GX_COLOR0A0, false, gxc::GX_SRC_REG, gxc::GX_SRC_VTX, gxc::GX_LIGHT_NULL, gxc::GX_DF_NONE, gxc::GX_AF_NONE);

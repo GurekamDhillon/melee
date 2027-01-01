@@ -233,7 +233,7 @@ fit overclocked HKB BBKKH 3H,20H 11.93,8.55/21.41,9.83/9.18,5.36 17799 c50831802
 fit static HB BBBBBB - 0,0/15.31,12.58 17718 d96f08e396d251cea74996c717f87b3f086d177b14a3bbe6c3daffce3ab3ea39
 fit lanternkeepers HB HBBBBHH - 30.05,9.23/19.2,10.58 17745 998e1f1e83f89bcdb78a6bcbac666a9e865813e5936040b7900f6fc2e4785eca
 fit hollow HB BB - 0,0/19.47,10.89 17853 bbb01539d39d6a742bfebcd868ead34bb1af0d4ae5a79fa5558406e7b2814a1a
-fighter HB BBHHBBBBBHBBBBBHhHBBBBBbhhbbbbhbbbbhHBBBBBhBBBBBBBBBbbbbbbbbbbbbbbbbbbbBbbbBBBBBBBBBBBbbbbbbbbbbbbbbbbbbbbbHhhHhhBbb 26,0.05,-1.25,0.03,23.67,6.57/11,0.07,4.42,2.45,13.86,3.54/17,0.89,-1.25,0.01,23.74,6.23 0.9 Mr. Game & Watch
+fighter HB BBhHBBBBBHBBBBBhhHBBBBBbhhbbbbhbbbbhHBBBBBhbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbhhhhhhbbb 26,0.05,-1.25,0.03,23.67,6.57/11,0.07,4.42,2.45,13.86,3.54/17,0.89,-1.25,0.01,23.74,6.23 0.9 Mr. Game & Watch
 fit gravewrought HB BHHHH - 19.96,7.63/8.64,3.42 17881 2d2692383b75135f5c9c4554dbce5c16be085e694ba5a746b84e919ccdd30362
 fit regalia HB HBH - 16.71,5.69/8.75,3.64 17827 92759ee74a73aa2fc9a5766ab8c72d413dfd988a8d9b7b845e84fc14a297a946
 fit heatwave HB HHBBB - 20.86,6.99/6.33,6.25 17773 fdd51ac69c5f4adc679e1f0a410578e04e983b503d9532e872a3693328ea7f24

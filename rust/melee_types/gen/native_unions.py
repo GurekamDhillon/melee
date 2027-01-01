@@ -15,6 +15,29 @@ inside Fighter_MotionVars (0xAC). GC offsets (gc_decode / GcLayout) are unchange
 import sys
 
 PATCHES = [
+    # The stage enemies' shared vars (itzako.c) lie over each enemy's own: the 8-byte jobj moved idx..x14 4 bytes on, so
+    # it_8027C9D8 stored its hit sound (0x131..0x134) not at 0x1C but over the enemy's 0x20: Birdo's link to its stage
+    # piece (kyasarin.x20, followed by grInishie2_801FD448 when it is destroyed: crash) and the Topi's to its ice block.
+    # The pointer (only ever stored) moves past the longest enemy's vars (nokonoko, 0xA0); its GC word stays a slot.
+    ("""pub struct itZako_ItemVars {
+    pub jobj: *mut HSD_JObj,
+    pub idx: i32,""", """pub struct itZako_ItemVars {
+    /// native only (gen/native_unions.py): the C's jobj word; the pointer is the last field
+    pub _jobj_slot: u32,
+    pub idx: i32,"""),
+    ("""    pub x58: i32,
+    pub x5C: i32,
+}
+impl itZako_ItemVars {""", """    pub x58: i32,
+    pub x5C: i32,
+    /// native only (gen/native_unions.py): past every enemy's vars, so idx..x5C keep their GC offsets
+    pub _pad_60: [u32; 16],
+    pub jobj: *mut HSD_JObj,
+}
+impl itZako_ItemVars {"""),
+    ("const _: () = assert!(core::mem::size_of::<itZako_ItemVars>() == 104);",
+     "const _: () = assert!(core::mem::size_of::<itZako_ItemVars>() == 168);\n"
+     "const _: () = assert!(core::mem::offset_of!(itZako_ItemVars, x14) == 0x14);"),
     # it Peach turnip vars: the 8-byte xDE4_owner moved xDE8_scl 4 bytes on, off the slot itBombhei's xDE8 (the
     # bomb's thrown scale) has at the same GC offset. itPeachTurnip's spawn of a Bob-omb stores the scale through
     # peachturnip.xDE8_scl and it_3F14_Logic6_Thrown reads bombhei.xDE8 (both item+0xDE8 in the C): natively the bomb

@@ -402,7 +402,8 @@ with the engine's (`MELEE_ENGINE_ITEMS=1` now also lists the 1P items per row) a
   guard.x20/x24 are ftCommon's. `itGamewatchchef_ItemVars.x4` sits after a native-only word: `it_8027CE64` stores the 8-byte
   `gamewatch.attr` over it (the chef's entry index; targettest_gaw, human_gaw_bigblue, adventure_step09).
 - **Topi freeze link**: `it_802E37A4` clears the C's itemVar+0x20 pointer = `oldottosea.x20` (natively `freeze.x20` is +0x28,
-  over oldottosea.x24/x28).
+  over oldottosea.x24/x28). The crash that stayed (the Topi's and Birdo's links) was `it_8027C9D8`'s hit sound,
+  stored over the enemy's x20 by the longer native `itZako_ItemVars` (gen/native_unions.py keeps its GC offsets now).
 - **Zako spawn descriptors**: `grZakoGenerator_801CA8B4` reads the stage's `grZakoGenerator_SpawnDesc` as an array to the end of
   `yakumono_param`; Icicle Mountain (xC0..xCC declared floats), Shrine Route and Mushroom Kingdom route words are now swapped
   as (u16, u8, u8) descriptors (`dat_custom.rs`).
@@ -456,8 +457,7 @@ runs one 1P launch in the C build and the engine and compares the hash rows and 
   times, `gmMainLib_8015D450` indexes it by selkind 0..24) and behind `x1A70` (s32[4] + 0xBC: the 51 event scores) as bytes,
   so those words went to the card little-endian; the C stores them big-endian (`save_permutation`, tests/save_image.rs).
 - Fixed: `gm_801B9DD8` (Home-Run record) compares `u32 distance > s32 record` unsigned, as the C.
-- Not run end to end: Home-Run Contest (no scene launch in either build), the Classic / Adventure / All-Star end-of-mode
-  records (gm_8017CBAC / gm_8017CA38: a random pad never clears or gives up a mode); those paths were compared by reading.
+- Run end to end since: Home-Run Contest from the menus, Classic / Adventure / All-Star to the end (`play/onep_wins.sh`).
 
 ## port/onepseed (2026-11-08): the "1P seed" failures were stale goldens; one shared Venom bug
 Measured at rust-port 443726c70 with `run_rust.sh --all`: **50 pass, 162 fail, 10 no golden** against the committed goldens

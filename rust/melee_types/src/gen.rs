@@ -78195,7 +78195,8 @@ const _: () = assert!(core::mem::size_of::<itPokemonSpawn_DatAttrs>() == 700);
 #[repr(C, align(8))]
 #[derive(Clone, Copy)]
 pub struct itZako_ItemVars {
-    pub jobj: *mut HSD_JObj,
+    /// native only (gen/native_unions.py): the C's jobj word; the pointer is the last field
+    pub _jobj_slot: u32,
     pub idx: i32,
     pub x8: Vec,
     pub x14: S32Vec,
@@ -78215,6 +78216,9 @@ pub struct itZako_ItemVars {
     pub x54: i32,
     pub x58: i32,
     pub x5C: i32,
+    /// native only (gen/native_unions.py): past every enemy's vars, so idx..x5C keep their GC offsets
+    pub _pad_60: [u32; 16],
+    pub jobj: *mut HSD_JObj,
 }
 impl itZako_ItemVars { /// All-zero value (every generated record is plain data: null pointers, None fns). 
     #[inline] pub fn zeroed() -> Self { unsafe { core::mem::zeroed() } } }
@@ -78275,7 +78279,8 @@ impl GcLayout for itZako_ItemVars {
         GcField::new("x5C", 0x5C, 4, "s32"),
     ];
 }
-const _: () = assert!(core::mem::size_of::<itZako_ItemVars>() == 104);
+const _: () = assert!(core::mem::size_of::<itZako_ItemVars>() == 168);
+const _: () = assert!(core::mem::offset_of!(itZako_ItemVars, x14) == 0x14);
 
 /// C `itZako_DatAttrs` (src/melee/it/itCommonItems.h:1412); GameCube size 0x4, align 4.
 #[repr(C, align(4))]

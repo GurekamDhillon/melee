@@ -3115,6 +3115,10 @@ unsafe fn lbAudioAx_80027168_inline_2() {
 
 pub unsafe extern "C" fn lbAudioAx_80027168() {
     melee_core::ct!("lbAudioAx_80027168");
+    // native only: without sound lbAudioAx_8002838C never sets the bank budget, and the 1P modes' banks would be over it
+    if lbl_804D6438 == 0 {
+        return;
+    }
     lbAudioAx_80027168_inline();
 
     let mut count = 0;

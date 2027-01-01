@@ -16,7 +16,7 @@ staging site only (/download/files/ on the VPS).
 The update key: --key, else $MELEE_UPDATE_SIGNING_KEY, else <workspace>/scratch/secrets/update-signing-ed25519.pem.
 It never enters a repository. Signing needs `openssl` 3.x (as tools/rust-port/modhost/sign_mod.py).
 """
-import argparse, base64, datetime, gzip, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
+import argparse, base64, datetime, glob, gzip, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time, zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -186,8 +186,16 @@ def font_notices(fonts_dir=FONTS_DIR, credits=os.path.join(REPO, "CREDITS.md")):
     return "\n".join(out) + "\n"
 
 
+def ported_notices():
+    """The licences of code we ported: every LICENSE-<project> beside a crate of ours."""
+    out = ["", "Code ported into the game", "=" * 25, ""]
+    for p in sorted(glob.glob(os.path.join(REPO, "rust", "*", "LICENSE-*"))):
+        out += ["-" * 78, f"{os.path.basename(p)[8:].capitalize()} (see CREDITS.md in the source)", open(p, encoding="utf-8").read().rstrip(), ""]
+    return "\n".join(out) + "\n"
+
+
 def third_party_notices():
-    return crate_notices() + font_notices()
+    return crate_notices() + ported_notices() + font_notices()
 
 
 # The TEST-ONLY pad bot's own log strings (rust/melee/src/pad_bot.rs): only a `--features pad-bot` build carries them,

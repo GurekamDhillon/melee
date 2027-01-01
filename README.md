@@ -84,6 +84,8 @@ Point the engine at your disc with the `GW_ISO_VANILLA` environment variable and
 ## Credits
 
 - [doldecomp/melee](https://github.com/doldecomp/melee) and its contributors: the decompilation this engine is built from.
+- [Aurora](https://github.com/encounter/aurora) by Luke Street (MIT): our graphics layer, controller reading and memory
+  card code are ported from it.
 - Hero and Melee Unlocked: we follow his design for Slippi online, with his permission.
 - [Project Slippi](https://github.com/project-slippi): replays and the online protocol we aim to match.
 - See [CREDITS.md](CREDITS.md) for the rest.

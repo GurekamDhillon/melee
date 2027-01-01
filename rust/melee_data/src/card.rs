@@ -10,6 +10,8 @@
 //! Faithful quirks: `CARDGetStatus` copies only the first two `offsetIcon` entries (a `memcpy` of
 //! `size()` elements, not bytes); deleting a file moves it to `_deleted/`; renaming changes the
 //! directory entry, not the disk name; a read of a closed file is `NOCARD`.
+//!
+//! Ported from Aurora, copyright (c) 2022 Luke Street, MIT license: `rust/melee_gx/LICENSE-AURORA`.
 
 use std::path::{Path, PathBuf};
 

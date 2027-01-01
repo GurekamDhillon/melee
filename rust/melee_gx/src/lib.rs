@@ -1,5 +1,6 @@
 //! GX on wgpu (platform track, step 2): a native port of the GX implementation the C build gets
 //! from Aurora (`extern/aurora/lib/gx`, `lib/dolphin/gx`, `lib/gfx/texture_convert.cpp`).
+//! Copyright (c) 2022 Luke Street, MIT license: `LICENSE-AURORA`.
 //!
 //! * [`api::Gx`]: the GX API (GXSetTevOrder, GXLoadTexObj, GXBegin...), encoding register writes
 //!   into a FIFO exactly as Aurora's encoders do, plus display-list record / call.

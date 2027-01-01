@@ -50,6 +50,13 @@ class Audit(unittest.TestCase):
         self.assertNotIn("pad-bot", src)
 
 
+class Ported(unittest.TestCase):
+    def test_aurora_is_in_the_notices(self):
+        text = release.ported_notices()
+        for line in ("Aurora", "Copyright (c) 2022 Luke Street", "The above copyright notice and this permission notice shall be included"):
+            self.assertIn(line, text)
+
+
 class Fonts(unittest.TestCase):
     """The embedded fonts' licences: in the notices, and a font without one fails the audit."""
 

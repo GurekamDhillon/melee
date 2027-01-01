@@ -1,3 +1,12 @@
+# Aurora
+
+Parts of the engine are a Rust port of [Aurora](https://github.com/encounter/aurora), copyright (c) 2022 Luke Street,
+under the MIT license ([rust/melee_gx/LICENSE-AURORA](rust/melee_gx/LICENSE-AURORA)):
+
+- the GX graphics layer (`rust/melee_gx`): the API, the command processor, TEV shaders and texture decoding;
+- controller reading (`rust/melee_platform/src/aurora.rs`);
+- the memory card folder (`rust/melee_data/src/card.rs`).
+
 # Gameplay prior art
 
 Project M / Project+ Turbo mode informed the native interrupt-window match rule:

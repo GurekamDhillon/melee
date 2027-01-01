@@ -8,6 +8,8 @@
 //! Not ported: Aurora's per-controller mapping files, the per-type default maps (Xbox/PS/Switch
 //! tables differ from "standard" only in which native button is which), virtual pads,
 //! `g_blockPAD` / held-input suppression (both inactive in the C build's normal flow), LEDs.
+//!
+//! Ported from Aurora, copyright (c) 2022 Luke Street, MIT license: `rust/melee_gx/LICENSE-AURORA`.
 use crate::pad::*;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;

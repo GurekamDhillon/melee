@@ -68,11 +68,7 @@ struct MatchFx {
 }
 
 // Match/replay presentation lives outside the rollback state, like the local Workshop table.
-static MATCH_FX: Mutex<Option<MatchFx>> = Mutex::new(None);
-
-fn match_fx() -> std::sync::MutexGuard<'static, Option<MatchFx>> {
-    MATCH_FX.lock().unwrap_or_else(|e| e.into_inner())
-}
+static MATCH_FX: SysStatic<Option<MatchFx>> = SysStatic::new(|| None);
 
 fn fighter_kind(ck: u8) -> Option<usize> {
     let rows = &raw const melee_fighter::tu::player::ftMapping_list;
@@ -209,21 +205,20 @@ pub fn begin_match(payloads: [Option<&str>; 4], local: Option<(u8, u8)>) {
     });
     FX_ENABLED.fetch_or(ports.iter().any(Option::is_some), Ordering::Relaxed);
     let gpu = MatchPrograms::new(&programs);
-    *match_fx() = Some(MatchFx { ports, programs, gpu, pending_local });
+    MATCH_FX.with(|m| *m = Some(MatchFx { ports, programs, gpu, pending_local }));
 }
 
 pub fn clear_match() {
-    let _sys = SysScope::enter();
-    *match_fx() = None;
+    MATCH_FX.with(|m| *m = None);
 }
 
 /// The saved presentation actually used by this port, for a per-game replay.
 pub fn recorded_effects(port: u8, ck: u8) -> Option<String> {
     let kind = fighter_kind(ck)?;
-    if let Some(m) = match_fx().as_ref() {
-        return m.ports.get(port as usize)?.as_ref().filter(|fx| fx.kind == kind).map(|fx| fx.payload.clone());
-    }
-    (port == 0).then(|| saved_effects(ck)).flatten()
+    MATCH_FX.with(|m| match m {
+        Some(m) => m.ports.get(port as usize)?.as_ref().filter(|fx| fx.kind == kind).map(|fx| fx.payload.clone()),
+        None => (port == 0).then(|| saved_effects(ck)).flatten(),
+    })
 }
 
 /// What the local player's fighter of this kind brings from now on.
@@ -235,8 +230,8 @@ pub fn toy_box(kind: usize, styles: [Palette; 3], auras: [Palette; 4]) {
         *slot = set;
     }
     FX_ENABLED.fetch_or(any, Ordering::Relaxed);
-    let _sys = SysScope::enter();
-    if let Some(m) = match_fx().as_mut() {
+    MATCH_FX.with(|m| {
+        let Some(m) = m else { return };
         if let Some((port, _)) = m.pending_local.filter(|&(_, k)| k == kind) {
             if let Some(set) = set {
                 let (fx, code) = decode_port(&local_payload(kind, set)).unwrap();
@@ -246,7 +241,7 @@ pub fn toy_box(kind: usize, styles: [Palette; 3], auras: [Palette; 4]) {
             }
             m.pending_local = None;
         }
-    }
+    });
 }
 
 unsafe fn set_of_any(g: *mut HSD_GObj) -> Option<(Set, *mut Fighter)> {
@@ -255,14 +250,11 @@ unsafe fn set_of_any(g: *mut HSD_GObj) -> Option<(Set, *mut Fighter)> {
     }
     let fp = (*g).user_data as *mut Fighter;
     let (port, kind) = ((*fp).player_idx, (*fp).kind as usize);
-    let set = if let Some(m) = match_fx().as_ref() {
-        m.ports.get(port as usize)?.as_ref().filter(|p| p.kind == kind)?.set
-    } else {
-        if port != 0 {
-            return None;
-        }
-        (*table().as_ref()?.get(kind)?)?
-    };
+    let set = MATCH_FX.with(|m| match m {
+        Some(m) => m.ports.get(port as usize)?.as_ref().filter(|p| p.kind == kind).map(|p| p.set),
+        None if port != 0 => None,
+        None => *table().as_ref()?.get(kind)?,
+    })?;
     Some((set, fp))
 }
 
@@ -407,11 +399,10 @@ fn over_floor(f: &Floor, mut at: Corners) -> impl Iterator<Item = Corners> + '_ 
 
 fn draw_quad(q: &Quad, port: u8) {
     let shim = gxbridge::shim();
-    if let Some(m) = match_fx().as_ref() {
-        m.gpu.quad(shim, q, port);
-    } else {
-        quad(shim, q);
-    }
+    MATCH_FX.with(|m| match m {
+        Some(m) => m.gpu.quad(shim, q, port),
+        None => quad(shim, q),
+    });
 }
 
 fn draw(q: Quad, port: u8, back: &Mtx, floor: &Floor, at: Corners) {

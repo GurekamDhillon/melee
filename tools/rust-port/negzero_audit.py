@@ -19,7 +19,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WS = ROOT.parents[1]
+WS = ROOT.parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from int_audit import load_dol, load_symbols  # noqa: E402
 

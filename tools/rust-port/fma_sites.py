@@ -14,7 +14,7 @@ import argparse, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WS = ROOT.parents[1]  # <workspace>/worktrees/<wt>
+WS = ROOT.parent.parent  # <workspace>/worktrees/<wt>
 CLANG = os.environ.get("GW_CLANG") or next((str(p) for p in [WS / "_toolchains/llvm/bin/clang.exe",
                                                                Path(r"C:\Program Files\LLVM\bin\clang.exe")] if p.exists()))
 GALE = os.environ.get("GALE_INCLUDE") or str((ROOT / "../../melee/build/GALE01/include").resolve())

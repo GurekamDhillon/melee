@@ -26,3 +26,6 @@ M1	rust/melee_items/src/tu/toy.rs	f64::mul_add, see above
 M1	rust/melee_modes/src/tu/script_game.rs	f64::mul_add, see above
 M1	rust/melee_world/src/tu/camera.rs	f64::mul_add, see above
 M1	rust/melee_world/src/tu/mplib.rs	f64::mul_add, see above
+*	rust/melee_modes/src/tu/menu_badge.rs	host: paints our shoulder-button prompt for the menus into a texture (never feeds the sim)
+*	rust/melee_modes/src/tu/menu_rows.rs	host: our menu rows, their lettering and their slide (never feeds the sim)
+M1	rust/melee_modes/src/tu/wardrobe.rs	load time: the half width of a portrait shot, read from our own table (never feeds the sim)

@@ -1207,7 +1207,7 @@ unsafe extern "C" fn step(g: *mut HSD_GObj) {
         let d = move_demo_for(s, s.bench.slot);
         start_demo(s, Some(d));
     }
-    animate(s);
+    animate_room(s);
 }
 
 /// The missing outfits, from Nucleus: each post is asked for until the catalogue has taken it, and the box fills as they
@@ -1569,7 +1569,7 @@ fn item_arc(s: &Room, idx: usize) -> ([f32; 3], f32, f32, f32) {
     ([tx, ty, tz], size, stand_a + e * turn, travel)
 }
 
-unsafe fn animate(s: &mut Room) {
+unsafe fn animate_room(s: &mut Room) {
     s.frame += 1.;
     if let Some(demo) = s.demo {
         s.demo_tick += 1;

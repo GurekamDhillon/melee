@@ -34,7 +34,7 @@ import argparse, collections, concurrent.futures as cf, csv, os, re, subprocess,
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-WS = ROOT.parents[1]
+WS = ROOT.parent.parent
 
 
 # ----------------------------------------------------------------------------------------------- DOL

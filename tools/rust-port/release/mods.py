@@ -13,7 +13,7 @@ A mod's folder is what the game gets as `mods/<id>/`, and its name is the id. It
 (name, version, kind), `"listing": {"kind", "about", "min", "auto", "both", "slippi", "link"}`. Its `pics/*.jpg` are for the
 page and stay out of the game. `link` is its post on SSBM Nucleus; with no files beside it, the mod is only on the page.
 """
-import argparse, base64, datetime, json, os, re, struct, subprocess, sys, tempfile, time, zlib
+import argparse, base64, datetime, io, json, os, re, struct, subprocess, sys, tarfile, tempfile, time, zlib
 
 import numpy as np
 
@@ -225,12 +225,13 @@ class Local:
     def has(self, paths):
         return {p for p in paths if os.path.exists(os.path.join(self.root, p))}
 
-    def put(self, p, b):
-        p = os.path.join(self.root, p)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p + ".tmp", "wb") as f:
-            f.write(b)
-        os.replace(p + ".tmp", p)
+    def put(self, files):
+        for p, b in files.items():
+            p = os.path.join(self.root, p)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "wb") as f:
+                f.write(b)
+            os.replace(p + ".tmp", p)
 
 
 class Site:
@@ -245,8 +246,16 @@ class Site:
         out = release.ssh(f"cd '{release.SITE_DIR}' && while read -r p; do [ -e \"$p\" ] && echo \"$p\"; done; true", "\n".join(sorted(paths) + [""]).encode())
         return set(out.decode().split())
 
-    def put(self, p, b):
-        release.put(f"{release.SITE_DIR}/{p}", b, False)
+    def put(self, files):
+        """All of them over one connection, and in their places only once all have arrived."""
+        tar = io.BytesIO()
+        with tarfile.open(fileobj=tar, mode="w") as t:
+            for p, b in files.items():
+                i = tarfile.TarInfo(p)
+                i.size = len(b)
+                t.addfile(i, io.BytesIO(b))
+        release.ssh(f"set -e; cd '{release.SITE_DIR}'; t=$(mktemp -d .new.XXXXXX); trap 'rm -rf \"$t\"' EXIT; tar -xm -C \"$t\"; "
+                    "(cd \"$t\"; find . -type f) | while read -r p; do mkdir -p \"${p%/*}\"; mv \"$t/$p\" \"$p\"; done", tar.getvalue())
 
 
 def list_path(channel):
@@ -278,7 +287,7 @@ def save(place, pl, key):
     raw = compact(dict(schema=1, key=release.key_id(key), payload=text, sig=base64.b64encode(release.sign(key, PREFIX + text.encode())).decode()))
     if len(raw) > MAX_LIST:
         die("the list is too long for the game")
-    place.put(list_path(pl["channel"]), raw)
+    place.put({list_path(pl["channel"]): raw})
 
 
 def merged(mods, new):
@@ -327,8 +336,8 @@ def main():
     print(f"{pl['channel']}: {len(pl['mods'])} mods; {len(todo)} new files, {sum(len(blobs[p]) for p in todo) / 1e6:.1f} MB")
     if a.do == "show" or a.dry_run:
         return
-    for p in todo:
-        place.put(p, blobs[p])
+    if todo:
+        place.put({p: blobs[p] for p in todo})
     # last: until now nothing points at the new files
     save(place, pl, a.key)
     print("published")

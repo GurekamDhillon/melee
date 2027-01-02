@@ -82,7 +82,14 @@ pub struct PartnerSource {
     pub sha256: [u8; 32],
 }
 
+/// The `nucleus_mod` of a skin from our own mods (melee.rs/mods), which has no post: a peer that has the mod shows it, and
+/// one that does not, or an older game, stays retail.
+pub const OURS: i64 = u32::MAX as i64;
+
 impl SkinSource {
+    pub fn is_ours(&self) -> bool {
+        self.nucleus_mod == OURS
+    }
     pub fn local(sha256: [u8; 32], partner: Option<[u8; 32]>) -> Self {
         SkinSource { nucleus_mod: 0, nucleus_file: 0, sha256, partner: partner.map(|sha256| PartnerSource { nucleus_file: 0, sha256 }) }
     }
@@ -759,7 +766,7 @@ impl Rd<'_> {
 
 /// `sk_read_text(id, payload, text)`: one skin mod's mod.json -> rows added to `reg`. The number of costumes taken.
 pub fn read_text(reg: &mut Reg, id: &str, payload: &std::path::Path, text: &[u8], tg: &dyn Targets) -> i32 {
-    const COS_KEYS: [&str; 12] = ["name", "file", "joint", "matanim", "team", "like", "kirby_hat", "csp", "stock", "icon", "partner", "source"];
+    const COS_KEYS: [&str; 13] = ["target", "name", "file", "joint", "matanim", "team", "like", "kirby_hat", "csp", "stock", "icon", "partner", "source"];
     let (d, root) = Doc::parse(text);
     let mut r = Rd { d: &d, id, log: Vec::new() };
     let taken = read_doc(&mut r, reg, root, payload, tg, &COS_KEYS);
@@ -797,8 +804,10 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
         return 0;
     }
     let Ok(order) = r.int(sk, "order", -1_000_000, 1_000_000, 0, "skin") else { return 0 };
-    let fk = r.target(d.get(sk, "target"), tg);
-    if fk < 0 {
+    // the fighter of every costume that names none of its own (a mod for the whole cast)
+    let all = d.get(sk, "target");
+    let all_fk = if all >= 0 { r.target(all, tg) } else { -1 };
+    if all >= 0 && all_fk < 0 {
         return 0;
     }
     let c = d.get(sk, "costumes");
@@ -813,7 +822,7 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
         let entry = entry as i32;
         let what = format!("costume {}", entry + 1);
         let mut s = Costume {
-            fk,
+            fk: all_fk,
             mod_id: capped(id, SK_ID),
             entry,
             order,
@@ -829,6 +838,14 @@ fn read_doc(r: &mut Rd, reg: &mut Reg, root: i32, payload: &std::path::Path, tg:
         if !r.known_keys(v, cos_keys, &what) {
             continue;
         }
+        let own = d.get(v, "target");
+        if own >= 0 || all < 0 {
+            s.fk = r.target(own, tg);
+            if s.fk < 0 {
+                continue;
+            }
+        }
+        let fk = s.fk;
         let mut bad = r.strkey(v, "name", &mut s.name, SK_NAME, &what, false) < 0;
         if !bad && !s.name.is_empty() && !printable(&s.name, 1, SK_NAME - 1) {
             r.say(format!("skins: {id}: {what} name must be printable ASCII, 1..{} characters", SK_NAME - 1));
@@ -2366,6 +2383,13 @@ pub(crate) mod tests {
         assert_eq!((r.team(0, 0), r.team(0, 1), r.team(0, 2)), (5, 7, -1));
         assert_eq!(r5.id, sk_identity("t-good", 0, "1.2.3"));
         assert!(logged(&r, "gone.gxtex"));
+        // a mod for more than one fighter: each costume names its own, or has the mod's
+        let mut r = Reg::default();
+        let many = |all: &str| format!(r#"{{"skin":{{"format":1,{all}"costumes":[{{"target":{{"retail":"fox"}},"file":"skins/a/x.dat","joint":"J"}},{{"target":{{"retail":"nobody"}},"file":"skins/a/x.dat","joint":"J"}},{{"file":"skins/a/x.dat","joint":"J"}}]}}}}"#);
+        assert_eq!(read_text(&mut r, "many", &root, many("").as_bytes(), &T), 1);
+        assert!(logged(&r, "skin.target must be an object"), "{:?}", r.log);
+        assert_eq!(read_text(&mut r, "many2", &root, many(r#""target":{"retail":"mario"},"#).as_bytes(), &T), 2);
+        assert_eq!(r.c.iter().map(|c| c.fk).collect::<Vec<_>>(), [1, 1, 0]);
         // a skin on a define (target {"geno": key}): the define's FighterKind, after its own costumes
         let mut g = Reg::default();
         let took = read_text(&mut g, "g", &root, br#"{"skin":{"format":1,"target":{"geno":"t9"},"costumes":[{"name":"Gold","file":"skins/a/x.dat","joint":"J","csp":"skins/a/csp.gxtex"}]}}"#, &T);

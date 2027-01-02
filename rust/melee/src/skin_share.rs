@@ -224,16 +224,11 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
     let Ok(bytes) = melee_core::inlimits::read_capped(&mod_dir.join("mod.json"), 1 << 20) else { return false };
     let Ok(j) = Json::parse(&String::from_utf8_lossy(&bytes)) else { return false };
     let Some(skin) = j.get("skin") else { return false };
-    let Some(retail) = skin.get("target").and_then(|t| t.get("retail")).and_then(Json::str) else { return false };
-    let pl = melee_script::geno::registry::target_file(retail);
-    let Some(fk) = melee_script::geno::registry::VANILLA
-        .iter()
-        .position(|v| format!("Pl{}.dat", v.0).eq_ignore_ascii_case(&pl))
-        .map(|i| i as i32)
-    else {
-        return false;
+    // a costume's own fighter, or the one of them all
+    let fighter = |c: &Json| {
+        let pl = melee_script::geno::registry::target_file(c.get("target").or(skin.get("target"))?.get("retail")?.str()?);
+        melee_script::geno::registry::VANILLA.iter().position(|v| format!("Pl{}.dat", v.0).eq_ignore_ascii_case(&pl))
     };
-    let partner_fk = usize::try_from(fk).ok().and_then(crate::skin_store::partner_of).map_or(-1, |p| p as i32);
     let Some(Json::Arr(costumes)) = skin.get("costumes") else { return false };
     if costumes.is_empty() {
         return false;
@@ -243,6 +238,9 @@ pub fn mod_is_shareable(mods_dir: &Path, mod_id: &str, iso: Option<&str>) -> boo
     let payload = mod_dir.join("files");
     let mut missing = Vec::new();
     for (idx, c) in costumes.iter().enumerate() {
+        let Some(fk) = fighter(c) else { return false };
+        let partner_fk = crate::skin_store::partner_of(fk).map_or(-1, |p| p as i32);
+        let fk = fk as i32;
         let Some(rel) = c.get("file").and_then(Json::str).filter(|p| safe_rel(p)) else { return false };
         let like = match c.get("like") {
             None => 0,
@@ -497,6 +495,14 @@ mod tests {
         assert!(mod_is_shareable(&d, "s_local", None));
         // unsourced, or half local -> false even with cache
         assert!(!mod_is_shareable(&d, "s_unsourced", None) && !mod_is_shareable(&d, "s_half", None));
+        // one mod for more than one fighter: every costume has to pass
+        let many = |second: &str| {
+            let cos = |f: &str| format!(r#"{{"target": {{"retail": "{f}"}}, "file": "skins/abc/skin.dat", "source": {{"nucleus_mod": {}, "nucleus_file": 1, "sha256": "{sha}"}}}}"#, melee_engine::skins_host::OURS);
+            std::fs::write(d.join("s_ok/mod.json"), format!(r#"{{"kind": "skin", "skin": {{"costumes": [{}, {}]}}}}"#, cos("fox"), cos(second))).unwrap();
+            mod_is_shareable(&d, "s_ok", None)
+        };
+        assert!(many("fox") && !many("falco") && !many("nobody"));
+        mk_mod("s_ok", Some((1, 2)));
         // cached ok: false -> false
         cache.entries.insert(sha, Entry { ok: false, note: "rest pose".into(), slot: "PlFxNr.dat".into(), partner: String::new() });
         cache.save(&d.join(".skins/verdicts.json"), SHARE_RULE);

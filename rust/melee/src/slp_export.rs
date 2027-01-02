@@ -704,7 +704,7 @@ impl Exporter {
                     present: gi[b + 1] != 3,
                     character: gi[b],
                     colour: gi[b + 3],
-                    skin: shown.iter().find(|(p, _)| *p as usize == i + 1).map(|(_, s)| crate::skin_report::ReportSkin {
+                    skin: shown.iter().find(|(p, s)| *p as usize == i + 1 && !s.is_ours()).map(|(_, s)| crate::skin_report::ReportSkin {
                         nucleus_mod: s.nucleus_mod,
                         nucleus_file: s.nucleus_file,
                         sha256: s.sha256,

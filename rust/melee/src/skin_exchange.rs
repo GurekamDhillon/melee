@@ -517,6 +517,10 @@ pub(crate) mod tests {
     fn decide_installed_unapproved_shows() {
         let s = src(1, true);
         assert_eq!(decide(&msg(Some(s)), &|x| *x == s, &NoneApproved), Decision::Show);
+        // one from our own mods: shown by who has the mod, and by nobody else
+        let ours = SkinSource { nucleus_mod: skins_host::OURS, nucleus_file: 1, partner: None, ..s };
+        assert_eq!(source_of(wire_of(&ours)), ours);
+        assert_eq!([true, false].map(|has| decide(&msg(Some(ours)), &|x| has && *x == ours, &NoneApproved)), [Decision::Show, Decision::Standard]);
     }
 
     #[test]

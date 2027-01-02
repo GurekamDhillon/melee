@@ -199,6 +199,9 @@ impl Store {
             eprintln!("skins: {label} cached file does not match its hash - fetched again");
             let _ = std::fs::remove_file(&p);
         }
+        if m == melee_engine::skins_host::OURS {
+            return Err(FetchError::Removed); // from our own mods: no post to ask for
+        }
         let info = self.info(m, f)?;
         if let Some(h) = info.sha256.filter(|h| h != sha) {
             return Err(FetchError::Mismatch(format!("Nucleus lists sha256 {} for file {f}", hex32(&h))));

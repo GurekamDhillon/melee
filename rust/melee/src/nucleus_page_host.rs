@@ -52,8 +52,8 @@ fn installed() -> Vec<looks::Have> {
         like: r.like.clamp(0, 255) as u8,
         colour: catalog::colour_word(fighter as usize, r.like.max(0) as usize),
         safe: r.shareable,
-        post: r.source.map_or(0, |s| s.nucleus_mod),
-        files: r.source.map_or([0; 2], |s| [s.nucleus_file, s.partner.map_or(0, |p| p.nucleus_file)]),
+        post: r.source.filter(|s| !s.is_ours()).map_or(0, |s| s.nucleus_mod),
+        files: r.source.filter(|s| !s.is_ours()).map_or([0; 2], |s| [s.nucleus_file, s.partner.map_or(0, |p| p.nucleus_file)]),
     };
     (0..melee_types::CKind_Playable_Count as i32).flat_map(|ck| SkinRowsCK(ck).into_iter().map(move |r| have(ck_to_fk(ck), r))).collect()
 }

@@ -54,7 +54,7 @@ fn post_of(dir: &Path, j: Option<&Json>) -> Option<i64> {
         _ => None,
     };
     let zip = || std::fs::read_to_string(dir.join(".nucleus-bundle")).ok()?.lines().next()?.strip_prefix("post:")?.parse().ok();
-    loose.or_else(skin).or_else(zip).filter(|&p| p > 0)
+    loose.or_else(skin).or_else(zip).filter(|&p| p > 0 && p != melee_engine::skins_host::OURS)
 }
 
 pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {

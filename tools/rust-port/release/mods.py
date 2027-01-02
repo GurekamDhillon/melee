@@ -11,7 +11,7 @@ time. `--dry-run` writes nothing. `--disc` or $GW_ISO_VANILLA is a clean NTSC 1.
 
 A mod's folder is what the game gets as `mods/<id>/`, and its name is the id. Its mod.json has, besides what the game reads
 (name, version, kind), `"listing": {"kind", "about", "min", "auto", "both", "slippi", "link"}`. Its `pics/*.jpg` are for the
-page and stay out of the game. One with a `link` is on SSBM Nucleus: nothing of it is sent.
+page and stay out of the game. `link` is its post on SSBM Nucleus; with no files beside it, the mod is only on the page.
 """
 import argparse, base64, datetime, json, os, re, struct, subprocess, sys, tempfile, time, zlib
 
@@ -176,10 +176,14 @@ def entry_of(folder, disc):
     if e["kind"] not in KINDS or e["slippi"] not in ("no", "direct", "yes") or not all(isinstance(e[k], bool) for k in ("auto", "both")):
         die(f"{mid}: kind, slippi, auto or both in its listing")
     blobs, files, seen = {}, [], set()
+    # one on Nucleus whose folder has no files is only on the page
+    page_only = e["link"] and set(os.listdir(folder)) <= {"mod.json", "pics"}
     for root, dirs, names in os.walk(folder):
         dirs.sort()
         for name in sorted(names):
             path = os.path.join(root, name)
+            if page_only and name == "mod.json":
+                continue
             p, b = os.path.relpath(path, folder).replace(os.sep, "/"), open(path, "rb").read()
             if p.startswith("pics/"):
                 w, h = jpeg_size(b)
@@ -187,7 +191,7 @@ def entry_of(folder, disc):
                     die(f"{mid}: {p} is {w}x{h}, not 16:9")
                 blobs[f"mods/p/{sha256(b)}.jpg"] = b
                 e["pics"].append(sha256(b))
-            elif not e["link"]:
+            else:
                 if not all(PART.fullmatch(x) for x in p.split("/")) or p == ".ours" or p.lower() in seen or len(b) > MAX_FILE:
                     die(f"{mid}: {p} cannot be sent")
                 seen.add(p.lower())

@@ -27,7 +27,7 @@ They are served at the same paths after `/download/`. Nothing there is ever chan
 
 - `date`: of this version. `kind`: stage, skin, music, effect, menu, fighter, mode. `about`: plain text, paragraphs by an empty line.
 - `min`: the oldest game that runs it. `auto`: it arrives turned on; else off, and the player turns it on in Mods. One that both players need and that mounts cannot arrive on: two players with different mounted mods do not play each other.
-- `both`: both players need it online. `slippi`: no, direct or yes. `link`: for a mod that is on Nucleus, its post; then `manifest` is "" and there is nothing to install here.
+- `both`: both players need it online. `slippi`: no, direct or yes. `link`: its post, for one that is on Nucleus too. `manifest` is "" for one that is only there.
 - `size`: bytes to download for the whole mod. A mod that left the list leaves the game.
 
 **A manifest:** `{"schema":1,"id","ver","files":[{"p":".forms/Mc_town.dat","n":1966499,"h":"<sha256>","b":"<sha256 of its .bin>","bn":170000}]}`. An update downloads only the files whose `h` changed.

@@ -23,7 +23,7 @@ portraits, pictures). Each costume in its `mod.json` names its own fighter (`tar
 `source` has `skins_host::OURS` for a post: who has the mod sees the skin on an opponent, everybody else sees the retail
 colour, and no game asks Nucleus or the site about it. All its skins have to pass the skeleton check, or the mod counts as
 one that changes the game and keeps its player from others (`is_cosmetic_mod`). 30 lines (780 skins, 2027-01-02): 11 s at
-the first start, 1.6 s at every later one.
+the first start; later ones hash only files whose size or time changed (`skin_checks.rs`): 0.1 s, 2 s read cold from a hard disk.
 
 **Trying it here**: `publish <folder> --to DIR --key K`, `python -m http.server --bind 127.0.0.1` over DIR, and a build without
 `real-net` with `MELEE_UPDATE_TEST=1`, `MELEE_UPDATE_TEST_PUBKEY` (64 hex), `MELEE_OUR_MODS_URL=http://127.0.0.1:8000/mods`,

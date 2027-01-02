@@ -1095,9 +1095,10 @@ impl Reg {
         ck.save(prune);
         if ck.hits + ck.runs > 0 {
             self.log.push(format!(
-                "skins: file checks: {} cached, {} run{}",
+                "skins: file checks: {} cached, {} run, {} files read{}",
                 ck.hits,
                 ck.runs,
+                ck.read,
                 ck.discarded.as_ref().map(|d| format!(" (cache file not used: {d})")).unwrap_or_default()
             ));
         }
@@ -2587,13 +2588,13 @@ pub(crate) mod tests {
             assert!(m.cache.exists());
             let warm = boot(&m, V, g);
             assert_eq!((warm.check_runs, warm.check_hits, taken(&warm), warm.refused), (0, 3, 1, 1), "{:?}", warm.log);
-            assert!(logged(&warm, "file checks: 3 cached, 0 run"), "{:?}", warm.log);
+            assert!(logged(&warm, "file checks: 3 cached, 0 run, 0 files read"), "{:?}", warm.log);
             // a changed file is a new hash: checked again, the other rows stay cached
             std::fs::write(m.root.join("s/b.dat"), dat(&["J"], b"synthetic costume B, re-exported")).unwrap();
             let again = boot(&m, V, g);
             assert_eq!((again.check_runs, again.check_hits, taken(&again)), (2, 1, 1), "{:?}", again.log);
-            // the old bytes' verdicts are dropped from the file, only this build's are kept
-            assert!(std::fs::read_to_string(&m.cache).unwrap().ends_with("end 3\n"));
+            // the old bytes' verdicts are dropped from the file, only this build's are kept (3, and the 2 files)
+            assert!(std::fs::read_to_string(&m.cache).unwrap().ends_with("end 5\n"));
             let _ = std::fs::remove_dir_all(&m.root);
         }
 
@@ -3011,7 +3012,7 @@ pub(crate) mod tests {
         build(&three, &base_fn, &T);
         let fourth = e.skin("4", "mario", &dat(&["J"], b"4"), None);
         prepare(fourth.clone());
-        assert!(std::fs::read_to_string(&cache).unwrap().ends_with("end 4\n"));
+        assert!(std::fs::read_to_string(&cache).unwrap().ends_with("end 8\n"));
         let again = prepare(fourth);
         assert!(again.log.iter().any(|l| l.contains("1 cached, 0 run")), "{:?}", again.log);
     }

@@ -47,7 +47,9 @@ struct File {
 }
 
 /// Gets a file below [`URL`] of at most so many bytes.
-type Get<'a> = &'a mut dyn FnMut(&str, usize) -> Result<Vec<u8>, String>;
+type Get<'a> = &'a (dyn Fn(&str, usize) -> Result<Vec<u8>, String> + Sync);
+/// Files fetched at a time: a line of skins is 75 small ones, each a connection of its own.
+const AT_ONCE: usize = 6;
 type Disc<'a> = &'a mut dyn FnMut(&str) -> Option<Vec<u8>>;
 
 fn hash_of(j: &Json, key: &str) -> Option<String> {
@@ -164,22 +166,29 @@ fn one(mods: &Path, e: &Entry, st: &mut State, get: Get, disc: Disc) -> Result<D
     let list = read_manifest(&text, &e.id).ok_or("its manifest is not right")?;
     let old: HashMap<String, String> = have.and_then(|m| read_manifest(&m, &e.id)).into_iter().flatten().map(|f| (f.hash, f.path)).collect();
     let mut files: Files = Vec::new();
-    for f in list {
-        let kept = old.get(&f.hash).and_then(|p| std::fs::read(dir.join(p)).ok()).filter(|b| archive::sha256_hex(b) == f.hash);
-        let bytes = match kept {
-            Some(b) => b,
-            None => {
-                let packed = get(&format!("b/{}.bin", f.packed), f.packed_size)?;
-                if archive::sha256_hex(&packed) != f.packed {
+    for part in list.chunks(AT_ONCE) {
+        // the bytes as they are in the folder, or packed from the site
+        let fetch = |f: &File| match old.get(&f.hash).and_then(|p| std::fs::read(dir.join(p)).ok()).filter(|b| archive::sha256_hex(b) == f.hash) {
+            Some(b) => Ok((true, b)),
+            None => get(&format!("b/{}.bin", f.packed), f.packed_size).map(|b| (false, b)),
+        };
+        let got: Vec<_> = std::thread::scope(|s| {
+            let all: Vec<_> = part.iter().map(|f| s.spawn(|| fetch(f))).collect();
+            all.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("a download stopped".into()))).collect()
+        });
+        for (f, got) in part.iter().zip(got) {
+            let (whole, mut bytes) = got?;
+            if !whole {
+                if archive::sha256_hex(&bytes) != f.packed {
                     return Err(format!("{} did not arrive as it was sent", f.path));
                 }
-                unpack(&packed, f.size, disc).map_err(|e| format!("{}: {e}", f.path))?
+                bytes = unpack(&bytes, f.size, disc).map_err(|e| format!("{}: {e}", f.path))?;
             }
-        };
-        if archive::sha256_hex(&bytes) != f.hash {
-            return Err(format!("{} did not come out right", f.path));
+            if archive::sha256_hex(&bytes) != f.hash {
+                return Err(format!("{} did not come out right", f.path));
+            }
+            files.push((f.path.clone(), bytes.into()));
         }
-        files.push((f.path, bytes.into()));
     }
     files.push((OURS.into(), text.into()));
     let _lock = lock(mods);
@@ -235,14 +244,14 @@ pub fn check(mods: &Path, iso: Option<&str>, channel: &str) -> Result<String, St
         return Ok(String::new());
     }
     let url = std::env::var("MELEE_OUR_MODS_URL").ok().filter(|u| !u.is_empty()).unwrap_or_else(|| URL.into());
-    let mut get = |path: &str, max: usize| loop {
+    let get = |path: &str, max: usize| loop {
         super::wait_out_of_match();
         match fetch::get(&format!("{url}/{path}"), &HttpCaps::new(max, 600), &mut |_, _| IN_MATCH.load(Relaxed)) {
             Err(_) if IN_MATCH.load(Relaxed) => {}
             r => break r,
         }
     };
-    sync(mods, channel, manifest::current(), &keys::trusted(), &mut get, &mut crate::stage_looks::disc_of(iso))
+    sync(mods, channel, manifest::current(), &keys::trusted(), &get, &mut crate::stage_looks::disc_of(iso))
 }
 
 /// At launch, before the mods mount and with the folder to ourselves: the updates that waited take their places.
@@ -309,12 +318,14 @@ mod tests {
 
         fn sync(&mut self, t: &Tmp) -> Result<String, String> {
             let key = self.key.public_key().as_ref().try_into().unwrap();
-            self.asked.clear();
-            let mut get = |p: &str, max: usize| {
-                self.asked.push(p.into());
+            let asked = std::sync::Mutex::new(vec![]);
+            let get = |p: &str, max: usize| {
+                asked.lock().unwrap().push(p.into());
                 self.files.get(p).filter(|b| b.len() <= max).cloned().ok_or("404".to_string())
             };
-            sync(&t.0, "stable", Version(0, 1, 0), &[key], &mut get, &mut disc)
+            let did = sync(&t.0, "stable", Version(0, 1, 0), &[key], &get, &mut disc);
+            self.asked = asked.into_inner().unwrap();
+            did
         }
     }
 

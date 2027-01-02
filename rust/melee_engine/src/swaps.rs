@@ -77,6 +77,17 @@ pub fn bytes(entry: i32) -> Option<Arc<[u8]>> {
     TABLE.with(|t| t.rows.iter().find(|r| r.entry == entry).map(|r| r.file.bytes.clone()))
 }
 
+/// The form of a stage (`melee::stage_forms`) that the match after this one is on, and that this one is on.
+static FORMS: SysStatic<[Option<[u8; 8]>; 2]> = SysStatic::new(Default::default);
+
+pub fn next_form(id: Option<[u8; 8]>) {
+    FORMS.with(|f| f[0] = id);
+}
+
+pub fn form() -> Option<[u8; 8]> {
+    FORMS.with(|f| f[1])
+}
+
 /// The number of the match that is set up now or was last.
 pub fn match_no() -> u32 {
     melee_hoststate::MATCHES.load(core::sync::atomic::Ordering::Relaxed)
@@ -91,6 +102,7 @@ pub fn in_use() {
 /// the last match's: one may come from another mod now.
 pub fn new_match() {
     melee_hoststate::MATCHES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    FORMS.with(|f| *f = [None, f[0]]);
     if TABLE.with(|t| t.used) {
         unsafe { melee_runtime::tu::lbdvd::lbDvd_8001823C() };
     }

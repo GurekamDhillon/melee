@@ -575,6 +575,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
         cl.poll();
         crate::chat::pump(&mut cl);
         quick_chat_send(&mut cl, p.local_port);
+        crate::stage_forms::hear(&cl);
         while let Some(n) = cl.next_note() {
             if let Note::Chat { port: from, id } = n {
                 quick_chat_received(&mut cl, p, from, id);
@@ -601,6 +602,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
                 let f = h.features;
                 eprintln!("online css: session: the peer is our build, features {f:#x}");
                 sc::with_session(sess, |o| o.peer_feats = Some(f));
+                crate::stage_forms::tell(&mut cl, p.local_port, None);
             }
         }
         let (cancel, lock) = (sc::cancelled(sess), sc::with(|o| o.lock));
@@ -640,7 +642,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             }
         }
         if let (Some((ck, color)), None, Status::Connected, false) = (lock, sent, cl.status, held) {
-            let stage = sc::with(|o| o.lock_stage);
+            let (stage, form) = sc::with(|o| (o.lock_stage, o.chose_form.filter(|_| o.lock_stage.is_some())));
             // this side's rng offset goes with the lock-in (Slippi's selections carry it; the decider's is the match's):
             // the match goes on on this link, nothing is sent again
             let rng_offset = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1) ^ 0x9E37_79B9) % 0xFFFF;
@@ -661,6 +663,7 @@ fn lock_in(mut cl: Client, p: &crate::slippi_np::Paired, port: u16, max_s: u64, 
             let (wire_color, own) = crate::skin_exchange::at_lock(ck, color);
             crate::skin_exchange::own_to_env(own.as_ref());
             crate::skin_exchange::send_ours(&mut cl, p.local_port, ck, wire_color, own.as_ref());
+            crate::stage_forms::tell(&mut cl, p.local_port, form);
             mine_sel = Selections {
                 character_id: ck,
                 character_color: wire_color,

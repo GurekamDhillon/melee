@@ -276,6 +276,10 @@ pub struct Host {
     pub pose: fn(usize, Option<u64>) -> Option<Rc<Figure>>,
     /// The player gave a port's door this costume.
     pub chose: fn(usize, i32, u8),
+    /// The stages' forms that are here; the same Arc until something changed.
+    pub forms: fn() -> Arc<Vec<super::mnstagesel::forms::Form>>,
+    /// The match that comes is on this form, or on a plain stage.
+    pub form: fn(Option<super::mnstagesel::forms::Id>),
 }
 
 static HOST: OnceLock<Host> = OnceLock::new();

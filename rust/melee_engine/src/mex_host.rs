@@ -23,6 +23,7 @@
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 use core::ffi::{c_char, c_void};
+use melee_modes::tu::mnstagesel::{MexSssIcon, SSS_ICON_MAX};
 use std::ffi::CStr;
 
 const OFF_FIGHTER: u32 = 0x08;
@@ -37,6 +38,7 @@ const OFF_MAP: u32 = 0x28;
 /// metadata stage counts and MexData.grFunction (gw_mex_grfunction.c GW_MEXDT_*).
 const META_INT_STAGES: u32 = 4 + 3 * 4;
 const META_EXT_STAGES: u32 = 4 + 4 * 4;
+const META_SSS_ICONS: u32 = 4 + 5 * 4;
 const OFF_GRDESC: u32 = 0x2C;
 const GR_STAGEIDS_STRIDE: u32 = 0x0C;
 const GR_SLOT_COUNT: u32 = 13;
@@ -68,6 +70,8 @@ pub struct Mex {
     kirby_costumes: Vec<*mut c_void>,
     /// `gw_Mex_CssIconTable` as native records (mexData.menu.css +0xDC, 0x1C a row; `char_kind` is the m-ex EXTERNAL id).
     css: *mut melee_types::CSSIcon,
+    /// `gw_Mex_SssTable` as native records (mexData.menu +0x08, 0x20 a row).
+    sss: &'static mut [MexSssIcon],
     /// stage table state (gr_tables)
     gr_int: i32,
     gr_ext: i32,
@@ -189,7 +193,7 @@ pub fn load() -> bool {
         let w = u32::from_be_bytes(img[off..off + 4].try_into().unwrap()).wrapping_add(base);
         img[off..off + 4].copy_from_slice(&w.to_be_bytes());
     }
-    let mut mx = Mex { base, size: data_size as u32, root: base + sym, slots: Vec::new(), demo: Vec::new(), kirby_costumes: Vec::new(), css: core::ptr::null_mut(), gr_int: 0, gr_ext: 0, gr_map: 0, gr_desc: 0 };
+    let mut mx = Mex { base, size: data_size as u32, root: base + sym, slots: Vec::new(), demo: Vec::new(), kirby_costumes: Vec::new(), css: core::ptr::null_mut(), sss: &mut [], gr_int: 0, gr_ext: 0, gr_map: 0, gr_desc: 0 };
     let fighter = mx.r32(mx.root + OFF_FIGHTER);
     let item = mx.r32(mx.root + OFF_ITEM);
     if !mx.inr(fighter, 0x50) || !mx.inr(item, 0x18) {
@@ -248,6 +252,7 @@ pub fn load() -> bool {
     }
     gr_tables(&mut mx);
     css_table(&mut mx);
+    sss_table(&mut mx);
     unsafe { MEX = Some(mx) };
     melee_core::heap24::ev(melee_core::heap24::Ev::Mex); // m-ex's heap definition applies (heap24.rs)
     true
@@ -285,6 +290,38 @@ fn css_table(mx: &mut Mex) {
         .collect();
     v.push(melee_types::CSSIcon::zeroed());
     mx.css = Box::leak(v.into_boxed_slice()).as_mut_ptr();
+}
+
+/// The stage select's icon rows as native records (`sss_resolve` in gw_mex_sss.c). An icon names an external stage id,
+/// so they stay off without the stage tables.
+fn sss_table(mx: &mut Mex) {
+    let (n, menu) = (mx.r32(mx.meta() + META_SSS_ICONS), mx.r32(mx.root + 0x04));
+    let tbl = mx.r32(menu + 0x08);
+    if mx.gr_ext == 0 || n > SSS_ICON_MAX as u32 || !mx.inr(tbl, n * 0x20) {
+        eprintln!("mexdata: no usable stage select table ({n} icons) - the stage select keeps the retail one");
+        return;
+    }
+    let f = |a: u32| f32::from_bits(mx.r32(a));
+    let v: Vec<MexSssIcon> = (0..n)
+        .map(|i| {
+            let r = tbl + i * 0x20;
+            let b = |o: u32| mx.r8(r + o).unwrap_or(0);
+            MexSssIcon {
+                runtime_joint: 0,
+                runtime_cooldown: 0,
+                type_0: b(0x08),
+                preview_id: b(0x09),
+                random_id: b(0x0A),
+                pad: 0,
+                cursor_w: f(r + 0x0C),
+                cursor_h: f(r + 0x10),
+                cursor_scale_x: f(r + 0x14),
+                cursor_scale_y: f(r + 0x18),
+                stkind: mx.r32(r + 0x1C) as i32,
+            }
+        })
+        .collect();
+    mx.sss = Box::leak(v.into_boxed_slice());
 }
 
 fn gr_tables(mx: &mut Mex) {
@@ -1138,6 +1175,8 @@ pub fn by_name(name: &str, a: &[u64]) -> Option<u64> {
         "Mex_FighterName" => FighterName(i(0)) as usize as u64,
         "Mex_CssIconCount" => CssIconCount() as i64 as u64,
         "Mex_CssIconTable" => CssIconTable() as usize as u64,
+        "Mex_SssIconCount" => m().map_or(0, |m| m.sss.len() as u64),
+        "Mex_SssTable" => m().map_or(0, |m| m.sss.as_ptr() as usize as u64),
         // MELEE_CSS_TRACE=1: the CSS's m-ex grid/portrait trace (OSReport lines "mexcss:" / "css:")
         "Mex_CssTraceEnabled" => {
             static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

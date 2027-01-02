@@ -63,6 +63,9 @@ pub const MSG_OUR_HELLO: u8 = 0xDE;
 /// before the match launches. 0xDF is free in the same tables as 0xDE (stock Slippi Dolphin, Melee Unlocked's
 /// 0xE0-0xE2 / 0xEC / 0xED); a peer that does not know it drops it as an unknown id. Never part of the game.
 pub const MSG_OUR_SKINS: u8 = 0xDF;
+/// The stages' forms ([`FormsMsg`]), our own build's: sent only to a peer whose hello set [`FEAT_FORMS`], once the link
+/// is up and again right before the selections, on the same reliable channel.
+pub const MSG_OUR_FORMS: u8 = 0xDD;
 /// The tag after the id.
 pub const OUR_SKINS_TAG: &[u8; 4] = b"GDMS";
 pub const OUR_SKINS_VERSION: u8 = 1;
@@ -470,7 +473,7 @@ pub const FEAT_DECLARE: u32 = 1 << 1;
 pub const FEAT_HOVER_MIRROR: u32 = 1 << 2;
 /// What this build implements: the bracket procedure's strikes and declarations (scratch/bracket-strikes-plan.md G10).
 /// Not the hover mirror (G9, not built).
-pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE | FEAT_SKINS | FEAT_WORKSHOP | FEAT_PROPS;
+pub const OUR_FEATURES: u32 = FEAT_STRIKES | FEAT_DECLARE | FEAT_SKINS | FEAT_WORKSHOP | FEAT_PROPS | FEAT_FORMS;
 /// The features this process announces: [`OUR_FEATURES`], or `MELEE_NP_TEST_FEATURES` (tests only: `0` makes our build
 /// act as one without the bracket flow, the plan's fallback pair; a number or `0x` hex; builds without real-net only).
 pub fn our_features() -> u32 {
@@ -507,11 +510,13 @@ pub const FEAT_SKINS: u32 = 1 << 6;
 pub const FEAT_WORKSHOP: u32 = 1 << 7;
 /// Toy Box Props (`PROP1;...`) extend skins version 3. Peers without this bit receive v1/v2 without props.
 pub const FEAT_PROPS: u32 = 1 << 8;
+/// The forms of stages ([`MSG_OUR_FORMS`]): this side sends and takes 0xDD.
+pub const FEAT_FORMS: u32 = 1 << 9;
 /// Five 8 KiB sources in FX1 hex, with versioning and palettes.
 pub const MAX_WORKSHOP_BYTES: usize = 84 * 1024;
 /// Up to 32 placed props serialized as a compact `PROP1;...` recipe (~2.5 KiB typical).
 pub const MAX_PROPS_BYTES: usize = 8 * 1024;
-const FEATURE_NAMES: [(u32, &str); 9] = [
+const FEATURE_NAMES: [(u32, &str); 10] = [
     (FEAT_STRIKES, "strikes"),
     (FEAT_DECLARE, "declare"),
     (FEAT_HOVER_MIRROR, "hover mirror"),
@@ -521,6 +526,7 @@ const FEATURE_NAMES: [(u32, &str); 9] = [
     (FEAT_SKINS, "skins"),
     (FEAT_WORKSHOP, "workshop"),
     (FEAT_PROPS, "props"),
+    (FEAT_FORMS, "forms"),
 ];
 
 /// A skin's identity on the wire (amendment A1): Nucleus mod and file ids (u32), the SHA-256, and the partner pair.
@@ -648,6 +654,40 @@ impl SkinsMsg {
             (None, None)
         };
         Some(SkinsMsg { version, port, character, colour, skin, mix: mix.and_then(|m| m.try_into().ok()).unwrap_or_default(), fx, props })
+    }
+}
+
+/// The 0xDD message: `0xDD 'G' 'D' 'M' 'F' u8 version u8 port [8] pick u16 n n x [8]` (big-endian). A form of a stage is a
+/// file that stands in for Battlefield or Final Destination; it is named by the first bytes of its hash. A reader skips
+/// what follows the part it knows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FormsMsg {
+    pub port: u8,
+    /// The form that the stage in this side's selections stands for (all 0: none).
+    pub pick: Option<[u8; 8]>,
+    /// The forms this side has.
+    pub have: Vec<[u8; 8]>,
+}
+
+impl FormsMsg {
+    const MOST: usize = 2048;
+
+    pub fn encode(&self) -> Vec<u8> {
+        let have = &self.have[..self.have.len().min(Self::MOST)];
+        let w = PacketW::default().u8(MSG_OUR_FORMS).bytes(b"GDMF").u8(1).u8(self.port).bytes(&self.pick.unwrap_or_default()).bytes(&(have.len() as u16).to_be_bytes());
+        have.iter().fold(w, |w, id| w.bytes(id)).0
+    }
+
+    pub fn decode(b: &[u8]) -> Option<FormsMsg> {
+        let mut r = PacketR::new(b);
+        if r.u8()? != MSG_OUR_FORMS || r.take(4)? != b"GDMF" || r.u8()? < 1 {
+            return None;
+        }
+        let port = r.u8()?;
+        let pick: [u8; 8] = r.take(8)?.try_into().ok()?;
+        let n = u16::from_be_bytes(r.take(2)?.try_into().ok()?) as usize;
+        let have = r.take(8 * n).filter(|_| n <= Self::MOST)?.chunks_exact(8).map(|c| c.try_into().unwrap()).collect();
+        Some(FormsMsg { port, pick: Some(pick).filter(|p| *p != [0; 8]), have })
     }
 }
 
@@ -842,6 +882,8 @@ pub struct Client {
     /// The peer's latest valid skin message (0xDF) before the match launched; and whether the match has launched (later
     /// ones are ignored until the next game's select).
     peer_skins: Option<SkinsMsg>,
+    /// This side's 0xDD and the peer's, the last of each.
+    forms: [Option<FormsMsg>; 2],
     own_workshop: Option<String>,
     own_props: Option<String>,
     next_workshop: Option<SkinsMsg>,
@@ -920,6 +962,7 @@ impl Client {
             voice_offer: false,
             chat_inbox: VecDeque::new(),
             peer_skins: None,
+            forms: [None, None],
             own_workshop: None,
             own_props: None,
             next_workshop: None,
@@ -1073,12 +1116,9 @@ impl Client {
             }
             None => w.u8(0),
         }
-        if self.own_workshop.is_some() || self.own_props.is_some() {
-            w.bytes(self.own_workshop.as_deref().unwrap_or("").as_bytes());
-            if let Some(p) = &self.own_props {
-                w.bytes(p.as_bytes());
-            }
-        }
+        w.bytes(self.own_workshop.as_deref().unwrap_or("").as_bytes());
+        w.bytes(self.own_props.as_deref().unwrap_or("").as_bytes());
+        self.forms.iter().for_each(|m| w.bytes(&m.as_ref().map(FormsMsg::encode).unwrap_or_default()));
         w.0
     }
 
@@ -1208,6 +1248,12 @@ impl Client {
         } else {
             String::from_utf8(r.bytes()?).ok().filter(|s| !s.is_empty() && s.len() <= MAX_PROPS_BYTES)
         };
+        let mut forms = [None, None];
+        if !r.done() {
+            for m in &mut forms {
+                *m = FormsMsg::decode(&r.bytes()?);
+            }
+        }
         if !r.done() {
             return None;
         }
@@ -1247,6 +1293,7 @@ impl Client {
             voice_offer,
             chat_inbox,
             peer_skins,
+            forms,
             own_workshop,
             own_props,
             next_workshop: None,
@@ -1493,6 +1540,21 @@ impl Client {
         };
         self.send(&packet);
         true
+    }
+
+    /// This side's forms, to a peer that takes them; both sides then know what the other has. False: not sent.
+    pub fn send_our_forms(&mut self, m: FormsMsg) -> bool {
+        let takes = our_features() & FEAT_FORMS != 0 && self.peer_is_ours(FEAT_FORMS) && self.remote.active.is_some();
+        if takes {
+            self.send(&m.encode());
+        }
+        self.forms[0] = takes.then_some(m);
+        takes
+    }
+
+    /// The last message of this side and of the peer.
+    pub fn forms(&self) -> &[Option<FormsMsg>; 2] {
+        &self.forms
     }
 
     fn workshop_peer(&self) -> bool {
@@ -1970,6 +2032,12 @@ impl Client {
                 self.stats.chat_received += 1;
                 self.chat_inbox.push_back(b[1..].to_vec());
             }
+            MSG_OUR_FORMS => {
+                // a running match has read its own: this is for the next
+                if let Some(m) = FormsMsg::decode(b).filter(|m| m.port == self.remote.port && self.remote.links.contains(&peer)) {
+                    self.forms[1] = Some(m);
+                }
+            }
             MSG_OUR_SKINS => {
                 // The running match already froze its presentation. A Workshop packet on this link can be held
                 // alongside a peer's early lock-in for the next game.
@@ -2084,12 +2152,12 @@ mod tests {
         assert!(h.has(FEAT_STRIKES) && h.has(FEAT_HOVER_MIRROR) && !h.has(FEAT_DECLARE) && h.has(0));
         assert_eq!(h.describe(), "protocol v1, features strikes, hover mirror");
         assert_eq!(OurHello::decode(&OurHello::encode(0, 0)).unwrap().describe(), "protocol v1, features none");
-        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features strikes, declare, skins, workshop, props");
+        assert_eq!(OurHello::decode(&OurHello::encode(0, OUR_FEATURES)).unwrap().describe(), "protocol v1, features strikes, declare, skins, workshop, props, forms");
         // a later version with unknown bits and appended fields: the prefix is read, the rest skipped
-        let h = OurHello::decode(&[0xDE, b'G', b'D', b'M', b'H', 7, 0, 0x80, 0, 0x02, 0x02, 9, 9, 9]).unwrap();
-        assert_eq!((h.version, h.port, h.features), (7, 0, 0x8000_0202));
+        let h = OurHello::decode(&[0xDE, b'G', b'D', b'M', b'H', 7, 0, 0x80, 0, 0x04, 0x02, 9, 9, 9]).unwrap();
+        assert_eq!((h.version, h.port, h.features), (7, 0, 0x8000_0402));
         assert!(h.has(FEAT_DECLARE) && !h.has(FEAT_STRIKES));
-        assert_eq!(h.describe(), "protocol v7, features declare, bit 9, bit 31");
+        assert_eq!(h.describe(), "protocol v7, features declare, bit 10, bit 31");
         // truncated anywhere before the end of the v1 prefix, a bad tag, version 0, another id: not a hello
         for n in 0..b.len() {
             assert!(OurHello::decode(&b[..n]).is_none(), "{n}");

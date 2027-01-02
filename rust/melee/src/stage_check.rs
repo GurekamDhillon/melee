@@ -20,7 +20,7 @@ use std::path::Path;
 
 /// The rule's version. Raise it when the check, or `archive::check_loadable`, changes what passes: every file is then
 /// checked again.
-pub const STAGE_RULE: u32 = 6;
+pub const STAGE_RULE: u32 = 7;
 
 use Count::*;
 
@@ -202,6 +202,13 @@ impl<'a> File<'a> {
             inside(joint + 0x24, points)?;
         }
         Ok(())
+    }
+
+    /// The joints that the ground hangs on, by number. `x`: the model's entry, with {ground, model, joint number} for each.
+    fn tied(&self, x: u32) -> Result<Vec<usize>, Why> {
+        let n = self.word(x + 0x24)?;
+        self.count(Steps, n as usize)?;
+        (0..n).map(|i| Ok(self.word(self.ptr(x + 0x20)?.ok_or(UNKNOWN)? + 6 * i + 2)? as u16 as usize)).collect()
     }
 
     /// No constraints there. They lead to lists of their own, and no real file has one.
@@ -787,9 +794,7 @@ impl<'a> Pair<'a> {
     fn named(&mut self, k: usize, row: &Row, x: u32, m: &Model, n: &Model) -> Check {
         let of = |column: &[(usize, usize)]| -> Vec<usize> { column.iter().filter(|c| c.0 == k).map(|c| c.1).collect() };
         let mut ground = of(row.place);
-        for i in 0..m.f.word(x + 0x24)? {
-            ground.push(m.f.word(m.f.ptr(x + 0x20)?.ok_or(UNKNOWN)? + 6 * i + 2)? as u16 as usize);
-        }
+        ground.extend(m.f.tied(x)?);
         for i in ground {
             need(self.place(m, i, n, i, true)?, PARTS)?;
         }
@@ -1097,6 +1102,11 @@ fn joined(row: Option<&Row>, disc: &[u8], file: &[u8]) -> Result<Vec<u8>, Why> {
         let mut files = Pair { a: &a, b: &b, row, seen: HashSet::new() };
         let (models, theirs) = files.both(x + 8, y + 8)?;
         own.resize(a.word(x + 0xC)? as usize, None);
+        // a file whose ground moves where the disc's stands is a stage of its own: its platforms would be drawn where none are
+        for k in (0..own.len().min(b.word(y + 0xC)? as usize) as u32).map(|k| 0x34 * k) {
+            let real = a.tied(models + k)?;
+            need(b.tied(theirs + k)?.iter().all(|joint| real.contains(joint)), PARTS)?;
+        }
         let dat = Joined::new(&mut files, &own)?.dat();
         let arc = parse(&dat).ok_or(UNKNOWN)?;
         let whole = File::new(&arc)?;
@@ -1338,7 +1348,7 @@ pub(crate) mod tests {
     fn what_the_match_reads_is_the_discs() {
         let disc = Stage::new();
         for (block, at) in [
-            ("vertices", 8), ("links", 4), ("ids", 0), ("ids", 4), ("camera", 0x10), ("spline points", 0), ("params", 8), ("yakumono", 4), ("item", 0),
+            ("vertices", 8), ("ids", 0), ("ids", 4), ("camera", 0x10), ("spline points", 0), ("params", 8), ("yakumono", 4), ("item", 0),
             ("article", 4), ("states", 8), ("item model", 4), ("item joint", 0x30), ("script", 4), ("script end", 0), ("particles", 0x10), ("particle pictures", 0x10),
             // where joints stand and how they move
             ("p1", 0x30), ("m1", 0x30), ("m2", 0x30), ("keys", 0), ("move", 4), ("loops", 0), ("record 1", 0x10), ("m1", 4),
@@ -1353,6 +1363,20 @@ pub(crate) mod tests {
             ("no fog", |s| s.cut("models", 0x50)),
         ] {
             assert_eq!(online(None, &disc, edit).map(|got| differ(&disc.dat(), &got)), Ok(vec![]), "{what}");
+        }
+    }
+
+    #[test]
+    fn a_stage_whose_ground_moves_by_itself_is_no_look() {
+        let tie = |joint: u32| move |s: &mut Stage| s.put("links", 4, joint << 16);
+        let mut still = Stage::new();
+        still.put("models", 0x58, 0);
+        for row in [None, Some(&FREE)] {
+            let get = |disc: &Stage, edit: &dyn Fn(&mut Stage)| online(row, disc, edit).map(drop);
+            assert_eq!(get(&still, &|s| s.put("models", 0x58, 1)), Err(PARTS), "the disc's ground stands");
+            assert_eq!(get(&Stage::new(), &tie(2)), Err(PARTS), "on another joint");
+            assert_eq!(get(&Stage::new(), &tie(1)), Ok(()));
+            assert_eq!(get(&Stage::new(), &|s| s.put("models", 0x58, 0)), Ok(()), "the disc's ground still moves");
         }
     }
 

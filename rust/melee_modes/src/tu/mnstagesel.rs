@@ -3336,6 +3336,7 @@ unsafe extern "C" fn HSD_LObjSetNext(mut lobj: *mut HSD_LObj, mut next: *mut HSD
 pub const TOBJ_TLUT_NONE: i32 = -1;
 static mut mnStageSel_MexMap: *mut MexMapData = null_mut();
 unsafe extern "C" fn sss_random_ok(mut i: i32) -> i32 {
+    if let Some(ok) = forms::random(i) { return ok as i32 } // port: from the page that is open
     // the online stage select (Direct's loser): Random draws only from Hero's online stage set
     if super::slippi_css::on_sss() && !super::slippi_css::stage_allowed(mnStageSel_803F06D0[i as usize].stkind as u16) {
         return 0;
@@ -3607,7 +3608,7 @@ unsafe extern "C" fn mnStageSel_MexChangePage() -> i32 {
 pub unsafe fn mnStageSel_HoverStKind() -> i32 {
     let i = mnStageSel_804D6CAE;
     if i >= 0 && i < mnStageSel_IconCount && i < SSS_ICON_MAX && mnStageSel_803F06D0[i as usize].x8 as i32 >= 2 {
-        mnStageSel_803F06D0[i as usize].stkind
+        forms::stkind(i)
     } else {
         -1
     }
@@ -3650,7 +3651,7 @@ pub unsafe fn mnStageSel_HoverRandomPool() -> Option<std::vec::Vec<i32>> {
     } else {
         i == mnStageSel_NumStages
     };
-    if !on_random {
+    if !on_random || forms::page() != 0 {
         return None;
     }
     let mut v = std::vec::Vec::new();
@@ -3774,7 +3775,7 @@ pub unsafe extern "C" fn mnStageSel_80259C28() {
     // the online stage select: a stage outside Hero's online set can't be picked (his allowed_stages, refused as the
     // match's setup would refuse it)
     if super::slippi_css::on_sss()
-        && !super::slippi_css::stage_allowed(mnStageSel_8025BC08(mnStageSel_804D6CAE) as u16)
+        && !super::slippi_css::stage_allowed(forms::stkind(mnStageSel_804D6CAE) as u16)
     {
         super::slippi_css::refused_stage(mnStageSel_8025BC08(mnStageSel_804D6CAE) as u16);
         lbAudioAx_80024030(3 as i32);
@@ -4331,6 +4332,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnEnter(mut arg0: *mut c_void) {
         make_bg_model(&raw mut temp_r22_4);
         HSD_JObjReqAnimAll(temp_r22_4, 0.0_f32);
         HSD_JObjAnimAll(temp_r22_4);
+        forms::BACKDROP = temp_r22_4; // port: the page's name goes over its title
         if mnStageSel_MexActive != 0 {
             mnStageSel_MexInitIcons();
         } else {
@@ -4936,7 +4938,7 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
     }
     if (*sss_data).x1 as i32 == 0
         && mnStageSel_804D6CAF as i32 == 0
-        && mnStageSel_MexChangePage() != 0
+        && (mnStageSel_MexChangePage() != 0 || forms::flip())
     {
         return;
     }
@@ -4952,8 +4954,14 @@ pub unsafe extern "C" fn mnStageSel_Scene_OnFrame() {
     if mnStageSel_804D6CAF as i32 == 2 {
         // a GD stage id (explore.rs) leaves as its retail carrier; the pick is noted for the stage load
         (*sss_data).vs.start.rules.stkind = crate::tu::explore::carrier(
-            mnStageSel_803F06D0[mnStageSel_804D6CAE as usize].stkind,
+            forms::stkind(mnStageSel_804D6CAE),
         ) as u16;
+        // port: and so does a form of a stage
+        let form = forms::of(mnStageSel_804D6CAE);
+        super::slippi_css::with(|o| o.chose_form = form);
+        if let Some(h) = super::nucleus_page::host() {
+            (h.form)(form);
+        }
         super::gmfrontend::Frontend_CaptureIcon(
             1,
             mnStageSel_803F06D0[mnStageSel_804D6CAE as usize].x0,
@@ -5451,6 +5459,8 @@ unsafe fn proc_strip() {
 
 #[path = "mnstagesel_looks.rs"]
 mod lists;
+#[path = "mnstagesel_forms.rs"]
+pub mod forms;
 
 #[cfg(test)]
 mod board_tests {

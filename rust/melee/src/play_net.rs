@@ -2863,6 +2863,7 @@ impl NetDriver {
             let theirs = l.by_port[l.remote_port as usize & 1];
             let mods = arg(args, "--mods").map(std::path::PathBuf::from).or_else(crate::skin_store::player_mods_dir);
             crate::skin_exchange::at_match_launch(&mut l.cl, (l.local_port, mine.character_id), (l.remote_port, theirs.character_id, theirs.character_color), crate::skin_exchange::own_from_env(), mods.as_deref());
+            crate::stage_forms::at_match_launch(&l.cl, &l.by_port, l.local_port, l.stage);
         }
         let scn = melee_engine::scenario::Scenario::parse(&format!("mode=vs;at=match;{}", l.scene))?;
         // the room-format scene (the HUD / replay meta only; the boot takes `scn`)

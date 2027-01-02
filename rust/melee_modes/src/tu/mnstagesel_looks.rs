@@ -47,6 +47,7 @@ pub(super) unsafe fn setup(cam: *mut HSD_GObj) {
     (PREV, HOLD) = ([!0; 4], [false; 4]);
     if on() {
         CANVAS = melee_runtime::tu::sislib::HSD_SisLib_803A611C(0, cam, 7, 8, 0x80, GX_LINK, GX_PRIO, 0);
+        forms::setup();
         HINT = text_on(CANVAS, [-14.6, 17.4, 0.0], 0.04, WHITE);
         melee_runtime::tu::hsd_3A64::HSD_SisLib_803A6B98(HINT, 0.0, 0.0, Some("Y: stage looks"));
         if let Some(h) = nucleus_page::host() {
@@ -58,6 +59,7 @@ pub(super) unsafe fn setup(cam: *mut HSD_GObj) {
 /// The select ends, with a stage, a way back or a reset.
 pub(super) unsafe fn sss_end() {
     close("the select ends");
+    forms::leave();
     HINT = null_mut();
     if !ARCHIVE.is_null() {
         lbArchive_80016EFC(ARCHIVE);
@@ -70,6 +72,7 @@ pub(super) unsafe fn sss_frame() {
     if !on() {
         return;
     }
+    forms::frame();
     let mut busy = 0;
     for p in 0..4 {
         let pad = get_pad(p as u8);
@@ -100,8 +103,11 @@ fn room() -> Room {
     Room { online: slippi_css::on_sss(), teams: false, locked: false }
 }
 
-/// The stage under the hand, if it can have looks.
+/// The stage under the hand, if it can have looks. A form is one already.
 unsafe fn under_hand(stages: &[Wearer]) -> Option<Of> {
+    if forms::page() != 0 {
+        return None;
+    }
     u8::try_from(mnStageSel_HoverStKind()).ok().map(Of::Stage).filter(|of| stages.iter().any(|s| s.of == *of))
 }
 

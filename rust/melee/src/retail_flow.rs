@@ -1316,7 +1316,9 @@ impl RetailPlay {
         if self.cur.1 == melee_types::GS_SSS as u8 {
             // the stage under the cursor is hinted to the asset service (host side; the sim never sees it)
             let hover = unsafe { melee_modes::tu::mnstagesel::mnStageSel_HoverStKind() };
-            melee_engine::asset::sss_hover(hover, crate::stage_looks::scans());
+            // a form is another file of the same stage
+            let form = melee_modes::tu::mnstagesel::forms::hovered().flatten().map_or(0, u64::from_be_bytes);
+            melee_engine::asset::sss_hover(hover, crate::stage_looks::scans() ^ form);
             melee_platform::script::HOVER.store(hover as i32, std::sync::atomic::Ordering::Relaxed);
             // test pads (`seekopen`, builds without real-net): steer to the nearest stage open to this player's step
             #[cfg(not(feature = "real-net"))]

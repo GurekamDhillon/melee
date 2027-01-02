@@ -87,6 +87,8 @@ and mods with a file the game keeps from its boot on (`.ssm`, `EfCoData`, `EfMnD
 - Online, in replays, when recording or spectating, and with a host's own network: only stage files that pass
   `stage_check`, no effect banks. Menu files not in replays, recordings or hosted runs, nor with `--np-css`. Stadium's other shapes (`GrPs1` to `GrPs4`)
   stay the disc's online until a changed one has been proven.
+  A file whose ground hangs on a joint where the disc's does not (moving platforms added to Battlefield) is refused too: the match
+  would keep the disc's platforms and draw the file's. Offline it loads whole.
 - `.looks/stages.json`: what each stage has shown, and whether the disc's look is ticked. `.looks/stage-checks.json`: the
   check's answers, for one `STAGE_RULE` and one disc. Which looks are ticked is in `enabled.txt`, read again when another program writes it.
 - `installed::slippi_block`: no Slippi search while a mounted mod could change the match. An `IfAll` passes only with the
@@ -115,6 +117,25 @@ the plate, at the first Y.
 - `stage_check::STAGE_RULE` numbers the check. Raise it with every change of the rule: `.looks/stage-checks.json` then starts afresh.
 - The proof that a part's look changes nothing was made with made-up looks for every part (`MELEE_PART_TEST`), which are gone:
   `rust/melee_engine/src/part_looks/made.rs` in 28f33496d.
+
+## Forms of a stage
+
+L and R on the stage select go through Normal, Battlefield, Omega, Smashville and Town and City (`mnstagesel_forms.rs`,
+files and net in `stage_forms.rs`). On a page each stage that has such a form here keeps its place, with a picture of the
+form; the others are hidden, Random draws from the page, and the next select opens on the page of the last pick. A page
+without a stage is skipped. The page's name and the L and R caps are one picture, `strip` in `menu_badge.rs`. None of it with an m-ex select, the strike board, `--np-css`, in replays, recordings or hosted runs.
+
+- A form is a `GrNBa` file (pages 1, 3, 4) or a `GrNLa` file (page 2) with a label at the very end of its data, where
+  nothing points: the picture (RGB565 as GX reads it), then `"MRSF" u8 1, u8 page, u8 stage, u8 0, u16 width, u16 height,
+  [8] id, u32 0`. The id is the start of the SHA-256 of the file with the id as zeros. Everywhere else the file is an
+  ordinary skin for Battlefield or Final Destination.
+- They are found in `<mods>/.forms/*.dat` and among the installed stage looks.
+- Battlefield and Omega forms are looks: the match is the disc's, and a peer without the file sees its own stage.
+- The platforms of the other two move, so both players must have the same file. Message 0xDD (`FormsMsg`, bit 9 of the
+  hello) has the sender's ids and, with the lock-in, the pick. The select offers only what both have, and `agreed` loads
+  it on both sides or on neither. Only in the one-window online loop.
+- A `.slp` names the form in `stageForm` of its metadata. That comes with the end of the match, so someone who watches
+  live sees Battlefield; and Slippi's own playback does not know the key.
 
 ## Old skins
 

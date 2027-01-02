@@ -77,6 +77,8 @@ struct Match {
     skins: Vec<(u8, melee_engine::skins_host::SkinSource)>,
     workshop: [Option<String>; 4],
     mixes: Vec<(u8, [u32; 5])>,
+    /// The form of a stage that stood in for the stage of the Game Start (`stage_forms`).
+    form: Option<[u8; 8]>,
 }
 
 pub struct Exporter {
@@ -307,6 +309,13 @@ fn ub_str(o: &mut Vec<u8>, s: &str) {
     o.push(s.len().min(255) as u8);
     o.extend_from_slice(&s.as_bytes()[..s.len().min(255)]);
 }
+/// The `stageForm` metadata entry: the form of a stage that the match was on.
+pub fn form_of(slp: &[u8]) -> Option<[u8; 8]> {
+    let key = b"U\tstageFormSU\x10";
+    let at = slp.windows(key.len()).rposition(|w| w == key)? + key.len();
+    crate::stage_forms::named(std::str::from_utf8(slp.get(at..at + 16)?).ok()?)
+}
+
 /// The `simView` metadata entry of a .slp this port wrote (None: a console / Dolphin replay, or an older export).
 pub fn sim_view_of(slp: &[u8]) -> Option<u32> {
     let key = b"UsimView";
@@ -683,7 +692,7 @@ impl Exporter {
             present[i].then(|| melee_engine::own_fx::recorded_effects(i as u8, sm.players[i].ckind as u8)).flatten()
         });
         self.ids = ids;
-        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false, skins: shown(sm, ShownSourceCK), mixes: shown(sm, mix), workshop });
+        self.m = Some(Match { raw, frame: -124, present, timer_secs: sm.rules.time_limit, timed, start_at: iso_now(), started: false, seed_at_tick: 0, pads: [melee_types::PADStatus::zeroed(); 4], pre: Vec::new(), post: Vec::new(), chars: Default::default(), last: [None; 4], frames: 0, start_frame: self.cur, pending: Default::default(), seen: Vec::new(), lras: None, session_started: false, skins: shown(sm, ShownSourceCK), mixes: shown(sm, mix), form: melee_engine::swaps::form(), workshop });
         // a ladder set's game: the local port's skin report (skin_report.rs, amendment A7 §1), queued for the ladder
         // thread; nothing here touches the network
         let set = crate::ladder_client::current_set();
@@ -811,6 +820,10 @@ impl Exporter {
         write_skins_key(&mut o, &m.skins);
         write_workshop(&mut o, &m.workshop);
         write_mixes_key(&mut o, &m.mixes);
+        if let Some(id) = m.form {
+            ub_key(&mut o, "stageForm");
+            ub_str(&mut o, &crate::stage_forms::name(id));
+        }
         ub_key(&mut o, "playedOn");
         ub_str(&mut o, &self.played_on);
         o.push(b'}');

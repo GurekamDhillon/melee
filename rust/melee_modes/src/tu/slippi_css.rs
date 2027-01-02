@@ -67,6 +67,8 @@ pub struct Online {
     pub chose_stage: Option<u16>,
     /// The stage that goes with the lock-in (None: unset, the opponent's stands).
     pub lock_stage: Option<u16>,
+    /// The form of a stage that `chose_stage` stands for, if any (`mnstagesel_forms.rs`).
+    pub chose_form: Option<[u8; 8]>,
     /// The screen is leaving for the stage select (the loser's pick).
     pub to_sss: bool,
     /// Frames Z has been held while connected.
@@ -357,6 +359,7 @@ pub static ONLINE: HostCell<Online> = HostCell::new(&melee_hoststate::SELECT_ONL
     winner: WINNER_NULL,
     chose_stage: None,
     lock_stage: None,
+    chose_form: None,
     to_sss: false,
     z_hold: 0,
     disconnect: false,
@@ -1003,7 +1006,7 @@ pub unsafe fn inputs(trigger: u32, held: u32, ready: bool, ck: i8, color: u8) ->
                 if let Some(st) = sp::fallback_stage(chooser, pr.chosen) {
                     if chose != Some(st) {
                         eprintln!("online css: procedure: the set page's stage {st} goes with the lock-in");
-                        with(|o| o.chose_stage = Some(st));
+                        with(|o| (o.chose_stage, o.chose_form) = (Some(st), None));
                         chose = Some(st);
                     }
                 }
@@ -1396,7 +1399,7 @@ pub fn lock_tail(o: &mut Online, advance: bool, local: bool, ready: bool, ck: i8
                 if chose != Some(st) {
                     eprintln!("online css: ladder: the stage picked here ({chose:?}) is not the site's: the site's stage {st}");
                 }
-                o.chose_stage = Some(st);
+                (o.chose_stage, o.chose_form) = (Some(st), None);
                 chose = Some(st);
             }
             SetStage::Waiting => {
@@ -1417,7 +1420,7 @@ pub fn lock_tail(o: &mut Online, advance: bool, local: bool, ready: bool, ck: i8
                 return Tail::None;
             }
         };
-        o.chose_stage = Some(st);
+        (o.chose_stage, o.chose_form) = (Some(st), None);
         chose = Some(st);
         if ladder_set_stage() == SetStage::Off {
             eprintln!("online css: ladder: random legal stage {st}");

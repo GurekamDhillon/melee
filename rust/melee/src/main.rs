@@ -50,6 +50,7 @@ use melee_ladder::skin_report;
 mod skin_art;
 mod skin_share;
 mod stage_check;
+mod stage_forms;
 mod skin_guard;
 mod skin_store;
 mod card_import;
@@ -1686,6 +1687,7 @@ pub(crate) fn slp_open(path: &str, gdlp: Option<melee_data::gdlp::Identity>) -> 
     melee_core::codes::set_slippi_stage(parsed.as_ref().map_or(0, |f| melee_data::slp::slippi_stage_word(&f.gecko)));
     apply_recorded_spawn(&data);
     apply_recorded_codes(&data, parsed.as_ref().is_some_and(|f| f.major_scene == 8));
+    stage_forms::replay(&data);
     let mut pl = melee_data::player::Player::new(melee_data::player::Env { resync: true, identity: gdlp, ..Default::default() });
     if pl.env.slippi_codes.is_none() && parsed.as_ref().is_some_and(|f| melee_data::slp::online_codeset(&f.gecko)) {
         pl.env.slippi_codes = Some("online".into());

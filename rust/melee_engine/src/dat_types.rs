@@ -100,7 +100,7 @@ pub fn type_of(name: &str) -> Option<RootType> {
     if name == "ScGamRegStaffrollNames_scene_modelset" { return Some(RootType::Custom("ptrtable_dynmodel")); }
     if name == "Stc_icns" { return Some(RootType::Custom("stcicns")); }
     if name == "mexSelectChr" { return Some(rt("MexSelectChr")); }
-    if name == "mexMapData" { return Some(RootType::Raw); }
+    if name == "mexMapData" { return Some(RootType::Custom("mexmapdata")); }
     if name == "slpCSS" { return Some(RootType::Custom("slpcss")); }
     if name.starts_with("SIS_") { return Some(RootType::Custom("sis")); }
     if name.starts_with("ftDataKirbyCopy") { return Some(RootType::Custom("kirbyhat")); }

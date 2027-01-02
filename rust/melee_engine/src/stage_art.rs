@@ -15,8 +15,7 @@
 //!   stage minis are meshes the joint animation shows and hides (not pictures); the texture animation swaps one plate
 //!   per row (paired rows share it), and that plate is what is kept.
 //!
-//! m-ex stage rows (`mexMapData` with an `Mex_SssTable`) are not read: the port's `Mex_SssTable` is empty, so the
-//! stage select itself shows the retail rows, and so does this.
+//! m-ex stage rows (`mexMapData` with an `Mex_SssTable`) are not read: this shows the retail rows.
 
 use crate::fighter_art::{pic, tex_at, Tree};
 use melee_modhost::ui::stage_art::{Pic, StageArt};

@@ -88,6 +88,7 @@ pub fn decode(name: &str, d: &mut GcDecoder<'_>, off: u32, _extent: u32, b: &Bou
         "kirbyhat" => kirbyhat(d, b, off, sym),
         "stcicns" => stc_icns(d, off),
         "mexselchr" => mex_select_chr(d, off),
+        "mexmapdata" => mex_map_data(d, off),
         "slpcss" => slp_css(d, off),
         "efbhv" => ef_behavior(d, off),
         "dyntemplate" => dyn_template(d, off),
@@ -1623,6 +1624,33 @@ fn mex_select_chr(d: &mut GcDecoder<'_>, off: u32) -> *mut c_void {
         csp_stride: d.u32_at(off + 0x10) as i32,
     };
     let buf = native_buf(core::mem::size_of::<Native>()) as *mut Native;
+    unsafe { buf.write(v) };
+    buf as *mut c_void
+}
+
+/// m-ex `mexMapData` (an m-ex MnSlMap; mnstagesel.c MexMapData): the icon model and its animations, the positions model
+/// (one joint an icon), the name plates' pictures and the pages (one animation of the positions each).
+fn mex_map_data(d: &mut GcDecoder<'_>, off: u32) -> *mut c_void {
+    use melee_modes::tu::mnstagesel::{MexMapData, MexMapPages};
+    use melee_types::{HSD_AnimJoint, HSD_Joint, HSD_MatAnimJoint};
+    let pages = d.target(off + 0x18).map_or(core::ptr::null_mut(), |p| {
+        let n = d.u32_at(p + 4).min(0x100);
+        let anims: Vec<*mut HSD_AnimJoint> = d.target(p + 0x10).map_or(Vec::new(), |t| (0..n).map(|i| d.ptr(t + 4 * i)).collect());
+        let buf = native_buf(core::mem::size_of::<MexMapPages>()) as *mut MexMapPages;
+        let count = anims.len() as i32;
+        unsafe { buf.write(MexMapPages { jobj: core::ptr::null_mut(), count, current: 0, unk_C: 0, anims: Box::leak(anims.into_boxed_slice()).as_mut_ptr() }) };
+        buf
+    });
+    let v = MexMapData {
+        icon_joint: d.ptr::<HSD_Joint>(off),
+        icon_animjoint: d.ptr::<HSD_AnimJoint>(off + 4),
+        icon_matanim: d.ptr::<HSD_MatAnimJoint>(off + 8),
+        pos_joint: d.ptr::<HSD_Joint>(off + 0xC),
+        pos_animjoint: d.ptr::<HSD_AnimJoint>(off + 0x10),
+        stagename_matanim: d.ptr::<HSD_MatAnimJoint>(off + 0x14),
+        pages,
+    };
+    let buf = native_buf(core::mem::size_of::<MexMapData>()) as *mut MexMapData;
     unsafe { buf.write(v) };
     buf as *mut c_void
 }

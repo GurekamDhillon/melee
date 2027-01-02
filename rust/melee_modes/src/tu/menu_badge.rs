@@ -1,15 +1,17 @@
-//! Native GameCube L/R shoulder-button badge for switching between Main Menu and Melee.rs.
+//! Native GameCube L/R shoulder-button badge for switching between Main Menu and Melee.rs, and the stage select's strip
+//! of pages with the same caps ([`strip`]).
 //! Renders a supersampled RGBA8 texture directly onto a translucent, unlit HSD quad
 //! matching Melee's slanted glass bezel, metallic trigger caps, and diagonal `///` ticks.
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
-use super::menu_parts::{glyphs, gobj_free, i4, model_new, Picture};
-use super::mnevent::ext::HSD_JObjLoadJoint;
+use super::menu_parts::{glyphs, gobj_free, gobj_new, i4, model_new, Picture};
+use super::mnevent::ext::{GObj_SetupGXLink, HSD_GObjObject_80390A70, HSD_GObj_JObjCallback, HSD_JObjLoadJoint};
 use super::mnmain::{mn_804A04F0, DRAW_BITS};
 use super::nucleus_card::CardSink;
 use super::nucleus_page::rgba_to_gx;
 use core::ptr::null_mut;
 use melee_runtime::dat::DatBuilder;
+use melee_runtime::tu::gobj_native::HSD_GObj_JObjKind;
 use melee_runtime::tu::sislib_font::{HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS};
 use melee_types::*;
 use std::vec::Vec;
@@ -133,9 +135,14 @@ unsafe fn picture_for(kind: Kind) -> &'static mut Picture {
 }
 
 unsafe fn badge_joint() -> *mut HSD_Joint {
-    if !BADGE_JOINT.is_null() {
-        return BADGE_JOINT;
+    if BADGE_JOINT.is_null() {
+        BADGE_JOINT = quad_joint([QUAD_W, QUAD_H], [BADGE_X, BADGE_Y, BADGE_Z]);
     }
+    BADGE_JOINT
+}
+
+/// A quad for a picture, unlit and see-through. It is never freed: keep it.
+unsafe fn quad_joint(size: [f32; 2], at: [f32; 3]) -> *mut HSD_Joint {
     let mut b = DatBuilder::new();
     let _ = DatBuilder::alloc(&mut b, 32, 32);
 
@@ -182,7 +189,7 @@ unsafe fn badge_joint() -> *mut HSD_Joint {
     }
     b.word(verts + 48, GX_VA_NULL);
 
-    let (hw, hh) = (QUAD_W * 0.5, QUAD_H * 0.5);
+    let (hw, hh) = (size[0] * 0.5, size[1] * 0.5);
     let mut dl = vec![GX_QUADS, 0, 4];
     for (v, uv) in [
         ([-hw, -hh, 0.0], [0.0, 1.0]),
@@ -214,9 +221,9 @@ unsafe fn badge_joint() -> *mut HSD_Joint {
     for p in [0x20, 0x24, 0x28] {
         b.float(j + p, 1.0);
     }
-    b.float(j + 0x2c, BADGE_X);
-    b.float(j + 0x30, BADGE_Y);
-    b.float(j + 0x34, BADGE_Z);
+    for (p, v) in [0x2c, 0x30, 0x34].into_iter().zip(at) {
+        b.float(j + p, v);
+    }
 
     let sym = "MeleeRsBadge_joint";
     b.public(sym, j);
@@ -229,7 +236,6 @@ unsafe fn badge_joint() -> *mut HSD_Joint {
     let root = d.object::<HSD_Joint>(off);
     let (arena, _) = d.finish();
     core::mem::forget(arena);
-    BADGE_JOINT = root;
     root
 }
 
@@ -300,9 +306,10 @@ fn sd_cap_letter(px: f32, py: f32, cx: f32, cy: f32, is_r: bool) -> f32 {
 }
 
 /// Rasterize label text using Melee's own disc font atlas onto a flat alpha mask.
-unsafe fn raster_disc_text(words: &str, height_px: usize) -> (Vec<u8>, usize) {
+/// `smooth`: for letters that are larger than the font's, with the tails of g and y below `height_px`.
+unsafe fn raster_disc_text(words: &str, height_px: usize, smooth: bool) -> Words {
     if HSD_SisLib_FontAtlas.is_null() {
-        return (Vec::new(), 0);
+        return Words::default();
     }
     let font = core::slice::from_raw_parts(HSD_SisLib_FontAtlas, HSD_SISLIB_FONT_GLYPHS);
     let mut cols: Vec<[u8; 32]> = Vec::new();
@@ -321,11 +328,23 @@ unsafe fn raster_disc_text(words: &str, height_px: usize) -> (Vec<u8>, usize) {
         }
     }
     if cols.is_empty() {
-        return (Vec::new(), 0);
+        return Words::default();
     }
     let scale = height_px as f32 / 26.0;
     let out_w = ((cols.len() as f32 * scale).ceil() as usize).max(1);
-    let mut mask = vec![0u8; out_w * height_px];
+    let h = if smooth { (32.0 * scale).ceil() as usize } else { height_px };
+    let mut mask = vec![0u8; out_w * h];
+    if smooth {
+        let at = |x: isize, y: isize| cols.get(x as usize).and_then(|c| c.get(y as usize)).map_or(0.0, |&v| v as f32 / 15.0);
+        for (i, m) in mask.iter_mut().enumerate() {
+            let (u, v) = (((i % out_w) as f32 + 0.5) / scale - 0.5, ((i / out_w) as f32 + 0.5) / scale - 0.5);
+            let (x, y, fx, fy) = (u.floor() as isize, v.floor() as isize, u - u.floor(), v - v.floor());
+            let row = |y| at(x, y) * (1.0 - fx) + at(x + 1, y) * fx;
+            // the edge as hard as the font's own, at the larger size
+            *m = (clamp01(((row(y) * (1.0 - fy) + row(y + 1) * fy) - 0.5) * scale.max(1.0) + 0.5) * 255.0) as u8;
+        }
+        return Words { mask, w: out_w, h };
+    }
     for y in 0..height_px {
         let src_y = (y as f32 / scale + 2.0) as usize;
         if src_y >= 32 {
@@ -338,7 +357,89 @@ unsafe fn raster_disc_text(words: &str, height_px: usize) -> (Vec<u8>, usize) {
             }
         }
     }
-    (mask, out_w)
+    Words { mask, w: out_w, h }
+}
+
+/// A label's ink.
+#[derive(Default)]
+struct Words {
+    mask: Vec<u8>,
+    w: usize,
+    h: usize,
+}
+
+impl Words {
+    /// Unboxed slanted disc-font label (quiet, matching `Main Menu` tab), its left top at `at`.
+    fn ink(&self, col: &mut [f32; 4], px: f32, py: f32, at: [f32; 2], rgb: [f32; 3]) {
+        let ly = py - at[1];
+        if self.w == 0 || ly < 0.0 || ly >= self.h as f32 {
+            return;
+        }
+        let tx = px - at[0] + (ly - self.h as f32 * 0.5) * 0.24;
+        let sample = |ox: f32, oy: f32| -> f32 {
+            let (ix, iy) = ((tx + ox) as isize, (ly + oy) as isize);
+            if ix >= 0 && iy >= 0 && (ix as usize) < self.w && (iy as usize) < self.h {
+                self.mask[iy as usize * self.w + ix as usize] as f32 / 255.0
+            } else {
+                0.0
+            }
+        };
+        let sh = sample(-1.0, -1.0);
+        if sh > 0.05 {
+            blend(col, [0.0, 0.02, 0.05, sh * 0.55]);
+        }
+        let fg = sample(0.0, 0.0);
+        if fg > 0.04 {
+            blend(col, [rgb[0], rgb[1], rgb[2], fg * 0.86]);
+        }
+    }
+}
+
+/// Quiet flat wireframe GameCube L or R trigger cap, `k` times its size on the badge.
+fn cap(col: &mut [f32; 4], px: f32, py: f32, at: [f32; 2], k: f32, is_r: bool, stroke: [f32; 3], fill: [f32; 3]) {
+    let (px, py) = ((px - at[0]) / k, (py - at[1]) / k);
+    let dc = sd_trigger_cap(px, py, 0.0, 0.0, is_r);
+    if dc >= 1.0 {
+        return;
+    }
+    let dl_let = sd_cap_letter(px, py, 0.0, 0.0, is_r);
+    // Knock out the letter so the dark menu background shows cleanly through it.
+    let fill_a = clamp01(0.5 - dc) * (1.0 - clamp01(0.55 - dl_let) * 0.85) * 0.30;
+    blend(col, [fill[0], fill[1], fill[2], fill_a]);
+    // Subtle 1.25px wireframe edge stroke matching the panel outline weight.
+    let rim = (dc.abs() - 0.55).min(1.0);
+    if rim < 1.0 {
+        blend(col, [stroke[0], stroke[1], stroke[2], clamp01(0.65 - rim * 0.65) * 0.72]);
+    }
+    // Faint engraved inner letter shadow for readability over bright grid lines.
+    if dl_let < 0.7 {
+        blend(col, [0.03, 0.05, 0.09, clamp01(0.55 - dl_let) * 0.45]);
+    }
+}
+
+/// Paint the columns `xs` and rows `ys` of an RGBA picture `w` wide, four samples to a pixel.
+fn paint(out: &mut [u8], w: usize, xs: core::ops::Range<usize>, ys: core::ops::Range<usize>, f: impl Fn(&mut [f32; 4], f32, f32)) {
+    for y in ys {
+        for x in xs.clone() {
+            let mut acc = [0.0f32; 4];
+            for s in 0..4 {
+                let mut col = [0.0f32; 4];
+                f(&mut col, x as f32 + ((s & 1) as f32 + 0.5) * 0.5, y as f32 + ((s >> 1) as f32 + 0.5) * 0.5);
+                for c in 0..3 {
+                    acc[c] += col[c] * col[3];
+                }
+                acc[3] += col[3];
+            }
+            let a = acc[3] * 0.25;
+            if a > 1e-5 {
+                let o = (y * w + x) * 4;
+                for c in 0..3 {
+                    out[o + c] = (clamp01(acc[c] / acc[3]) * 255.0 + 0.5) as u8;
+                }
+                out[o + 3] = (clamp01(a) * 255.0 + 0.5) as u8;
+            }
+        }
+    }
 }
 
 unsafe fn render_badge(kind: Kind) -> Vec<u8> {
@@ -359,102 +460,106 @@ unsafe fn render_badge(kind: Kind) -> Vec<u8> {
         ),
     };
 
-    let (text_mask, text_w) = raster_disc_text(label, 21);
-    let text_h = 21usize;
+    let words = raster_disc_text(label, 21, false);
 
     // Right-align the directional prompt inside x: 0..W-10:
     //   Main Menu -> Melee.rs:   `Melee.rs [R]`
     //   Melee.rs  -> Main Menu:  `[L] Main Menu`
     let right_edge = W as f32 - 10.0;
-    let text_y0 = 13.5f32;
-    let cap_cy = 24.0f32;
     let (cap_cx, is_r, text_x0) = match kind {
         Kind::ToMeleeRs | Kind::WithYouGame => {
             let cap_cx = right_edge - 20.0;
-            let text_x0 = cap_cx - 28.0 - text_w as f32;
-            (cap_cx, true, text_x0)
+            (cap_cx, true, cap_cx - 28.0 - words.w as f32)
         }
         Kind::ToMainMenu => {
-            let text_x0 = right_edge - text_w as f32;
-            let cap_cx = text_x0 - 28.0;
-            (cap_cx, false, text_x0)
+            let text_x0 = right_edge - words.w as f32;
+            (text_x0 - 28.0, false, text_x0)
         }
     };
-
     let mut out = vec![0u8; W * H * 4];
-    for y in 0..H {
-        for x in 0..W {
-            let mut acc = [0.0f32; 4];
-            for sy in 0..2 {
-                for sx in 0..2 {
-                    let px = x as f32 + (sx as f32 + 0.5) * 0.5;
-                    let py = y as f32 + (sy as f32 + 0.5) * 0.5;
-                    let mut col = [0.0f32; 4];
-
-                    // 1. Quiet flat wireframe GameCube L or R trigger cap matching direction.
-                    let dc = sd_trigger_cap(px, py, cap_cx, cap_cy, is_r);
-                    let dl_let = sd_cap_letter(px, py, cap_cx, cap_cy, is_r);
-                    if dc < 1.0 {
-                        let body_a = clamp01(0.5 - dc);
-                        // Knock out the letter so the dark menu background shows cleanly through it.
-                        let letter_cut = clamp01(0.55 - dl_let);
-                        let fill_a = body_a * (1.0 - letter_cut * 0.85) * 0.30;
-                        blend(&mut col, [cap_fill[0], cap_fill[1], cap_fill[2], fill_a]);
-                        // Subtle 1.25px wireframe edge stroke matching the panel outline weight.
-                        let rim = (dc.abs() - 0.55).min(1.0);
-                        if rim < 1.0 {
-                            let ea = clamp01(0.65 - rim * 0.65) * 0.72;
-                            blend(&mut col, [cap_stroke[0], cap_stroke[1], cap_stroke[2], ea]);
-                        }
-                        // Faint engraved inner letter shadow for readability over bright grid lines.
-                        if dl_let < 0.7 {
-                            blend(&mut col, [0.03, 0.05, 0.09, clamp01(0.55 - dl_let) * 0.45]);
-                        }
-                    }
-
-                    // 2. Unboxed slanted disc-font label (quiet, matching `Main Menu` tab).
-                    if text_w > 0 {
-                        let ly = py - text_y0;
-                        if ly >= 0.0 && ly < text_h as f32 {
-                            let slant_x = (ly - text_h as f32 * 0.5) * 0.24;
-                            let tx = px - text_x0 + slant_x;
-                            let sample = |ox: f32, oy: f32| -> f32 {
-                                let ix = (tx + ox) as isize;
-                                let iy = (ly + oy) as isize;
-                                if ix >= 0 && iy >= 0 && (ix as usize) < text_w && (iy as usize) < text_h {
-                                    text_mask[iy as usize * text_w + ix as usize] as f32 / 255.0
-                                } else {
-                                    0.0
-                                }
-                            };
-                            let sh = sample(-1.0, -1.0);
-                            if sh > 0.05 {
-                                blend(&mut col, [0.0, 0.02, 0.05, sh * 0.55]);
-                            }
-                            let fg = sample(0.0, 0.0);
-                            if fg > 0.04 {
-                                blend(&mut col, [text_col[0], text_col[1], text_col[2], fg * 0.86]);
-                            }
-                        }
-                    }
-
-                    for c in 0..3 {
-                        acc[c] += col[c] * col[3];
-                    }
-                    acc[3] += col[3];
-                }
-            }
-            let a = acc[3] * 0.25;
-            let o = (y * W + x) * 4;
-            if a > 1e-5 {
-                out[o] = (clamp01(acc[0] / acc[3]) * 255.0 + 0.5) as u8;
-                out[o + 1] = (clamp01(acc[1] / acc[3]) * 255.0 + 0.5) as u8;
-                out[o + 2] = (clamp01(acc[2] / acc[3]) * 255.0 + 0.5) as u8;
-                out[o + 3] = (clamp01(a) * 255.0 + 0.5) as u8;
-            }
-        }
-    }
+    paint(&mut out, W, 0..W, 0..H, |col, px, py| {
+        cap(col, px, py, [cap_cx, 24.0], 1.0, is_r, cap_stroke, cap_fill);
+        words.ink(col, px, py, [text_x0, 13.5], text_col);
+    });
     out
+}
+
+// ---- the stage select's strip
+
+const STRIP: [usize; 2] = [768, 128];
+/// Where "STAGE SELECT" stands, and down to the frame.
+const STRIP_AT: [f32; 3] = [13.45, -17.2, 0.0];
+const STRIP_SIZE: [f32; 2] = [24.0, 4.31];
+/// The colours of the select's frame and of its title.
+const FRAME_INK: [f32; 3] = [0.66, 0.64, 0.82];
+const TITLE_INK: [f32; 3] = [0.84, 0.83, 0.94];
+
+static mut STRIP_GOBJ: *mut HSD_GObj = null_mut();
+static mut STRIP_JOINT: *mut HSD_Joint = null_mut();
+static mut STRIP_PIC: Option<Picture> = None;
+static mut STRIP_FRAME: u32 = 0;
+
+/// The stage select's pages: the open one's name large, `title`; below it what L and R lead to, and between the two a mark for
+/// each page with the open one's lit.
+pub(super) unsafe fn strip(title: &str, names: &[&str], open: usize) {
+    let [w, h] = STRIP;
+    let mut out = vec![0u8; w * h * 4];
+    let big = raster_disc_text(title, 58, true);
+    paint(&mut out, w, 0..w, 0..72, |col, px, py| big.ink(col, px, py, [14.0, 0.0], TITLE_INK));
+    let n = names.len();
+    // the marks' middle leaves room for the longest name on both sides; R stays clear of the frame's round corner
+    let (mid, k, c) = (97.0, 1.4, w / 2 - 10);
+    for (is_r, name) in [(false, names[(open + n - 1) % n]), (true, names[(open + 1) % n])] {
+        let words = raster_disc_text(name, 24, true);
+        let (cx, x0) = if is_r { (w as f32 - 50.0, w as f32 - 86.0 - words.w as f32) } else { (30.0, 66.0) };
+        let xs = if is_r { c + 50..w } else { 0..c - 50 };
+        paint(&mut out, w, xs, 75..119, |col, px, py| {
+            cap(col, px, py, [cx, mid], k, is_r, TITLE_INK, FRAME_INK);
+            words.ink(col, px, py, [x0, mid - 13.0], FRAME_INK);
+        });
+    }
+    // slanted ticks, as on the main menu's frame
+    paint(&mut out, w, c - 60..c + 60, 81..113, |col, px, py| {
+        for i in 0..n {
+            let x = px - c as f32 - (i as f32 - (n - 1) as f32 / 2.0) * 20.0 + (py - mid) * 0.5;
+            let d = (x.abs() - 5.0).max((py - mid).abs() - 8.0);
+            let (rgb, a) = if i == open { ([1.0, 0.80, 0.22], 0.95) } else { (FRAME_INK, 0.34) };
+            blend(col, [rgb[0], rgb[1], rgb[2], clamp01(0.5 - d) * a]);
+        }
+    });
+    let pic = STRIP_PIC.get_or_insert_with(|| Picture::new(w, h, GX_TF_RGBA8));
+    pic.write(&rgba_to_gx(&out, w, h));
+    STRIP_FRAME = 0;
+    if STRIP_GOBJ.is_null() {
+        if STRIP_JOINT.is_null() {
+            STRIP_JOINT = quad_joint(STRIP_SIZE, STRIP_AT);
+        }
+        let tree = if STRIP_JOINT.is_null() { null_mut() } else { HSD_JObjLoadJoint(STRIP_JOINT) };
+        if tree.is_null() {
+            return;
+        }
+        (*(*(*tree).u.dobj).mobj).tobj.as_mut().unwrap().imagedesc = pic.desc();
+        (*tree).flags |= DRAW_BITS;
+        let g = gobj_new(&raw mut STRIP_GOBJ, 4, 5);
+        HSD_GObjObject_80390A70(g, HSD_GObj_JObjKind, tree.cast());
+        // over the select's own models
+        GObj_SetupGXLink(g, Some(HSD_GObj_JObjCallback), 4, 0x87);
+    }
+}
+
+/// Every frame: a new strip comes up quickly.
+pub(super) unsafe fn strip_frame() {
+    if !STRIP_GOBJ.is_null() {
+        STRIP_FRAME = STRIP_FRAME.saturating_add(1);
+        let tree: *mut HSD_JObj = (*STRIP_GOBJ).hsd_obj.cast();
+        (*(*(*(*tree).u.dobj).mobj).mat).alpha = (0.4 + STRIP_FRAME as f32 / 8.0).min(1.0);
+    }
+}
+
+pub(super) unsafe fn strip_free() {
+    gobj_free(STRIP_GOBJ);
+    STRIP_GOBJ = null_mut();
+    STRIP_PIC = None;
 }
 
 /// Called every frame from `menu_rows::hint_tick()` so badge follows the active menu cleanly.

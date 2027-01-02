@@ -37,6 +37,8 @@ pub fn init() {
         change: crate::stage_looks::change,
         pose: crate::stage_looks::pose,
         chose: crate::stage_looks::chose,
+        forms: crate::stage_forms::list,
+        form: melee_engine::swaps::next_form,
     });
 }
 

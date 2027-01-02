@@ -220,6 +220,12 @@ fn sync(mods: &Path, channel: &str, running: Version, keys: &[[u8; 32]], get: Ge
             Ok(Did::Waits) => waits += 1,
             Err(_) => {}
         }
+        if did.is_ok() {
+            super::wait_out_of_match();
+            let dir = if did == Ok(Did::New) { mods.join(&e.id) } else { mods.join(UPDATES).join(&e.id) };
+            // 15 ms a skin: the next launch held the game for 14 s after 29 new lines
+            melee_engine::skins_host::check_ahead(melee_engine::skins_host::SkinMod { id: e.id.clone(), payload: dir.join("files"), dir });
+        }
         super::log(&format!("our mods: {} ({}): {did:?}", e.id, e.name));
     }
     for id in subdirs(mods) {

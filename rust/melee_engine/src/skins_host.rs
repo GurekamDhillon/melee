@@ -1648,6 +1648,11 @@ pub fn queue_session_skin(m: SkinMod) {
     let p = prepare(m);
     PENDING.with(|q| q.push(p));
 }
+/// Read and check a skin mod that mounts at the next launch, so that the launch finds its verdicts in the caches. Any
+/// thread but the game's.
+pub fn check_ahead(m: SkinMod) {
+    prepare(m);
+}
 /// Skins queued and not yet in the registry.
 pub fn pending_skins() -> usize {
     PENDING.with(|q| q.len())

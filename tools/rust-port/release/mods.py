@@ -303,6 +303,7 @@ def main():
     ap.add_argument("what", nargs="*")
     ap.add_argument("--channel", choices=["test", "stable"], default="test")
     ap.add_argument("--to")
+    ap.add_argument("--min", type=check_ver, help="promote: only games from this version on get them")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--disc", default=os.environ.get("GW_ISO_VANILLA"))
     ap.add_argument("--key", default=release.default_key())
@@ -325,7 +326,7 @@ def main():
         pl["mods"] = merged(pl["mods"], new)
     elif a.do == "promote":
         test = {m["id"]: m for m in load(place, "test", a.key)["mods"]}
-        pl["mods"] = merged(pl["mods"], [test.get(i) or die(f"{i} is not on the test list") for i in a.what])
+        pl["mods"] = merged(pl["mods"], [(test.get(i) or die(f"{i} is not on the test list")) | ({"min": a.min} if a.min else {}) for i in a.what])
     elif a.do == "withdraw":
         if missing := set(a.what) - {m["id"] for m in pl["mods"]}:
             die(f"not on the {a.channel} list: {', '.join(sorted(missing))}")

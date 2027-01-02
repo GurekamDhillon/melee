@@ -53,6 +53,8 @@ def main():
     line = json.load(open(os.path.join(a.line, "line.json"), encoding="utf-8"))
     files, costumes = {}, []
     for s in line["skins"]:
+        if s["fighter"] in PARTNER.values():
+            continue  # Sheik and Nana: one skin with Zelda's and Popo's
         f, at = s["fighter"], f"skins/{mid}/{s['fighter']}"
         if not re.fullmatch(r"[ -~]{1,23}", s["name"]):
             die(f"{f}: the select has room for 23 plain characters, not {s['name']!r}")

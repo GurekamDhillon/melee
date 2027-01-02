@@ -30,15 +30,15 @@ They are served at the same paths after `/download/`. Nothing there is ever chan
 - `both`: both players need it online. `slippi`: no, direct or yes. `link`: for a mod that is on Nucleus, its post; then `manifest` is "" and there is nothing to install here.
 - `size`: bytes to download for the whole mod. A mod that left the list leaves the game.
 
-**A manifest:** `{"schema":1,"id","ver","files":[{"p":"forms/Mc_town.dat","n":1966499,"h":"<sha256>","b":"<sha256 of its .bin>","bn":170000}]}`. An update downloads only the files whose `h` changed.
+**A manifest:** `{"schema":1,"id","ver","files":[{"p":".forms/Mc_town.dat","n":1966499,"h":"<sha256>","b":"<sha256 of its .bin>","bn":170000}]}`. An update downloads only the files whose `h` changed.
 
 **A packed file:** `"MRMP" 1`, then raw deflate of: `u16` count and that many names of disc files (`u8` length, name), `u32` count and that many steps (`u16` name or 0xFFFF, `u32` offset, `u32` length), then the bytes of the 0xFFFF steps in turn. All big-endian. So what the player's disc has is not in what we send. The result must have the hash `h`.
 
 ## In the game
-- A mod is an ordinary folder `mods/<id>/` with `mod.json`; `.ours` in it is its manifest. Stage forms are in `forms/`.
+- A mod is an ordinary folder `mods/<id>/` with `mod.json`; `.ours` in it is its manifest. Stage forms are in `.forms/`, which neither mounts nor counts for the players' identities.
 - The updater's worker reads the list after its own check, never in a match. New mods go straight in, an update waits in `.updates/<id>` for the next launch.
 - What the player turned off stays off, what they removed stays away. Ours never turns a player's mod off: if both replace the same file, ours arrives off.
 - A list older than the last one seen is refused. Same switch and same exceptions (tests, agents, YouGame) as updates.
 
 ## Publishing
-`tools/rust-port/release/mods.py pack <folder>…` makes the files, `publish --channel test`, later `promote <id>`. Publishing needs the owner's OK each time.
+`tools/rust-port/release/mods.py publish <folder>…` packs and puts mods on the test list, `promote <id>` on the stable one, `withdraw <id>` takes one off. Each needs the owner's OK each time.

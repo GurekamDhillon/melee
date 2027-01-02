@@ -211,6 +211,8 @@ pub(super) unsafe fn flip() -> bool {
         return false;
     }
     o.turn(pages[(at as i32 + step).rem_euclid(pages.len() as i32) as usize]);
+    // the icons still hold the pictures of the page before, which are gone
+    frame();
     lbAudioAx_80024030(2);
     eprintln!("stage select: page {}", PAGES[PAGE]);
     true

@@ -61,7 +61,7 @@ class Mods(unittest.TestCase):
             self.assertEqual(mods.unpack(mods.pack(b, d), dict(d.files).__getitem__), b)
 
     def test_publish_update_promote_withdraw(self):
-        a = self.mod("grass", "1.0.0", {"files/GrA.dat": GRASS, ".forms/x.dat": SKY, "pics/a.jpg": JPEG})
+        a = self.mod("grass", "1.0.0", {"files/GrA.dat": GRASS, ".forms/x.dat": SKY, "pics/a.jpg": JPEG}, both=False)
         self.run_("publish", a)
         (e,) = self.list()["mods"]
         self.assertEqual((e["id"], e["files"], len(e["pics"])), ("grass", 3, 1))
@@ -73,7 +73,7 @@ class Mods(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_("publish", a)
         had = set(os.listdir(self.at("site", "mods", "b")))
-        self.mod("grass", "1.0.1", {})
+        self.mod("grass", "1.0.1", {}, both=False)
         self.run_("publish", a, self.mod("sky", "1.0.0", {}, link="https://ssbmnucleus.com/mod/1"))
         self.assertEqual(len(set(os.listdir(self.at("site", "mods", "b"))) - had), 3)
         self.assertEqual([(m["id"], m["ver"], m["manifest"] != "") for m in self.list()["mods"]], [("sky", "1.0.0", False), ("grass", "1.0.1", True)])
@@ -85,7 +85,7 @@ class Mods(unittest.TestCase):
         self.assertGreater(self.list("stable")["seq"], seq)
 
     def test_refused(self):
-        for mid, files, li in (("Grass", {}, {}), ("nucleus-1-a", {}, {}), ("grass", {"files/con.dat": b"x"}, {}), ("grass2", {}, {"kind": "hat"}),
+        for mid, files, li in (("Grass", {}, {}), ("nucleus-1-a", {}, {}), ("grass", {"files/con.dat": b"x"}, {}), ("grass2", {}, {"kind": "hat"}), ("grass4", {"files/a": b"x"}, {}),
                                ("grass3", {"pics/a.jpg": JPEG.replace(b"\x02\xd0", b"\x03\xc0")}, {})):
             with self.assertRaises(SystemExit, msg=mid):
                 self.run_("publish", self.mod(mid, "1.0.0", files, **li))

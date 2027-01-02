@@ -92,6 +92,7 @@ pub fn scan(mods: &Path, loaded: &Loaded, iso: &str) -> Vec<Installed> {
             author: [text("author"), text("authors")].into_iter().find(|a| !a.is_empty()).unwrap_or_default(),
             kind: match kind.as_str() {
                 "skin" => "Costume",
+                "stage" if live == Some(Kind::Form) => "Stages",
                 "stage" => "Stage skin",
                 _ => "Mod",
             },
@@ -394,6 +395,7 @@ pub fn at_launch(mods: &Path) {
         // in this order: an old copy whose new one is gone would come back
         let (tidied, moved) = (super::install::clean_staging(mods), finish_removals(mods));
         crate::wardrobe::sweep(mods);
+        crate::updater::mods::put_updates(mods);
         if moved + tidied > 0 {
             eprintln!("mods: {moved} removed (in .removed), {tidied} unfinished install folder(s) cleared");
         }

@@ -22,11 +22,11 @@ They are served at the same paths after `/download/`. Nothing there is ever chan
 **list.json** is the updater's envelope `{"schema":1,"key","payload","sig"}`, Ed25519 over `"melee-rs mods v1\n" + payload`. The payload, a JSON text:
 
     {"schema":1,"product":"melee-rs-mods","channel":"stable","seq":1767300000,"date":"2027-01-01","mods":[
-      {"id":"smashville-stages","name":"Smashville stages","ver":"1.0.0","kind":"stage","about":"…","min":"0.1.16",
+      {"id":"smashville-stages","name":"Smashville stages","ver":"1.0.0","date":"2027-01-01","kind":"stage","about":"…","min":"0.1.16",
        "auto":true,"both":true,"slippi":"no","link":"","size":9300000,"files":27,"manifest":"<sha256>","pics":["<sha256>",…]}]}
 
-- `kind`: stage, skin, music, effect, menu, fighter, mode. `about`: plain text, paragraphs by an empty line.
-- `min`: the oldest game that runs it. `auto`: the game installs it by itself; else the player asks for it.
+- `date`: of this version. `kind`: stage, skin, music, effect, menu, fighter, mode. `about`: plain text, paragraphs by an empty line.
+- `min`: the oldest game that runs it. `auto`: it arrives turned on; else off, and the player turns it on in Mods. One that both players need and that mounts cannot arrive on: two players with different mounted mods do not play each other.
 - `both`: both players need it online. `slippi`: no, direct or yes. `link`: for a mod that is on Nucleus, its post; then `manifest` is "" and there is nothing to install here.
 - `size`: bytes to download for the whole mod. A mod that left the list leaves the game.
 

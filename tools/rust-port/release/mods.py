@@ -171,7 +171,7 @@ def entry_of(folder, disc):
         die(f"{mid}: an id is small letters, digits and dashes, and not one of Nucleus's")
     meta = json.load(open(os.path.join(folder, "mod.json"), encoding="utf-8"))
     li = meta["listing"]
-    e = dict(id=mid, name=meta["name"], ver=check_ver(meta["version"]), kind=li["kind"], about=li["about"].strip(), min=check_ver(li["min"]),
+    e = dict(id=mid, name=meta["name"], ver=check_ver(meta["version"]), date=datetime.date.today().isoformat(), kind=li["kind"], about=li["about"].strip(), min=check_ver(li["min"]),
              auto=li["auto"], both=li["both"], slippi=li["slippi"], link=li.get("link", ""), size=0, files=0, manifest="", pics=[])
     if e["kind"] not in KINDS or e["slippi"] not in ("no", "direct", "yes") or not all(isinstance(e[k], bool) for k in ("auto", "both")):
         die(f"{mid}: kind, slippi, auto or both in its listing")
@@ -200,6 +200,9 @@ def entry_of(folder, disc):
         m = compact(dict(schema=1, id=mid, ver=e["ver"], files=files))
         blobs[f"mods/b/{sha256(m)}.bin"] = m
         e.update(manifest=sha256(m), files=len(files), size=sum(f["bn"] for f in files))
+    # a mounted mod is compared between two players: whoever has it a day earlier could play nobody
+    if files and e["auto"] and e["both"] and any(f["p"][0] != "." and f["p"] != "mod.json" for f in files):
+        die(f"{mid}: both players need it, so it cannot arrive turned on")
     if len(files) > MAX_FILES:
         die(f"{mid}: too many files")
     return e, blobs
@@ -302,6 +305,8 @@ def main():
             old = next((m for m in pl["mods"] if m["id"] == e["id"]), None)
             if old and old["manifest"] != e["manifest"] and tuple(map(int, old["ver"].split("."))) >= tuple(map(int, e["ver"].split("."))):
                 die(f"{e['id']}: its files changed, so its version must go up from {old['ver']}")
+            if old and old["ver"] == e["ver"]:
+                e["date"] = old["date"]
             new.append(e)
             blobs.update(b)
         pl["mods"] = merged(pl["mods"], new)

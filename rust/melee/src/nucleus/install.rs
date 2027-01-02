@@ -154,7 +154,7 @@ pub fn rmtree(p: &Path) {
 }
 
 /// Move a finished staging folder over `to` in one rename (the old copy aside first, put back on failure).
-fn swap_dir(from: &Path, to: &Path) -> bool {
+pub fn swap_dir(from: &Path, to: &Path) -> bool {
     let had = to.is_dir();
     let old = to.with_file_name(format!(".staging-old-{}", to.file_name().unwrap_or_default().to_string_lossy()));
     if had {

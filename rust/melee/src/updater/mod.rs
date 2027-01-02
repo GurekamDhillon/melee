@@ -10,13 +10,14 @@ pub mod archive;
 pub mod fetch;
 pub mod keys;
 pub mod manifest;
+pub mod mods;
 
 use manifest::{Offer, Version};
 use melee_modes::tu::update_notice::{self as notice, Notice};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The default manifest (the ladder's host, ladder_api::HOST: nothing changes when melee.rs goes live).
 pub const DEFAULT_URL: &str = "https://melee.rs/download/stable/latest.json";
@@ -24,6 +25,9 @@ pub const INTERVAL: Duration = Duration::from_secs(6 * 3600);
 
 static IN_MATCH: AtomicBool = AtomicBool::new(false);
 static BOOTED: AtomicBool = AtomicBool::new(false);
+/// How often to look whether the game has mounted its mods yet.
+const SOON: Duration = Duration::from_secs(5);
+
 static CTX: OnceLock<Ctx> = OnceLock::new();
 static WAKE: (std::sync::Mutex<bool>, std::sync::Condvar) = (std::sync::Mutex::new(false), std::sync::Condvar::new());
 /// The "check for updates" row's text. Off the rollback image (SysStatic): a check that ends in an online match replaces it.
@@ -220,8 +224,21 @@ fn worker() {
                 set_status(msg);
             }
         }
-        if let Ok(g) = m.lock() {
-            let _ = cv.wait_timeout_while(g, INTERVAL, |w| !*w);
+        // our mods, as soon as the game has a mods folder
+        let (next, mut due) = (Instant::now() + INTERVAL, true);
+        while let Some(left) = next.checked_duration_since(Instant::now()) {
+            if let Some((dir, iso)) = crate::stage_looks::run_mods().filter(|_| due) {
+                due = false;
+                match mods::check(&dir, iso.as_deref(), &c.channel) {
+                    Ok(did) if did.is_empty() => {}
+                    Ok(did) => STATUS.with(|t| *t = format!("{t}. {did}")),
+                    Err(e) => log(&format!("our mods: {e}")),
+                }
+            }
+            let Ok(g) = m.lock() else { return };
+            if cv.wait_timeout_while(g, if due { SOON.min(left) } else { left }, |w| !*w).is_ok_and(|(g, _)| *g) {
+                break;
+            }
         }
     }
 }

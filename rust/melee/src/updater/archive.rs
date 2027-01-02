@@ -9,21 +9,22 @@ const MAX_FILE: usize = 256 << 20;
 const MAX_FILES: usize = 64;
 const DISC_EXT: &[&str] = &[".iso", ".gcm", ".rvz", ".ciso", ".gcz", ".wbfs", ".wia", ".dat", ".usd", ".hps", ".ssm", ".sem", ".thp", ".dol", ".gci", ".raw", ".sav"];
 
+/// A path that stays in its folder and has a name that Windows takes.
+pub fn plain(rel: &str) -> bool {
+    rel.split('/').all(|part| {
+        let up = part.to_ascii_uppercase();
+        let stem = up.split('.').next().unwrap_or("");
+        !(part.is_empty() || part.ends_with(' ') || part.ends_with('.')
+            || matches!(stem, "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "LPT1" | "LPT2" | "LPT3")
+            || part.bytes().any(|b| b < 0x20 || b"<>\"|?*\\:".contains(&b)))
+    })
+}
+
 /// A path inside the archive as a relative path under the install dir, or why not.
 pub fn safe_rel(name: &str) -> Result<String, String> {
     let rel = name.strip_prefix(ROOT).ok_or_else(|| format!("{name}: outside {ROOT}"))?;
-    if rel.is_empty() || rel.contains('\\') || rel.contains(':') || rel.starts_with('/') {
+    if !plain(rel) {
         return Err(format!("{name}: bad path"));
-    }
-    for part in rel.split('/') {
-        let up = part.to_ascii_uppercase();
-        let stem = up.split('.').next().unwrap_or("");
-        if part.is_empty() || part == "." || part == ".." || part.ends_with(' ') || part.ends_with('.')
-            || matches!(stem, "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "LPT1" | "LPT2" | "LPT3")
-            || part.bytes().any(|b| b < 0x20 || b"<>\"|?*".contains(&b))
-        {
-            return Err(format!("{name}: bad path"));
-        }
     }
     let low = rel.to_ascii_lowercase();
     if DISC_EXT.iter().any(|e| low.ends_with(e)) {

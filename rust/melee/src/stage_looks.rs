@@ -447,10 +447,12 @@ impl Game {
         }
     }
 
-    /// The installed looks' files that could be forms.
+    /// The installed looks' files that could be forms, and the forms of the mods that are on.
     fn forms(&self) -> Vec<PathBuf> {
-        let files = self.set().mods.iter().filter(|m| owned(m)).flat_map(live_mods::files).collect::<Vec<_>>();
-        files.into_iter().filter(|(n, _)| stage_forms::candidate(n)).map(|f| f.1).collect()
+        let set = self.set();
+        let looks = set.mods.iter().filter(|m| owned(m)).flat_map(live_mods::files).filter(|(n, _)| stage_forms::candidate(n)).map(|f| f.1);
+        let on = set.order.iter().flat_map(|&i| stage_forms::in_folder(&self.mods.join(set.mods[i].id_str())));
+        looks.chain(on).collect()
     }
 
     /// A form for a load, read: as itself if its ground moves, which both players have then, else as a look.

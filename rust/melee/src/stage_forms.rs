@@ -1,7 +1,7 @@
 //! Forms of a stage: files that stand in for Battlefield or Final Destination and carry a label that says which stage
 //! they are of and on which page of the stage select they stand (`melee_modes::tu::mnstagesel::forms`).
 //!
-//! They are in `<mods>/.forms`, and among the stage looks that were installed from Nucleus. The label is at the very end
+//! They are in `<mods>/.forms`, in the `.forms` of any mod that is on, and among the stage looks from Nucleus. The label is at the very end
 //! of the file's data, where nothing points, so the same file is an ordinary stage skin everywhere else:
 //! the picture (RGB565 as GX reads it), then `"MRSF" u8 1, u8 page, u8 stage, u8 0, u16 width, u16 height, [8] id,
 //! u32 0`. The id is the start of the SHA-256 of the whole file with the id itself as zeros.
@@ -63,11 +63,16 @@ static LOOKED: AtomicBool = AtomicBool::new(false);
 /// Those the match that is being set up can have, if it is not every one: an online opponent's.
 static OFFER: SysStatic<Option<Arc<Vec<Form>>>> = SysStatic::new(|| None);
 
+/// The files that could be forms in the `.forms` of a folder.
+pub fn in_folder(dir: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let all = std::fs::read_dir(dir.join(crate::live_mods::FORMS)).into_iter().flatten().filter_map(|e| Some(e.ok()?.path()));
+    all.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dat")))
+}
+
 impl Shelf {
     /// Look again: in the folder, and at these files of installed looks.
     pub fn look(&mut self, mods: &Path, looks: Vec<PathBuf>) {
-        let own = std::fs::read_dir(mods.join(".forms")).into_iter().flatten().filter_map(|e| Some(e.ok()?.path()));
-        self.due = own.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dat"))).chain(looks).collect();
+        self.due = in_folder(mods).chain(looks).collect();
         self.due.sort();
         self.due.reverse(); // taken from the end
         self.found.clear();

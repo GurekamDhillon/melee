@@ -14,6 +14,8 @@ pub enum Kind {
     Menu,
     /// Looks of a fighter's parts, by `parts::file_name`. They replace no file of the disc's.
     Part,
+    /// Nothing but forms of stages, for the pages of the stage select (stage_forms.rs).
+    Form,
 }
 
 /// Reads one of the disc's own files.
@@ -49,7 +51,9 @@ pub fn is_look(id: &str) -> bool {
 
 /// None: it mounts at boot.
 pub fn kind(m: &Mod) -> Option<Kind> {
-    let kind = match group(&m.id_str())? {
+    let id = m.id_str();
+    let Some(group) = group(&id) else { return only_forms(m).then_some(Kind::Form) };
+    let kind = match group {
         g if g.starts_with("stage-") => return (m.skin_mask != 0).then_some(Kind::Stage),
         "looks" => return Some(Kind::Part),
         "audio" => Kind::Song,
@@ -60,6 +64,13 @@ pub fn kind(m: &Mod) -> Option<Kind> {
     // the sound banks have rooms of fixed size, and the others stay in a heap that outlives the scenes
     let kept = |f: &str| has_ext(f, ".ssm") || ["EfCoData.", "EfMnData.", "IfAll."].iter().any(|k| f.starts_with(k));
     (!files(m).iter().any(|(n, _)| kept(n))).then_some(kind)
+}
+
+/// Where a mod has its forms of stages. What starts with a dot is not mounted and is not part of a player's identity.
+pub const FORMS: &str = ".forms";
+
+fn only_forms(m: &Mod) -> bool {
+    m.payload_is_mod_dir && m.anim_overrides.is_empty() && m.script_overrides.is_empty() && m.payload.join(FORMS).is_dir() && files(m).iter().all(|(n, _)| n.starts_with('.'))
 }
 
 /// It brings scripts or animations of its own, which play differently.
@@ -81,6 +92,7 @@ pub fn when(k: Kind) -> &'static str {
         Kind::Bank => "On from the next match, offline only.",
         Kind::Menu => "On the next time that screen opens.",
         Kind::Part => "Choose it on the character select.",
+        Kind::Form => "On the stage select: L and R turn the page.",
     }
 }
 
@@ -152,9 +164,13 @@ mod tests {
         t.put("nucleus-6-menu/files/IfAll.usd", "x");
         t.put("nucleus-x-menu/files/MnSlChr.usd", "x");
         t.put("song/files/audio/hyaku.hps", "x");
+        for (id, more) in [("town", ".ours"), ("town-and-more", "GrNBa.dat"), ("town-geno", "geno.json")] {
+            t.put(&format!("{id}/.forms/Mc.dat"), "x");
+            t.put(&format!("{id}/{more}"), "{}");
+        }
         let set = ModSet::load(&t.0, false);
         let kinds: Vec<_> = set.mods.iter().map(kind).collect();
-        assert_eq!(kinds, [Some(Kind::Song), None, Some(Kind::Bank), None, Some(Kind::Menu), None, None, None]);
+        assert_eq!(kinds, [Some(Kind::Song), None, Some(Kind::Bank), None, Some(Kind::Menu), None, None, None, Some(Kind::Form), None, None]);
         let m = crate::mods::Mods::open(&t.0, None).unwrap();
         assert!(m.lookup("EfCoData.dat").is_some() && m.lookup("MnSlChr.usd").is_some_and(|p| p.starts_with(t.0.join("nucleus-x-menu"))));
         assert!(!m.active.iter().any(|a| a.id == "nucleus-1-audio"));

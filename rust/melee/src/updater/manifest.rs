@@ -96,23 +96,27 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 /// Verify `envelope` against `keys` (raw Ed25519 public keys) and parse it for `channel`. Every refusal says why
 /// (for the log; the player sees only "no update").
 pub fn verify(envelope: &[u8], keys: &[[u8; 32]], channel: &str) -> Result<Manifest, String> {
-    if envelope.len() > MAX_ENVELOPE {
+    parse_payload(&payload(envelope, MAX_ENVELOPE, MESSAGE_PREFIX, keys)?, channel)
+}
+
+/// The signed text in an envelope of at most `max` bytes, for the use that `prefix` names.
+pub fn payload(envelope: &[u8], max: usize, prefix: &[u8], keys: &[[u8; 32]]) -> Result<String, String> {
+    if envelope.len() > max {
         return Err("manifest too large".into());
     }
     let text = std::str::from_utf8(envelope).map_err(|_| "manifest is not UTF-8")?;
-    let env = Json::parse_capped(text, MAX_ENVELOPE).ok_or("manifest is not JSON")?;
+    let env = Json::parse_capped(text, max).ok_or("manifest is not JSON")?;
     let payload = env.get("payload").and_then(Json::str).ok_or("manifest has no payload")?;
     let sig = env.get("sig").and_then(Json::str).and_then(b64_decode).ok_or("manifest has no signature")?;
     if sig.len() != 64 {
         return Err("bad signature length".into());
     }
-    let mut msg = MESSAGE_PREFIX.to_vec();
-    msg.extend_from_slice(payload.as_bytes());
+    let msg = [prefix, payload.as_bytes()].concat();
     let ok = keys.iter().any(|k| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, k).verify(&msg, &sig).is_ok());
     if !ok {
         return Err("bad signature".into());
     }
-    parse_payload(payload, channel)
+    Ok(payload.into())
 }
 
 fn parse_payload(payload: &str, channel: &str) -> Result<Manifest, String> {
@@ -229,9 +233,11 @@ pub(crate) mod tests {
     }
 
     pub fn envelope(kp: &ring::signature::Ed25519KeyPair, payload: &str) -> Vec<u8> {
-        let mut msg = MESSAGE_PREFIX.to_vec();
-        msg.extend_from_slice(payload.as_bytes());
-        let sig = kp.sign(&msg);
+        sealed(kp, payload, MESSAGE_PREFIX)
+    }
+
+    pub fn sealed(kp: &ring::signature::Ed25519KeyPair, payload: &str, prefix: &[u8]) -> Vec<u8> {
+        let sig = kp.sign(&[prefix, payload.as_bytes()].concat());
         let esc = payload.replace('\\', "\\\\").replace('"', "\\\"");
         format!(r#"{{"schema":1,"key":"t","payload":"{esc}","sig":"{}"}}"#, b64(sig.as_ref())).into_bytes()
     }

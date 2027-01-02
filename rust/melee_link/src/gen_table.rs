@@ -17557,7 +17557,6 @@ pub static HOOKS: &[(&str, &str, bool, bool)] = &[
     ("Ui_RetailHidden", "melee_world::tu::ifhazard::ext::hook::Ui_RetailHidden", false, true),
     ("GXGetTexBufferSize", "melee_world::tu::ifmagnify::ext::hook::GXGetTexBufferSize", false, true),
     ("Ui_RetailHidden", "melee_world::tu::ifmagnify::ext::hook::Ui_RetailHidden", false, true),
-    ("View_AspectBits", "melee_world::tu::ifmagnify::ext::hook::View_AspectBits", false, true),
     ("Wb_RenderActive", "melee_world::tu::ifmagnify::ext::hook::Wb_RenderActive", false, true),
     ("lbArchive_LoadSections", "melee_world::tu::ifmagnify::ext::hook::lbArchive_LoadSections", false, false),
     ("Mex_Enabled", "melee_world::tu::ifnametag::ext::hook::Mex_Enabled", false, true),

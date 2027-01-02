@@ -1,16 +1,15 @@
 //! `melee clip`: stretches of a Slippi replay rendered headless on the GPU and encoded by the GPU's hardware encoder
 //! (the highlight-clips proof of concept). Offline only: nothing here runs unless the command is invoked.
 //!
-//! * **Playback** is `melee play --replay`'s path (slp_play.rs): the same display setup (widescreen in the renderer mode,
-//!   so the simulation is a 4:3 session's, as the viewer's), `slp_open`, `replay_modes_active`, `Engine::boot_vs`,
+//! * **Playback** is `melee play --replay`'s path (slp_play.rs): the same display setup (the logic sees 4:3, the
+//!   draw pass the output's shape: melee_engine view.rs), `slp_open`, `replay_modes_active`, `Engine::boot_vs`,
 //!   `install_replay`, the same audio boot, and per tick `replay_frame` then `Engine::tick`. No window, no pacing.
 //!   Rendering never touches the simulation: ticks outside the clips are simulated and simply not drawn.
 //! * **Replay check** (the replay tier's, [`crate::slpcheck::Verify`]): every frame's fighters against the file's
 //!   Post-Frame rows, to the end of the replay. A desync stops the run and no clip is written ("replay desynced at
 //!   frame N", exit 4).
 //! * **Render**: the headless wgpu renderer, NVIDIA only (anything else, a CPU adapter included, fails loudly). Each
-//!   frame is drawn as the presenter draws it: perspective draws widened for the content aspect (melee_gx `interp::
-//!   Widen`, the solver's patch), then the EFB blitted (scaled) into an output texture of `--size` (default 1920x1080).
+//!   frame is drawn as the presenter draws it, then the EFB blitted (scaled) into an output texture of `--size` (default 1920x1080).
 //! * **Video**: the output texture goes through the frame dump's async readback ring ([`crate::frame_dump::Dump::pipe`])
 //!   into an ffmpeg child's stdin as raw RGB0, encoded by `h264_nvenc` (`--codec hevc|av1` for the others). No
 //!   software encoder fallback: a missing ffmpeg, encoder or NVIDIA GPU stops the run with a message.
@@ -37,7 +36,7 @@ pub const EXIT_CPU: u8 = 6;
 /// The encoder accepted no frame for WATCHDOG_S seconds (the watchdog stopped the run).
 pub const EXIT_STALL: i32 = 5;
 
-/// Frames drawn (not captured) before a clip, so the EFB copies and the widening's previous frame exist.
+/// Frames drawn (not captured) before a clip, so the EFB copies exist.
 const WARM: i32 = 10;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -395,11 +394,9 @@ pub(crate) fn cam_log(fr: i32) {
     let t = &c.transform;
     let a = melee_engine::view::aspect();
     eprintln!(
-        "CAMLOG f{fr} pos {:.4} {:.4} {:.4} interest {:.4} {:.4} {:.4} fov {:.4} | content aspect {a:.4} renderer widen {} factor {:.4} sim aspect {:.4}",
+        "CAMLOG f{fr} pos {:.4} {:.4} {:.4} interest {:.4} {:.4} {:.4} fov {:.4} | content aspect {a:.4} sim view {}",
         t.position.x, t.position.y, t.position.z, t.interest.x, t.interest.y, t.interest.z, t.fov,
-        melee_engine::view::renderer_widen(),
-        melee_gx::interp::Widen::for_aspect(a).map_or(1.0, |w| w.factor),
-        f32::from_bits(melee_engine::view::aspect_bits() as u32),
+        melee_engine::view::encode_sim_view(melee_engine::view::sim_view().unwrap_or(0)),
     );
 }
 
@@ -470,7 +467,8 @@ pub fn clip(args: &[String]) -> ExitCode {
         "h264" | "h264_nvenc" => "h264_nvenc",
         "hevc" | "h265" | "hevc_nvenc" => "hevc_nvenc",
         "av1" | "av1_nvenc" => "av1_nvenc",
-        o => return fail(format!("--codec {o}: want h264, hevc or av1 (NVENC only)")),
+        "lossless" => "libx264rgb",
+        o => return fail(format!("--codec {o}: want h264, hevc or av1 (NVENC), or lossless (to measure pictures)")),
     };
     let bitrate = get("--bitrate");
     // --music: on (the game's), off (no background music: the mixer's music-stream gain at 0, every sound effect,
@@ -574,8 +572,7 @@ pub fn clip(args: &[String]) -> ExitCode {
         return fail("no disc image (--iso or GW_ISO_VANILLA)".into());
     };
     crate::crash::note_disc(&iso);
-    // `melee play --replay`'s setup, in its order. The display first: widescreen in the renderer mode at the output's
-    // shape (the session's sim view stays 4:3, as the viewer's; the presenter-side widening draws it wide).
+    // `melee play --replay`'s setup, in its order. The display first: widescreen at the output's shape.
     // `MELEE_WIDESCREEN=0`: a true 4:3 reference (no widening; the 4:3 picture fitted 4:3 into the output, never
     // stretched or squeezed by a saved `aspect`); use a 4:3 `--size` for a frame without pillarbox bars.
     let wide = std::env::var("MELEE_WIDESCREEN").map_or(true, |v| v.trim() != "0");
@@ -587,7 +584,7 @@ pub fn clip(args: &[String]) -> ExitCode {
         unsafe { std::env::set_var("MELEE_ASPECT", "4:3") };
         log("display: MELEE_WIDESCREEN=0, a 4:3 reference render");
     }
-    let mut dargs: Vec<String> = vec![if wide { "--widescreen" } else { "--no-widescreen" }.into(), "--widescreen-mode".into(), "renderer".into(), "--window".into(), format!("{}x{}", size.0, size.1), "--render-scale".into(), scale.to_string()];
+    let mut dargs: Vec<String> = vec![if wide { "--widescreen" } else { "--no-widescreen" }.into(), "--window".into(), format!("{}x{}", size.0, size.1), "--render-scale".into(), scale.to_string()];
     if let Some(m) = get("--msaa") {
         dargs.extend(["--msaa".into(), m]);
     }
@@ -635,8 +632,9 @@ pub fn clip(args: &[String]) -> ExitCode {
         // `play --replay` does, row for row)
         melee_engine::engine::RENDER = !scan;
     }
+    // a replay that names no sim view is a console's or Dolphin's: its logic saw 4:3
     if melee_engine::view::sim_view().is_none() {
-        melee_engine::view::set_sim_view((1920.0f32 / 1080.0f32).to_bits());
+        melee_engine::view::set_sim_view(0);
     }
     crate::replay_modes_active(pl.slippi_version());
     // the director camera (director.rs; --camera auto | --camera-script FILE): drawn frames only, presentation only
@@ -645,6 +643,7 @@ pub fn clip(args: &[String]) -> ExitCode {
             Ok(_) => crate::director::set_aspect(size.0 as f32 / size.1 as f32),
             Err(er) => return fail(er),
         }
+        crate::ruler::install();
     }
     // the replay tier's check (observation only), routed before the boot as slpcheck does
     let mut verify = match crate::slpcheck::Verify::new(&data) {
@@ -724,8 +723,6 @@ pub fn clip(args: &[String]) -> ExitCode {
         view_formats: &[],
     });
     let out_view = out_tex.create_view(&Default::default());
-    let mut solver = melee_gx::interp::Solver::default();
-    solver.match_scene = true;
     let mut prev: Option<melee_gx::interp::Frame> = None;
 
     let mut hash_out = get("--hash-out").and_then(|p| std::fs::File::create(p).ok()).map(std::io::BufWriter::new);
@@ -794,8 +791,6 @@ pub fn clip(args: &[String]) -> ExitCode {
                 let t = Instant::now();
                 let aspect = melee_engine::view::aspect();
                 r.set_target(scale, aspect);
-                let widen = if melee_engine::view::renderer_widen() { melee_gx::interp::Widen::for_aspect(aspect) } else { None };
-                r.fx_widen = widen.map_or(1.0, |w| w.factor);
                 if let Some(pk) = packed {
                     r.set_packed(pk);
                 }
@@ -803,14 +798,7 @@ pub fn clip(args: &[String]) -> ExitCode {
                 let cur = melee_gx::interp::Frame { draws, pose, packed: None };
                 r.prepare(state, &cur.draws);
                 r.pin(&cur.draws);
-                solver.plan(prev.as_ref(), &cur, widen.is_some());
-                if widen.is_some() {
-                    let sv = &mut solver;
-                    let mut fill = |i: usize, out: &mut [u8]| sv.patch(&cur, i, out, widen, false);
-                    r.draw_prepared(state, &cur.draws, Some(&mut fill));
-                } else {
-                    r.draw_prepared(state, &cur.draws, None);
-                }
+                r.draw_prepared(state, &cur.draws, None);
                 r.blit_to(&out_view, out_fmt, size.0, size.1);
                 if let Some(old) = prev.replace(cur) {
                     r.forget(&old.draws);
@@ -827,8 +815,14 @@ pub fn clip(args: &[String]) -> ExitCode {
             let j = &jobs[next];
             let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb0"].iter().map(|s| s.to_string()).collect();
             a.extend(["-video_size".into(), format!("{}x{}", size.0, size.1), "-framerate".into(), fps.to_string(), "-i".into(), "-".into()]);
-            a.extend(["-c:v", enc, "-preset", "p5", "-tune", "hq", "-rc", "vbr"].iter().map(|s| s.to_string()));
+            a.extend(["-c:v".into(), enc.into()]);
+            if enc == "libx264rgb" {
+                a.extend(["-qp", "0", "-preset", "ultrafast"].iter().map(|s| s.to_string()));
+            } else {
+                a.extend(["-preset", "p5", "-tune", "hq", "-rc", "vbr"].iter().map(|s| s.to_string()));
+            }
             match &bitrate {
+                _ if enc == "libx264rgb" => {}
                 Some(b) => a.extend(["-b:v".into(), b.clone()]),
                 None => a.extend(["-cq", "19", "-b:v", "0"].iter().map(|s| s.to_string())),
             }

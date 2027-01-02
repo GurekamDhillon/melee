@@ -905,8 +905,7 @@ pub fn view_meta() -> (String, String) {
     ("sim_view".into(), melee_engine::view::encode_sim_view(melee_engine::view::sim_view().unwrap_or(0)))
 }
 
-/// Playback: the recorded sim view (a recording without the entry predates it: 4:3, what a play run then simulated
-/// unless it ran in the camera widescreen mode).
+/// Playback: the recorded sim view (a recording without the entry predates it: 4:3).
 pub fn apply_view_meta(r: &Replay) {
     let v = r.meta("sim_view").and_then(melee_engine::view::parse_sim_view).unwrap_or(0);
     melee_engine::view::set_sim_view(v);
@@ -2008,7 +2007,7 @@ impl NetDriver {
                 rules.cpus = HostRules::parse_cpus(&c, ck_of)?;
             }
             // the host's sim view (its display options, decided when `play` started) is the session's
-            rules.view = Some(melee_engine::view::sim_view().unwrap_or_else(melee_engine::view::local_sim_view));
+            rules.view = Some(melee_engine::view::sim_view().unwrap_or(0));
         }
         let stocks = rules.stocks.unwrap_or(4);
         let minutes = rules.time_secs.map_or(8, |s| (s.max(1) + 59) / 60);
@@ -2128,7 +2127,7 @@ impl NetDriver {
         let host_rules = HostRules::from_scene(&scene).unwrap_or_default();
         // the sim view: the host's (no field = 4:3), whatever this peer's window; the picture is fitted locally
         let view = host_rules.view.unwrap_or(0);
-        if !host && melee_engine::view::sim_view().unwrap_or_else(melee_engine::view::local_sim_view) != view {
+        if !host && melee_engine::view::sim_view().unwrap_or(0) != view {
             log(&format!("netplay guest: the host's sim view {} wins (yours: {}); the picture is fitted to your window", melee_engine::view::encode_sim_view(view), melee_engine::view::encode_sim_view(melee_engine::view::sim_view().unwrap_or(0))));
         }
         melee_engine::view::set_sim_view(view);

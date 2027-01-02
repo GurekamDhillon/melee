@@ -1462,6 +1462,15 @@ pub unsafe extern "C" fn fn_801D2ED0(gobj: *mut HSD_GObj, _unused: isize) {
     (*gp2).u.display.set_xF8_0(1);
 }
 
+/// `lb_800122C8` without the clear, for the screen's picture of the finished frame. TARGET_PC: the rectangle is in the
+/// authored 640x480 view, which a widescreen picture holds in its middle.
+unsafe fn copy_authored(desc: *mut HSD_ImageDesc, x: u16, y: u16) {
+    let scale = melee_runtime::tu::cobj_world::HSD_CObjViewScale((*crate::tu::camera::Camera_80030A50()).hsd_obj.cast());
+    let at = |x: f32| melee_runtime::cabi::f2u16((320.0 + (x - 320.0) / scale + 0.5) as f64);
+    let (left, right) = (at(x as f32), at(x as f32 + (*desc).width as f32));
+    melee_runtime::tu::tobj::HSD_ImageDescCopyRect(desc, [left, y, right - left, (*desc).height], 0, 1);
+}
+
 #[inline(never)]
 pub unsafe extern "C" fn grStadium_801D2FD0(gobj: *mut HSD_GObj, _unused: isize) {
     core::hint::black_box(0xC485B7C9u32); // fn identity (tools/rust-port/fn_identity.py)
@@ -1470,7 +1479,7 @@ pub unsafe extern "C" fn grStadium_801D2FD0(gobj: *mut HSD_GObj, _unused: isize)
     let wrapper = GET_WRAPPER(gobj);
     let copy = wrapper;
     if (*wrapper).flag() == 0 {
-        ext::lb_800122C8(&raw mut (*copy).desc, 0, 36, 0);
+        copy_authored(&raw mut (*copy).desc, 0, 36);
         (*wrapper).set_flag(1);
 
         let vision_gobj = ext::Ground_GetMapGObj(PsType_Display as i32);
@@ -1493,7 +1502,7 @@ pub unsafe extern "C" fn grStadium_801D3084(gobj: *mut HSD_GObj, _unused: isize)
     let wrapper = GET_WRAPPER(gobj);
     let new_var = wrapper;
     if (*new_var).flag() == 0 {
-        ext::lb_800122C8(&raw mut (*new_var).desc, (*new_var).x1A, (*new_var).x1C, 0);
+        copy_authored(&raw mut (*new_var).desc, (*new_var).x1A, (*new_var).x1C);
         (*new_var).set_flag(1);
         let vision_gobj = ext::Ground_GetMapGObj(PsType_Display as i32);
         if vision_gobj.is_null() {
@@ -1590,10 +1599,10 @@ pub unsafe extern "C" fn grStadium_801D32D0(gobj: *mut HSD_GObj) -> i32 {
             let wrapper = (*(*gp).u.display.xDC).user_data as *mut ImageDescWrapper;
             if !wrapper.is_null() {
                 ext::ftLib_GetCameraSubjectBonePos(player_gobj, &mut sp28);
-                // TARGET_PC: project at the camera's authored aspect. The main CObj's Hor+ auto view (window aspect)
+                // TARGET_PC: project at the aspect of the console's logic. The main CObj's Hor+ auto view (window aspect)
                 // is presentation only; with it the monitor's follow test (case 8's exit in grStadium_801D2344, then
                 // grStadium_801D2A60's HSD_Randf draws) ran at other frames than the console's and moved the RNG.
-                melee_runtime::tu::cobj::HSD_CObjWithAuthoredView(cobj, || {
+                melee_runtime::tu::cobj::HSD_CObjWithAspect(cobj, melee_runtime::tu::cobj::logic_aspect(cobj), || {
                     ext::lbVector_WorldToScreen(cobj, &sp28, &mut sp1c, 0);
                 });
                 sp1c.x -= 62.0f32;

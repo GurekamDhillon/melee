@@ -873,7 +873,7 @@ pub unsafe fn lb_80013B14(desc: *mut HSD_CameraDescPerspective) -> *mut HSD_CObj
     let mut scissor: _Scissor = core::mem::zeroed();
 
     // TARGET_PC: authored aspect
-    if ext::HSD_CObjGetProjectionType(cobj) == 1 && ext::HSD_CObjGetAuthoredAspect(cobj) == 1.18 {
+    if ext::HSD_CObjGetProjectionType(cobj) == 1 && (*cobj).view_authored_aspect == 1.18 {
         ext::HSD_CObjSetAspect(cobj, 1.2173333);
     }
     ext::HSD_CObjGetScissor(cobj, &mut scissor);

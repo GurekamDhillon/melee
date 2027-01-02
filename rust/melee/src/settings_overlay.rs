@@ -452,11 +452,11 @@ fn link_handler_row() -> Row {
     Row { key: LINK_HANDLER.into(), label: "Open melee links".into(), kind: Kind::Toggle, value: on as i32, live: true, help: "A melee link on a web page opens in this game.".into(), note: String::new() }
 }
 
-/// "Aspect ratio" (settings.cfg `aspect` and `widescreen`, display.rs `resolve_aspect`; live: the renderer widens and
-/// refits from the next present). 16:9 (the default) is the renderer's widescreen: Hor+ matches as wide as the window,
+/// "Aspect ratio" (settings.cfg `aspect` and `widescreen`, display.rs `resolve_aspect`; live: the draw pass widens and
+/// the picture is refitted from the next present). 16:9 (the default) is widescreen: Hor+ matches as wide as the window,
 /// no bars, not stretched (the old "Widescreen 16:9" row, which this entry replaces). Then Dolphin's shapes for a 4:3
 /// frame: 4:3 as rendered, Melee's own 73:60, or stretched. A saved value in another spelling (`melee`, `wide`) shows as
-/// the entry it means. With the camera widescreen mode (fixed for the run) 16:9 on / off waits for the next launch.
+/// the entry it means.
 fn aspect_row() -> Row {
     // DRAFT strings (owner approved "Aspect ratio", "4:3", "73:60", "Stretch"): "16:9" and the help line
     let mut r = choice("aspect", "Aspect ratio", &[("16:9", "16:9"), ("4:3", "4:3"), ("73:60", "73:60"), ("Stretch", "stretch")], "16:9", true, "16:9 fills a wide window. 73:60 is Melee's true shape.");
@@ -1247,10 +1247,8 @@ impl Overlay {
                 None => crate::cfg::save(&key, &value),
             }
         }
-        // the camera widescreen mode is fixed for the run: 16:9 on / off waits for the next launch (the fit is live)
-        let later = aspect.is_some_and(|a| melee_engine::view::camera_mode() && a.wide() != melee_engine::view::widescreen());
         // a live change shows itself; only a change that waits (or that the environment overrides) gets a notice
-        if env || !live || later {
+        if env || !live {
             self.set_notice(if env { BY_LAUNCH } else { "Saved. Next launch." });
         }
         if key == "opponent_props" {

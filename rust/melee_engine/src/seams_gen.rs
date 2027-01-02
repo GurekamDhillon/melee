@@ -523,7 +523,6 @@ pub fn install_gen() {
     unsafe { if melee_world::tu::ifhazard::ext::hook::Ui_RetailHidden.is_none() { melee_world::tu::ifhazard::ext::hook::Ui_RetailHidden = Some(|_| 0); } }
     unsafe { if melee_world::tu::ifmagnify::ext::hook::GXGetTexBufferSize.is_none() { melee_world::tu::ifmagnify::ext::hook::GXGetTexBufferSize = Some(|a0, a1, a2, a3, a4| crate::seams::gx_tex_buffer_size(a0, a1, a2, a3, a4)); } }
     unsafe { if melee_world::tu::ifmagnify::ext::hook::Ui_RetailHidden.is_none() { melee_world::tu::ifmagnify::ext::hook::Ui_RetailHidden = Some(|_| 0); } }
-    unsafe { if melee_world::tu::ifmagnify::ext::hook::View_AspectBits.is_none() { melee_world::tu::ifmagnify::ext::hook::View_AspectBits = Some(|| 0x3faaaaab); } }
     unsafe { if melee_world::tu::ifmagnify::ext::hook::Wb_RenderActive.is_none() { melee_world::tu::ifmagnify::ext::hook::Wb_RenderActive = Some(|| 0); } }
     unsafe { if melee_world::tu::ifnametag::ext::hook::Mex_Enabled.is_none() { melee_world::tu::ifnametag::ext::hook::Mex_Enabled = Some(|_| 0); } }
     unsafe { if melee_world::tu::ifnametag::ext::hook::Ui_RetailHidden.is_none() { melee_world::tu::ifnametag::ext::hook::Ui_RetailHidden = Some(|_| 0); } }

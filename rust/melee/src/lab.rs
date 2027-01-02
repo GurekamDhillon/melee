@@ -1424,10 +1424,6 @@ pub struct Camera {
     m: [[f32; 4]; 3],
     t: f32,
     aspect: f32,
-    /// The renderer's widescreen x factor (melee_gx::interp::Widen; 1 at 4:3). The overlay is a 640x480 ortho layer
-    /// the renderer does not widen, while the game's own perspective draws get x * factor: the overlay applies the
-    /// same factor itself or it drifts outward and stretches 4:3 -> 16:9 (the "warped" hitboxes).
-    wx: f32,
 }
 
 impl Camera {
@@ -1445,8 +1441,9 @@ impl Camera {
             if !(p.fov > 1.0 && p.fov < 170.0) {
                 return None;
             }
-            let wx = if !melee_engine::view::renderer_widen() { None } else { melee_gx::interp::Widen::for_aspect(melee_engine::view::aspect()) };
-            Some(Camera { m: (*c).view_mtx, t: (p.fov.to_radians() * 0.5).tan(), aspect: if p.aspect > 0.1 { p.aspect } else { 4.0 / 3.0 }, wx: wx.map_or(1.0, |w| w.factor) })
+            // the overlay spans the whole picture, so it projects with the shape the draw pass used (view.rs)
+            let authored = (*c).view_authored_aspect;
+            Some(Camera { m: (*c).view_mtx, t: (p.fov.to_radians() * 0.5).tan(), aspect: (if authored > 0.1 { authored } else { 4.0 / 3.0 }) * melee_engine::view::draw_scale() })
         }
     }
 
@@ -1459,12 +1456,12 @@ impl Camera {
         if cz > -0.01 {
             return None;
         }
-        let nx = cx / (-cz * self.t * self.aspect) * self.wx;
+        let nx = cx / (-cz * self.t * self.aspect);
         let ny = cy / (-cz * self.t);
         Some((320.0 + nx * 320.0, 240.0 - ny * 240.0))
     }
 
-    /// Overlay pixels per world unit at a point, in x and in y (they differ: 73:60 cameras on a 4:3 layer, widen).
+    /// Overlay pixels per world unit at a point, in x and in y (they differ: 73:60 cameras on a 4:3 layer).
     fn scale_xy(&self, x: f32, y: f32, z: f32) -> (f32, f32) {
         match (self.project(x, y, z), self.project(x + 1.0, y, z), self.project(x, y + 1.0, z)) {
             (Some(a), Some(b), Some(c)) => ((b.0 - a.0).abs(), (c.1 - a.1).abs()),

@@ -260,6 +260,20 @@ pub struct PresentPose {
     pub roll: f32,
 }
 pub static mut PRESENT_CAMERA: Option<fn(&mut PresentPose) -> bool> = None;
+
+/// The pose `PRESENT_CAMERA` draws this frame with in place of `cobj`'s (None: the game's own).
+pub unsafe fn present_pose(cobj: *mut HSD_CObj) -> Option<PresentPose> {
+    let hook = PRESENT_CAMERA?;
+    if (*cobj).eyepos.is_null() || (*cobj).interest.is_null() {
+        return None;
+    }
+    let mut eye: Vec3 = core::mem::zeroed();
+    let mut interest: Vec3 = core::mem::zeroed();
+    ext::HSD_CObjGetEyePosition(cobj, core::ptr::addr_of_mut!(eye) as *mut Vec);
+    ext::HSD_CObjGetInterest(cobj, core::ptr::addr_of_mut!(interest) as *mut Vec);
+    let mut pose = PresentPose { eye: [eye.x, eye.y, eye.z], interest: [interest.x, interest.y, interest.z], fov: ext::HSD_CObjGetFov(cobj), roll: 0.0 };
+    hook(&mut pose).then_some(pose)
+}
 pub static mut game_camera: Camera = unsafe { core::mem::zeroed() };
 pub static mut cm_80453004: CameraDebugMode = unsafe { core::mem::zeroed() };
 pub static mut cm_803BCB18: CameraModeCallbacks = CameraModeCallbacks { callback: [Some(Camera_8002B3D4), Some(Camera_8002CDDC), Some(Camera_8002D318), Some(Camera_8002D85C), Some(Camera_8002DDC4), Some(Camera_8002C908), Some(Camera_8002E490), None, None] };
@@ -4052,27 +4066,20 @@ pub unsafe extern "C" fn fn_800301D0(mut gobj: *mut HSD_GObj, mut arg1: isize) {
     }
     // PORT (presentation only): the director camera, saved and restored exactly as the Wb camera above
     let mut present = false;
-    if wb_camera == 0 && !(*cobj).eyepos.is_null() && !(*cobj).interest.is_null() {
-        if let Some(hook) = PRESENT_CAMERA {
-            let mut eye: Vec3 = unsafe { core::mem::zeroed() };
-            let mut interest: Vec3 = unsafe { core::mem::zeroed() };
-            ext::HSD_CObjGetEyePosition(cobj, core::ptr::addr_of_mut!(eye) as *mut Vec);
-            ext::HSD_CObjGetInterest(cobj, core::ptr::addr_of_mut!(interest) as *mut Vec);
-            let mut pose = PresentPose { eye: [eye.x, eye.y, eye.z], interest: [interest.x, interest.y, interest.z], fov: ext::HSD_CObjGetFov(cobj), roll: 0.0 };
-            if hook(&mut pose) {
-                present = true;
-                wb_saved = *cobj;
-                wb_eye = *(*cobj).eyepos;
-                wb_interest = *(*cobj).interest;
-                (*cobj).proj_mtx = core::ptr::addr_of_mut!(wb_inverse) as *mut [[f32; 4]; 3];
-                ext::HSD_CObjSetMtxDirty(cobj);
-                eye = Vec3 { x: pose.eye[0], y: pose.eye[1], z: pose.eye[2] };
-                interest = Vec3 { x: pose.interest[0], y: pose.interest[1], z: pose.interest[2] };
-                ext::HSD_CObjSetEyePosition(cobj, core::ptr::addr_of_mut!(eye) as *mut Vec);
-                ext::HSD_CObjSetInterest(cobj, core::ptr::addr_of_mut!(interest) as *mut Vec);
-                ext::HSD_CObjSetFov(cobj, pose.fov);
-                ext::HSD_CObjSetRoll(cobj, pose.roll);
-            }
+    if wb_camera == 0 {
+        if let Some(pose) = present_pose(cobj) {
+            present = true;
+            wb_saved = *cobj;
+            wb_eye = *(*cobj).eyepos;
+            wb_interest = *(*cobj).interest;
+            (*cobj).proj_mtx = core::ptr::addr_of_mut!(wb_inverse) as *mut [[f32; 4]; 3];
+            ext::HSD_CObjSetMtxDirty(cobj);
+            let mut eye = Vec3 { x: pose.eye[0], y: pose.eye[1], z: pose.eye[2] };
+            let mut interest = Vec3 { x: pose.interest[0], y: pose.interest[1], z: pose.interest[2] };
+            ext::HSD_CObjSetEyePosition(cobj, core::ptr::addr_of_mut!(eye) as *mut Vec);
+            ext::HSD_CObjSetInterest(cobj, core::ptr::addr_of_mut!(interest) as *mut Vec);
+            ext::HSD_CObjSetFov(cobj, pose.fov);
+            ext::HSD_CObjSetRoll(cobj, pose.roll);
         }
     }
     ext::lbShadow_8000F38C(game_camera.x399_b7() as i32);

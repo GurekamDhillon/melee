@@ -110,7 +110,6 @@ pub struct Presenter {
     /// one tick apart is not blended.
     pub arrive_gap: u32,
     solver: melee_gx::interp::Solver,
-    true_wide: bool,
     /// Per-present µs of prepare / draw / swap (fresh frames only for prepare), for the MELEE_SHOW_FPS exit line.
     pub times: [Vec<u32>; 3],
     /// The HUD overlay's lines (None: off), drawn over every present (overlay.rs).
@@ -201,8 +200,8 @@ impl Drop for Presenter {
         let st = self.interp_total;
         let [e, f] = &mut self.interp_us;
         eprintln!(
-            "gw: perf: interp evaluate p50 {:.3} p99 {:.3} ms, patch p50 {:.3} p99 {:.3} ms ({} re-posed presents); draws patched {} posed {} camera-carried {} held {} widened {}, cuts {}",
-            q(e, 0.5), q(e, 0.99), q(f, 0.5), q(f, 0.99), e.len(), st.draws, st.posed, st.carried, st.held, st.widened, st.cuts
+            "gw: perf: interp evaluate p50 {:.3} p99 {:.3} ms, patch p50 {:.3} p99 {:.3} ms ({} re-posed presents); draws patched {} posed {} camera-carried {} held {}, cuts {}",
+            q(e, 0.5), q(e, 0.99), q(f, 0.5), q(f, 0.99), e.len(), st.draws, st.posed, st.carried, st.held, st.cuts
         );
     }
 }
@@ -311,7 +310,7 @@ impl Presenter {
         }
         let acq_config = Arc::new(std::sync::Mutex::new(config.clone()));
         let acq = acquirer(surface.clone(), renderer.device.clone(), acq_config.clone());
-        Ok(Self { renderer, surface, config, acq, acq_config, held: None, reconfig_pending: false, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, stalls_noted: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(melee_gx::run_setting("INTERP_MODE").and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), true_wide: melee_gx::run_setting("WIDESCREEN_MODE").map_or(true, |v| v != "camera") && melee_gx::run_setting("WIDESCREEN").is_some_and(|v| v == "1"), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false, offscreen })
+        Ok(Self { renderer, surface, config, acq, acq_config, held: None, reconfig_pending: false, auto_scale, aspect: 4.0 / 3.0, presented: 0, skipped: 0, acquire_issues: 0, stalls_noted: 0, last_acquire: String::new(), prev: None, cur: None, prepared: false, blended: false, pending: None, pending_fx: None, pending_cut: false, arrive_gap: 1, solver: melee_gx::interp::Solver::with_mode(melee_gx::run_setting("INTERP_MODE").and_then(|v| melee_gx::interp::Mode::parse(&v)).unwrap_or_default()), times: Default::default(), hud: None, interp_us: Default::default(), interp_total: Default::default(), force_phase: None, shot: false, last: [0; 3], last_fresh: false, adopt_us: 0, drop_us: 0, offthread_drop: None, dropper: None, modes: caps.present_modes.clone(), last_present: None, interval_ms: 16.7, split: std::env::var("MELEE_PRESENT_SPLIT").map_or(true, |v| !matches!(v.trim(), "0" | "off" | "false" | "no")), deferred: 0, fresh: 0, undrawn: false, offscreen })
     }
 
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -366,7 +365,7 @@ impl Presenter {
     /// Decoupled presentation: a new sim frame (if any) becomes current, the last becomes previous.
     /// `alpha = Some(t)` draws the frame re-posed at phase `t` between the two ticks (melee_gx `interp`: authored
     /// joints re-sampled, the rest interpolated, or extrapolated past the newest in the predictive mode); `None`
-    /// draws the newest frame as is. With renderer widescreen on, perspective draws are widened either way.
+    /// draws the newest frame as is.
     /// Everything here is render-only: the frames are copies the game no longer reads.
     pub fn present_frames(&mut self, state: &GxState, frame: Option<Vec<DrawCmd>>, alpha: Option<f64>) {
         self.present_posed(state, frame, None, None, alpha)
@@ -403,8 +402,6 @@ impl Presenter {
             self.interval_ms = if dt > 50.0 { dt.min(100.0) } else { self.interval_ms * 0.9 + dt * 0.1 };
         }
         let interpolate = self.solver.mode == melee_gx::interp::Mode::Interpolate;
-        // the fx layer's world camera follows the true-widescreen widening (melee_gx::fx)
-        self.renderer.fx_widen = self.widen().map_or(1.0, |w| w.factor);
         // Interpolating: a frame that arrives with a tick is adopted at the NEXT present, so the tick and the new
         // frame's prepare never land in one frame interval (the frame-time p99 was their sum). This present shows
         // the current frame itself (t = 1: never a step back toward the previous one).
@@ -474,9 +471,8 @@ impl Presenter {
             self.retire(old);
             self.drop_us = ta.elapsed().as_micros() as u32;
             self.prepared = false;
-            let widen = self.widen().is_some();
             let (solver, prev, cur) = (&mut self.solver, self.prev.as_ref(), self.cur.as_ref().unwrap());
-            solver.plan(prev, cur, widen);
+            solver.plan(prev, cur);
             if frame_cut {
                 solver.mark_cut();
             }
@@ -503,7 +499,6 @@ impl Presenter {
             self.swap_present();
             return;
         };
-        let widen = self.widen();
         // the phase on the solver's timeline; t = 1 (interpolate) / 0 (extrapolate) is the newest frame itself
         let t = alpha.map(|a| a.clamp(0.0, 1.0) as f32);
         let moving = match t {
@@ -511,7 +506,7 @@ impl Presenter {
             _ => false,
         };
         // a deferred frame (prepared at the last present, not drawn yet) is drawn now whatever the phase
-        if moving || fresh || self.undrawn || self.blended || (widen.is_some() && !self.prepared) {
+        if moving || fresh || self.undrawn || self.blended {
             if !self.prepared {
                 self.prepare_cur(state);
             }
@@ -519,7 +514,7 @@ impl Presenter {
             self.undrawn = false;
             let _z = melee_core::tracy::zone("draw");
             let t0 = std::time::Instant::now();
-            if moving || widen.is_some() {
+            if moving {
                 let prev = self.prev.as_ref();
                 if moving {
                     let te = std::time::Instant::now();
@@ -536,7 +531,7 @@ impl Presenter {
                     None
                 };
                 let solver = &mut self.solver;
-                let mut f = |i: usize, out: &mut [u8]| solver.patch(cur, i, out, widen, moving);
+                let mut f = |i: usize, out: &mut [u8]| solver.patch(cur, i, out, moving);
                 self.renderer.draw_prepared(state, &cur.draws, Some(&mut f));
                 if moving {
                     self.interp_us[1].push(self.renderer.last_fill_us);
@@ -605,24 +600,12 @@ impl Presenter {
         self.blended = true;
     }
 
-    /// The renderer-side widening for the current content aspect (None: off or a 4:3 frame).
-    fn widen(&self) -> Option<melee_gx::interp::Widen> {
-        if !self.true_wide {
-            return None;
-        }
-        melee_gx::interp::Widen::for_aspect(self.aspect)
-    }
-
     /// Interpolation timeline (interpolate / extrapolate) and whether a match is on screen (its HUD cameras held).
     pub fn set_interp_mode(&mut self, mode: melee_gx::interp::Mode) {
         self.solver.mode = mode;
     }
     pub fn set_match_scene(&mut self, on: bool) {
         self.solver.match_scene = on;
-    }
-    /// Renderer-side widescreen (the content aspect comes from `set_content_aspect`).
-    pub fn set_true_widescreen(&mut self, on: bool) {
-        self.true_wide = on;
     }
     /// The solver's counters since the last call.
     pub fn take_interp_stats(&mut self) -> melee_gx::interp::Stats {

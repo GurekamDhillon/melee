@@ -593,6 +593,7 @@ impl RetailPlay {
             melee_engine::engine::BOOT_SKIP_INTRO = self.skip_intro;
         }
         unsafe { crate::wardrobe::room::install() };
+        crate::ruler::install();
         self.stage_look_rules();
         let t_pre = t_boot.elapsed();
         let e = melee_engine::Engine::boot_modes(disc, 64 << 20, PadSystem::headless(), first)?;
@@ -1785,12 +1786,9 @@ impl RetailPlay {
                 "action:check_updates_now" => crate::updater::check_now(),
                 crate::settings_overlay::SAVE_MY_REPLAYS => crate::ladder_client::send(crate::ladder_client::Cmd::SaveReplays(on)),
                 "overlay" => self.hud_request = Some(on),
-                // presentation only (the renderer's fit, and 16:9's widescreen: renderer-side only, the camera mode is
-                // fixed for the run; the game's view hooks keep answering 4:3): the presenter takes it at its next present
+                // presentation only (the renderer's fit, and how wide the draw pass is): from the next tick and present
                 "aspect" => {
-                    if !melee_engine::view::camera_mode() {
-                        melee_engine::view::set_widescreen(melee_gx::render::PresentAspect::parse(&c.value).is_some_and(|a| a.wide()));
-                    }
+                    melee_engine::view::set_widescreen(melee_gx::render::PresentAspect::parse(&c.value).is_some_and(|a| a.wide()));
                     self.video.push((c.key.clone(), c.value.clone()));
                 }
                 "vsync" | "fps_cap" | "interp" => {
@@ -2347,7 +2345,6 @@ impl RetailPlay {
                 "anisotropy" => p.set_anisotropy(v.parse().unwrap_or(1)),
                 "interp_mode" => p.set_interp_mode(melee_gx::interp::Mode::parse(&v).unwrap_or_default()),
                 "aspect" => {
-                    p.set_true_widescreen(melee_engine::view::renderer_widen());
                     p.renderer.set_present_aspect(melee_gx::render::PresentAspect::parse(&v).unwrap_or_default());
                 }
                 _ => {}
@@ -2357,8 +2354,6 @@ impl RetailPlay {
         p.set_match_scene(melee_engine::view::scene_wide(melee_engine::view::scene()));
         // the decode thread's packing travels with its frame (the presenter may prepare it at a later present)
         let packed = if frame.is_some() { self.packed.take() } else { None };
-        // renderer-side widening only while the session's cameras are 4:3 (a camera-widescreen host's guest: none)
-        p.set_true_widescreen(melee_engine::view::renderer_widen());
         p.set_content_aspect(self.frame_aspect);
         if self.cur.1 == melee_types::GS_SSS as u8 {
             // the match's EFB shape is made while the stage select is open, not in the match's setup frame

@@ -1368,9 +1368,9 @@ fn hook(pose: &mut melee_world::tu::camera::PresentPose) -> bool {
     let Ok(mut g) = DIRECTOR.lock() else { return false };
     match g.as_mut() {
         Some(d) => {
-            // the content's own aspect on this draw (the renderer's Hor+ widening, 4:3 without widescreen): the boxes
+            // the content's own aspect on this draw (Hor+ in the draw pass, 4:3 without widescreen): the boxes
             // fit and the framing check measure the picture actually drawn
-            let a = melee_engine::view::aspect();
+            let a = crate::ruler::aspect().unwrap_or_else(melee_engine::view::aspect);
             if a.is_finite() && a > 0.5 {
                 d.aspect = a;
             }

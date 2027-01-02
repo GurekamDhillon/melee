@@ -1,5 +1,4 @@
-//! The windowed view policy: widescreen (16:9 Hor+) the way the C build does it (pc/platform/shim_vi.c
-//! `gw_video_sync_viewport_policy`, the maths in gw_view_math.h).
+//! The windowed view policy: widescreen (Hor+) drawn by the game itself.
 //!
 //! When widescreen is on and the current scene is one of the wide scenes (`gw_view_scene_wide`: VS, sudden death,
 //! training, the camera VS scene and the kit frontend), the content aspect is the window's, clamped to 4:3..32:9;
@@ -9,12 +8,14 @@
 //! wider target (Aurora's AURORA_VIEWPORT_ASPECT), and the text canvases that ask for it (`HSD_SisLib_SetWideCanvas`)
 //! widen with `View_AspectBits`.
 //!
-//! The simulation DOES read the hooks' answers (Camera_LogicToScreen's offscreen flags, Pokemon Stadium's display
-//! procs), so what they answer is a session setting, the *sim view* ([`set_sim_view`]): 4:3, or a fixed wide content
-//! aspect (camera widescreen). It is decided once per session, never by the live window: the local default comes from
-//! the display options when `melee play` starts ([`local_sim_view`]); a netplay guest adopts the host's (the agreed
-//! scene's `np_rules` `v` field); a recording (.mrpl `sim_view`, .slp metadata `simView`) carries it to its playback.
-//! The window then only decides how the picture is fitted (letterbox / pillarbox, the renderer-side widening).
+//! The hooks answer that **only inside the draw pass** (`HSD_GObj_80390FC0`, melee_runtime gobj.rs `DRAWING`): the
+//! culling, the scissors, the EFB copies, the screen-filling quads and the projection all see one shape, the one shown,
+//! and the renderer corrects nothing afterwards. The simulation reads the hooks too (Camera_LogicToScreen's offscreen
+//! flags, Pokemon Stadium's display procs) and always gets the console's 4:3, whatever the window.
+//!
+//! The exception is a recording or a netplay host that names a wide *sim view* ([`set_sim_view`]: .mrpl `sim_view`, .slp
+//! metadata `simView`, the agreed scene's `np_rules` `v`; older clients' camera widescreen mode): the logic then has to
+//! see that aspect to play back the same, drawing included.
 //! Runs with no sim view (golden / gate / slpcheck of console replays) install the C recordings' fixed values instead
 //! of these hooks (engine.rs `boot_host`).
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering::Relaxed};
@@ -26,10 +27,6 @@ static WIDE: AtomicBool = AtomicBool::new(false);
 /// The window's client aspect as f32 bits (0: no window yet).
 static WINDOW: AtomicU32 = AtomicU32::new(0);
 static SCENE: AtomicI32 = AtomicI32::new(-1);
-/// Widescreen through the cameras (the C build's way, `widescreen_mode=camera`) instead of the renderer. Off: the
-/// game's hooks keep answering 4:3 and only the presenter widens perspective draws (melee_gx `interp::Widen`), so a
-/// widescreen run simulates exactly what a 4:3 one does.
-static CAMERA_MODE: AtomicBool = AtomicBool::new(false);
 /// The session's sim view: [`SIM_UNSET`], 0 (4:3) or the wide content aspect as f32 bits.
 static SIM: AtomicU32 = AtomicU32::new(SIM_UNSET);
 pub const SIM_UNSET: u32 = u32::MAX;
@@ -56,18 +53,6 @@ fn sim_bits() -> u32 {
     sim_view().unwrap_or(0)
 }
 
-/// This machine's own sim view from its display options: the camera widescreen mode with widescreen on gives the
-/// configured window's content aspect (16:9 without a size); anything else is 4:3 (renderer-side widescreen leaves
-/// the simulation a 4:3 run's).
-pub fn local_sim_view() -> u32 {
-    if !(camera_mode() && widescreen()) {
-        return 0;
-    }
-    let win = f32::from_bits(WINDOW.load(Relaxed));
-    let a = if win > 0.0 { content_aspect(win, 1.0, true) } else { 16.0 / 9.0 };
-    if a <= MIN_ASPECT { 0 } else { a.to_bits() }
-}
-
 /// The text form (replay headers, .slp metadata): `4:3` or `wide:<f32 bits hex>`.
 pub fn encode_sim_view(bits: u32) -> String {
     if bits == 0 { "4:3".into() } else { format!("wide:{bits:08x}") }
@@ -82,19 +67,6 @@ pub fn parse_sim_view(s: &str) -> Option<u32> {
             (a.is_finite() && a > MIN_ASPECT && a <= MAX_ASPECT).then_some(b)
         }
     }
-}
-
-/// Renderer-side widening applies (the presenter widens perspective draws): widescreen in the renderer mode, and the
-/// session's cameras are not already wide.
-pub fn renderer_widen() -> bool {
-    widescreen() && !camera_mode() && sim_bits() == 0
-}
-
-pub fn set_camera_mode(on: bool) {
-    CAMERA_MODE.store(on, Relaxed);
-}
-pub fn camera_mode() -> bool {
-    CAMERA_MODE.load(Relaxed)
 }
 
 /// `gw_view_scene_wide`: GameSceneKind values whose content may be wide (matches and the kit frontend). The native
@@ -166,9 +138,6 @@ pub fn aspect() -> f32 {
         // the session's cameras are wide: the content is exactly that aspect (fitted into whatever window)
         return if scene_wide(scene()) { f32::from_bits(s) } else { MIN_ASPECT };
     }
-    if camera_mode() {
-        return MIN_ASPECT; // a 4:3 session in the camera mode: pillarboxed
-    }
     let win = f32::from_bits(WINDOW.load(Relaxed));
     let wide = wide_now();
     if wide && win > 0.0 {
@@ -184,9 +153,6 @@ pub fn wide_aspect() -> f32 {
     if s != 0 {
         return f32::from_bits(s);
     }
-    if camera_mode() {
-        return MIN_ASPECT;
-    }
     let win = f32::from_bits(WINDOW.load(Relaxed));
     if widescreen() && win > 0.0 {
         content_aspect(win, 1.0, true)
@@ -195,28 +161,28 @@ pub fn wide_aspect() -> f32 {
     }
 }
 
-/// `gw_View_ProjectionScaleBits`.
-pub fn projection_scale_bits() -> i32 {
-    let s = sim_bits();
-    if s == 0 || !scene_wide(scene()) {
-        return 1.0f32.to_bits() as i32;
-    }
-    projection_scale(f32::from_bits(s), true).to_bits() as i32
+/// What the view hooks answer now: the sim view's aspect if the session has a wide one, else the picture's own in the
+/// draw pass and 4:3 outside it.
+fn hook_aspect() -> f32 {
+    // SAFETY: the engine thread's flag, read by hooks the engine thread calls
+    if sim_bits() != 0 || unsafe { melee_runtime::tu::gobj::DRAWING } { aspect() } else { MIN_ASPECT }
 }
 
-/// What the presenter's widening multiplies a match camera's aspect by (`interp::Widen`'s inverse; 1: not widened).
-pub fn present_widen() -> f32 {
+/// How much wider than its authored aspect a match camera draws (1 in a 4:3 picture).
+pub fn draw_scale() -> f32 {
     let a = aspect();
-    projection_scale(a, renderer_widen() && a > MIN_ASPECT)
+    projection_scale(a, a > MIN_ASPECT)
+}
+
+/// `gw_View_ProjectionScaleBits`.
+pub fn projection_scale_bits() -> i32 {
+    let a = hook_aspect();
+    projection_scale(a, a > MIN_ASPECT).to_bits() as i32
 }
 
 /// `gw_View_AspectBits`.
 pub fn aspect_bits() -> i32 {
-    let s = sim_bits();
-    if s == 0 || !scene_wide(scene()) {
-        return MIN_ASPECT.to_bits() as i32;
-    }
-    s as i32
+    hook_aspect().to_bits() as i32
 }
 
 /// Route the game's view hooks here (windowed play only; see the module doc).
@@ -224,8 +190,6 @@ pub fn install() {
     unsafe {
         melee_runtime::tu::cobj::ext::hook::View_ProjectionScaleBits = Some(projection_scale_bits);
         melee_runtime::tu::sislib::ext::hook::View_AspectBits = Some(aspect_bits);
-        melee_world::tu::ifmagnify::ext::hook::View_AspectBits = Some(aspect_bits);
-        melee_world::tu::grizumi::REFLECT_WIDEN = Some(present_widen);
     }
 }
 
@@ -250,40 +214,43 @@ mod tests {
     }
 
     #[test]
-    fn hooks_follow_the_session_not_the_window() {
-        set_camera_mode(true);
-        set_window(1920, 1080);
-        set_widescreen(false);
-        assert_eq!(local_sim_view(), 0);
+    fn only_the_draw_pass_is_wide() {
+        let wide = (16.0f32 / 9.0).to_bits();
+        let scale = || f32::from_bits(projection_scale_bits() as u32);
+        let drawing = |on| unsafe { melee_runtime::tu::gobj::DRAWING = on };
         set_widescreen(true);
-        let wide = local_sim_view();
-        assert!((f32::from_bits(wide) - 16.0 / 9.0).abs() < 1e-6);
-        set_sim_view(wide);
-        scene_begin(2);
-        assert_eq!(f32::from_bits(projection_scale_bits() as u32), projection_scale(16.0 / 9.0, true));
-        assert_eq!(aspect_bits(), wide as i32);
-        // a resize changes nothing the simulation sees
-        set_window(800, 600);
-        assert_eq!(f32::from_bits(projection_scale_bits() as u32), projection_scale(16.0 / 9.0, true));
-        scene_begin(8); // the CSS stays 4:3
-        assert_eq!(projection_scale_bits(), 1.0f32.to_bits() as i32);
-        assert_eq!(aspect(), MIN_ASPECT);
-        // a 4:3 session (e.g. the host's) in a wide camera-mode window: the hooks answer 4:3
-        scene_begin(2);
-        set_sim_view(0);
         set_window(1920, 1080);
-        assert_eq!(projection_scale_bits(), 1.0f32.to_bits() as i32);
-        assert_eq!(aspect_bits(), MIN_ASPECT.to_bits() as i32);
-        assert_eq!(aspect(), MIN_ASPECT);
-        // renderer mode: the game sees 4:3, the presenter widens
-        set_camera_mode(false);
-        assert_eq!(local_sim_view(), 0);
-        assert!((aspect() - 16.0 / 9.0).abs() < 1e-6 && renderer_widen());
-        assert!((present_widen() - 320.0 / 219.0).abs() < 1e-6);
-        // ... unless the session's cameras are wide (a camera-mode host): no double widening
+        set_sim_view(0);
+        scene_begin(2);
+        // the logic sees the console's view, the draw pass the picture's
+        assert_eq!((scale(), aspect_bits()), (1.0, MIN_ASPECT.to_bits() as i32));
+        drawing(true);
+        assert!((scale() - 320.0 / 219.0).abs() < 1e-6 && aspect_bits() == wide as i32);
+        assert_eq!(draw_scale(), scale());
+        scene_begin(8); // the CSS stays 4:3
+        assert_eq!((scale(), aspect()), (1.0, MIN_ASPECT));
+        scene_begin(2);
+        set_widescreen(false);
+        assert_eq!(scale(), 1.0);
+        drawing(false);
+        // a replay's own widescreen code widens the logic's camera, and never what is drawn
+        install();
+        let mut cobj: melee_types::HSD_CObj = unsafe { std::mem::zeroed() };
+        (cobj.view_auto, cobj.view_authored_aspect, cobj.projection_type) = (1, 1.2173333, 1);
+        let mut aspect = || unsafe { melee_runtime::tu::cobj_world::HSD_CObjGetAspect(&mut cobj) };
+        melee_core::codes::set_replay_widescreen(Some((100, 540, 320.0, 219.0)));
+        assert_eq!(aspect(), (1.2173333f32 * 320.0) / 219.0);
+        drawing(true);
+        assert_eq!(aspect(), 1.2173333);
+        set_widescreen(true);
+        assert!((aspect() - 16.0 / 9.0).abs() < 2e-3);
+        set_widescreen(false);
+        drawing(false);
+        melee_core::codes::set_replay_widescreen(None);
+        // a session whose logic is wide (an older client's camera mode) draws that aspect in any window
         set_sim_view(wide);
-        assert!(!renderer_widen() && (aspect() - 16.0 / 9.0).abs() < 1e-6);
-        assert_eq!(present_widen(), 1.0);
+        set_window(800, 600);
+        assert!((scale() - 320.0 / 219.0).abs() < 1e-6 && aspect_bits() == wide as i32);
         assert_eq!(parse_sim_view(&encode_sim_view(wide)), Some(wide));
         assert_eq!(parse_sim_view("4:3"), Some(0));
         assert_eq!(parse_sim_view("wide:3f800000"), None);

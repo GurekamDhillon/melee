@@ -847,8 +847,8 @@ impl FxGpu {
     }
 }
 
-/// The GX projection rows for `cam` (reversed z as the GX shaders have it; x widened for true widescreen).
-fn proj_rows(cam: &Camera, widen: f32) -> [[f32; 4]; 4] {
+/// The GX projection rows for `cam` (reversed z as the GX shaders have it).
+fn proj_rows(cam: &Camera) -> [[f32; 4]; 4] {
     let p = cam.proj;
     let mut m = if p[0] as u32 == 1 {
         // GX_ORTHOGRAPHIC
@@ -861,18 +861,15 @@ fn proj_rows(cam: &Camera, widen: f32) -> [[f32; 4]; 4] {
             *x = -*x;
         }
     }
-    for x in m[0].iter_mut() {
-        *x *= widen;
-    }
     m
 }
 
 /// A world point's EFB uv through `cam` (None: behind the camera).
-pub fn project(cam: &Camera, widen: f32, w: [f32; 3]) -> Option<[f32; 2]> {
+pub fn project(cam: &Camera, w: [f32; 3]) -> Option<[f32; 2]> {
     let h = [w[0], w[1], w[2], 1.0];
     let dot = |r: &[f32; 4], v: &[f32; 4]| r[0] * v[0] + r[1] * v[1] + r[2] * v[2] + r[3] * v[3];
     let vp = [dot(&cam.view[0], &h), dot(&cam.view[1], &h), dot(&cam.view[2], &h), 1.0];
-    let m = proj_rows(cam, widen);
+    let m = proj_rows(cam);
     let c = [dot(&m[0], &vp), dot(&m[1], &vp), dot(&m[3], &vp)];
     if c[2] <= 1e-5 {
         return None;
@@ -998,7 +995,7 @@ impl Renderer {
     /// Hand over this present's inputs (the vectors are swapped with the layer's own, so `frame` comes back
     /// holding last present's buffers, cleared). Nothing happens while disarmed.
     pub fn set_fx(&mut self, frame: &mut FxFrame) {
-        let (aspect, widen) = (self.width as f32 / self.height.max(1) as f32, self.fx_widen);
+        let aspect = self.width as f32 / self.height.max(1) as f32;
         let Some(f) = self.fx.as_mut().filter(|f| f.armed) else {
             frame.draws.clear();
             frame.tris.clear();
@@ -1029,7 +1026,7 @@ impl Renderer {
                 continue;
             }
             let uv = if p.id & POST_WORLD != 0 {
-                match cam.and_then(|c| project(&c, widen, [p.x, p.y, 0.0])) {
+                match cam.and_then(|c| project(&c, [p.x, p.y, 0.0])) {
                     Some(uv) => uv,
                     None => continue,
                 }
@@ -1109,7 +1106,6 @@ impl Renderer {
     /// end of `draw_prepared`; does nothing unless armed with something to draw.
     pub(crate) fn fx_world(&mut self) {
         let (w, h, samples) = (self.width, self.height, self.samples);
-        let widen = self.fx_widen;
         let phase = self.fx_phase;
         let Some(f) = self.fx.as_mut().filter(|f| f.armed) else { return };
         // the list drawn: the adopted tick's, posed at this present's phase (the scene under it is); none kept (no
@@ -1176,7 +1172,7 @@ impl Renderer {
         for r in cam.view {
             put4(&mut gb, r);
         }
-        for r in proj_rows(&cam, widen) {
+        for r in proj_rows(&cam) {
             put4(&mut gb, r);
         }
         // misc: time, intensity, the ink width in NDC units (x, y) at this target size
@@ -1461,9 +1457,9 @@ mod tests {
     fn projection_centres_the_look_point() {
         // a camera at z = 100 looking down -z: the origin lands mid-screen
         let cam = Camera { view: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, -100.0]], proj: [0.0, 1.0, 0.0, 1.0, 0.0, -0.01, -1.0], vp: [0.0, 0.0, 640.0, 480.0, 0.0, 1.0] };
-        let uv = project(&cam, 1.0, [0.0, 0.0, 0.0]).unwrap();
+        let uv = project(&cam, [0.0, 0.0, 0.0]).unwrap();
         assert!((uv[0] - 0.5).abs() < 1e-5 && (uv[1] - 0.5).abs() < 1e-5, "{uv:?}");
-        let up = project(&cam, 1.0, [0.0, 10.0, 0.0]).unwrap();
+        let up = project(&cam, [0.0, 10.0, 0.0]).unwrap();
         assert!(up[1] < 0.5);
     }
 }

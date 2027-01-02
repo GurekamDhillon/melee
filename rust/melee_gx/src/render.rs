@@ -564,8 +564,8 @@ pub fn lowspec_from_env(device_type: wgpu::DeviceType, name: &str) -> bool {
 
 /// How the EFB picture is fitted to the window (settings.cfg `aspect`, env `MELEE_ASPECT`; presentation only: nothing
 /// the game computes sees it, so it cannot desync, and two players may pick different ones). It shapes 4:3 content
-/// only: a widescreen frame (the renderer-side widening or the camera mode) is already drawn at its own aspect with
-/// the camera corrected for it ([`crate::interp::Widen`]), so it keeps that aspect in every fitted mode.
+/// only: a widescreen frame is already drawn at its own aspect with the game's cameras as wide (melee_engine view.rs),
+/// so it keeps that aspect in every fitted mode.
 ///   `Wide`       the "16:9" entry: widescreen on (`melee play` turns it on from this value, display.rs), every frame
 ///                at its own shape: a match as wide as the window (Hor+, 4:3..32:9), the 4:3 menus at 4:3. `melee
 ///                play`'s default; it fits exactly as `FourThree` (only the widescreen switch differs).
@@ -791,8 +791,6 @@ pub struct Renderer {
     pub(crate) fx_build: Option<std::thread::JoinHandle<Box<crate::fx::FxGpu>>>,
     /// Effects intensity (0 off, 0.5 subtle, 1 full): the UI quad effects and the fx layer.
     pub fx_intensity: f32,
-    /// The presenter's true-widescreen x factor (interp::Widen; 1 = none): the fx world camera follows it.
-    pub fx_widen: f32,
     /// The menu camera's tilt (yaw, pitch radians) for the UI batch: [0, 0] (the default) draws it untransformed.
     pub ui_tilt: [f32; 2],
     /// The interpolated present's phase for the fx world layer (None: draw the adopted tick as is).
@@ -2362,7 +2360,6 @@ impl Renderer {
             fx: None,
             fx_build: None,
             fx_intensity: 1.0,
-            fx_widen: 1.0,
             ui_tilt: [0.0; 2],
             fx_phase: None,
             gputime: None,
@@ -3469,8 +3466,7 @@ impl Renderer {
             }
             let c = draws[end].copy.as_deref().unwrap();
             let (ew, eh) = (self.base.0 as f32, self.base.1 as f32); // copy rectangles are in logical EFB pixels
-            let wx = crate::interp::copy_factor(draws, end, self.fx_widen);
-            let r = [0.5 + (c.src[0] as f32 / ew - 0.5) * wx, c.src[1] as f32 / eh, c.src[2] as f32 / ew * wx, c.src[3] as f32 / eh];
+            let r = [c.src[0] as f32 / ew, c.src[1] as f32 / eh, c.src[2] as f32 / ew, c.src[3] as f32 / eh];
             // a Z-format copy (GXSetTexCopyDst GX_TF_Z*/GX_CTF_Z*) reads the depth target, as the hardware copies the
             // EFB's z buffer for those formats (gm_1832's costume snapshots: GX_TF_Z24X8 next to the colour copy)
             if let (Some(t), Some(mode), Some((pipe, bgl))) = (self.efb_copies.get(&c.dest), zcopy_mode(c.fmt), self.zcopy_pipe.as_ref()) {

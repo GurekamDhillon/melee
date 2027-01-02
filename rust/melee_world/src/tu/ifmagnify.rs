@@ -75,7 +75,6 @@ pub mod ext {
     fn Stage_GetCamBoundsRightOffset() -> f32 = || unsafe { crate::tu::stage::Stage_GetCamBoundsRightOffset() as _ };
     fn Stage_GetCamBoundsTopOffset() -> f32 = || unsafe { crate::tu::stage::Stage_GetCamBoundsTopOffset() as _ };
     fn Ui_RetailHidden(a0: i32) -> i32;
-    fn View_AspectBits() -> i32;
     fn Wb_RenderActive() -> i32;
     fn atan2f(a0: f32, a1: f32) -> f32 = |a0: f32, a1: f32| unsafe { melee_runtime::lbtrigf::atan2f(a0 as _, a1 as _) as _ };
     fn ftDrawCommon_80080C28(a0: *mut HSD_GObj, a1: i32);
@@ -199,12 +198,9 @@ pub fn memzero_default(mem: *mut c_void, size: i32) {
     unsafe { core::ptr::write_bytes(mem as *mut u8, 0, size as usize) }
 }
 
-/// The view aspect ratio the window reports, as an int-punned float.
-#[inline(never)]
-pub unsafe extern "C" fn ifMagnify_ViewAspect() -> f32 {
-    core::hint::black_box(0xFB00E569u32); // fn identity (tools/rust-port/fn_identity.py)
-    melee_core::ct!("ifMagnify_ViewAspect");
-    f32::from_bits(ext::View_AspectBits() as u32)
+/// TARGET_PC: how much wider than authored the match is drawn.
+unsafe fn view_scale() -> f32 {
+    melee_runtime::tu::cobj_world::HSD_CObjViewScale((*crate::tu::camera::Camera_80030A50()).hsd_obj.cast())
 }
 
 #[inline(never)]
@@ -254,8 +250,8 @@ pub unsafe extern "C" fn ifMagnify_802FB73C(player: *mut ifMagnifyPlayer, pos: *
     core::hint::black_box(0xE4560D15u32); // fn identity (tools/rust-port/fn_identity.py)
     melee_core::ct!("ifMagnify_802FB73C");
     let mut horizontal_bound: f32 = 252.70001;
-    // TARGET_PC: the horizontal bound follows the window's aspect ratio
-    horizontal_bound *= ifMagnify_ViewAspect() / (4.0f32 / 3.0f32);
+    // TARGET_PC: the horizontal bound follows the picture's edge
+    horizontal_bound *= view_scale();
     let edge_ratio: f32 = 162.7f32 / horizontal_bound;
     let mut x = (*pos).x;
     let y = (*pos).y;
@@ -355,7 +351,7 @@ pub unsafe extern "C" fn ifMagnify_802FB8C0(gobj: *mut HSD_GObj, code: isize) {
             }
             dir.x = screen_pos.x as f32 - 320.0;
             dir.y = -(screen_pos.y as f32 - 240.0);
-            dir.x *= ifMagnify_ViewAspect() / (4.0f32 / 3.0f32);
+            dir.x *= view_scale();
 
             HSD_JObjSetRotationZ((*player).jobj, ext::atan2f(dir.y, dir.x));
 

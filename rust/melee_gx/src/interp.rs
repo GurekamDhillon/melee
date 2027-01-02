@@ -1,4 +1,4 @@
-//! Render-only frame interpolation and true widescreen: per-draw rewrites of a prepared frame's uniform blocks.
+//! Render-only frame interpolation: per-draw rewrites of a prepared frame's uniform blocks.
 //!
 //! The simulation runs at 60 Hz; a present between two ticks draws the newest frame with its matrices re-posed at a
 //! fractional time (docs/rust-port/notes/display.md):
@@ -11,10 +11,6 @@
 //!   own cameras are held.
 //! Nothing here is ever read by the game: the frames are copies.
 //!
-//! Widescreen (renderer side): perspective draws get their projection's first row scaled by `(73/60) / aspect`
-//! (Melee's cameras are authored at 73:60, cm/camera.c), except draws that fill a 4:3 frustum on purpose (screen
-//! flashes, backdrop planes), draws into a smaller viewport (render-to-texture), corner-pinned perspective layers;
-//! the orthographic HUD is not widened, except the P1/P2 nametag layer (ifnametag.c), which follows the world.
 use crate::draw::DrawCmd;
 use melee_core::pose::*;
 use std::collections::HashMap;
@@ -60,7 +56,6 @@ pub struct Stats {
     pub posed: u32,
     pub carried: u32,
     pub held: u32,
-    pub widened: u32,
     pub cuts: u32,
     pub joints: u32,
     pub authored: u32,
@@ -72,7 +67,6 @@ impl Stats {
         self.posed += o.posed;
         self.carried += o.carried;
         self.held += o.held;
-        self.widened += o.widened;
         self.cuts += o.cuts;
         self.joints = o.joints;
         self.authored = o.authored;
@@ -257,171 +251,6 @@ fn sample(s: &[[f32; 9]; SAMPLES + 1], c: usize, t: f32) -> f32 {
     s[i][c] + (s[i + 1][c] - s[i][c]) * f
 }
 
-// ---------------------------------------------------------------- widescreen
-
-/// Renderer-side widescreen: the x scale applied to perspective draws (1: off).
-#[derive(Clone, Copy, Debug)]
-pub struct Widen {
-    pub factor: f32,
-}
-
-impl Widen {
-    /// Melee's cameras are authored for a 73:60 picture (cm/camera.c `1.2173333`, ty/toy.c); a content aspect `a` shows
-    /// `(73/60) / a` of the authored x range per unit (16:9: 219/320).
-    pub fn for_aspect(a: f32) -> Option<Self> {
-        if a > 4.0 / 3.0 + 1e-3 { Some(Widen { factor: (73.0 / 60.0) / a }) } else { None }
-    }
-}
-
-/// The P1/P2 tag layer's orthographic camera (if/ifnametag.c `nametag_CObjDesc`: a 640x480 box, top 0, bottom -480,
-/// near 0.1, far 32768).
-fn nametag_layer(p: &[[f32; 4]; 4]) -> bool {
-    let near = 0.1f32;
-    let far = 32768.0f32;
-    (p[0][0] - 2.0 / 640.0).abs() < 1e-6
-        && (p[0][3] + 1.0).abs() < 1e-4
-        && (p[1][0]).abs() < 1e-9
-        && (p[1][1] - 2.0 / 480.0).abs() < 1e-6
-        && (p[1][3] - 1.0).abs() < 1e-4
-        && (p[2][2].abs() - 1.0 / (far - near)).abs() < 1e-7
-}
-
-/// A perspective frustum authored to be filled by a 4:3 quad (lb/lbbgflash.c's screen flash and the wipes on it): no
-/// off-centre shift and y over x scale exactly 4/3 (the game's own cameras are 73:60).
-fn fullscreen_4x3(p: &[[f32; 4]; 4]) -> bool {
-    p[0][2] == 0.0 && p[1][2] == 0.0 && p[0][0] > 0.0 && ((p[1][1] / p[0][0]) - 4.0 / 3.0).abs() < 1e-4
-}
-
-/// A perspective layer pinned to a screen corner: the frustum's off-centre shifts at +-1 on both axes.
-fn corner_pinned(p: &[[f32; 4]; 4]) -> bool {
-    (p[0][2].abs() - 1.0).abs() < 1e-3 && (p[1][2].abs() - 1.0).abs() < 1e-3
-}
-
-/// The draw's viewport covers the whole logical 640x480 screen (header: render w, h, logical w, h).
-fn full_viewport(d: &DrawCmd) -> bool {
-    if d.uniform.len() < 16 {
-        return false;
-    }
-    let (w, h) = (rd(&d.uniform, 8).abs(), rd(&d.uniform, 12).abs());
-    w >= 600.0 && h >= 440.0
-}
-
-/// Where a perspective draw's vertices land in NDC (decoding only direct or indexed f32 / s16 positions of a small
-/// draw); None when it cannot tell.
-fn ndc_points(d: &DrawCmd, p: &[[f32; 4]; 4]) -> Option<([[f32; 2]; 64], usize)> {
-    use crate::consts::*;
-    if d.vtx_count == 0 || d.vtx_count > 64 || d.palette.is_some() {
-        return None;
-    }
-    let attrs = &d.config.shader.attrs;
-    let pos = &attrs[GX_VA_POS as usize];
-    if attrs[GX_VA_PNMTXIDX as usize].attr_type != GX_NONE as u8 {
-        return None;
-    }
-    let (ty, frac) = (pos.comp_type as u32, pos.frac as u32);
-    let ncomp = pos.cnt as usize;
-    if !(2..=3).contains(&ncomp) {
-        return None;
-    }
-    let csize = match ty {
-        GX_F32 => 4,
-        GX_S16 | GX_U16 => 2,
-        GX_S8 | GX_U8 => 1,
-        _ => return None,
-    };
-    let vsize = d.config.shader.vtx_stride as usize;
-    let off = pos.offset as usize;
-    let slot = d.current_pn_mtx as usize / 3;
-    if slot >= 10 || vsize == 0 {
-        return None;
-    }
-    let m = mtx_at(&d.uniform, base(d) + 64 + slot * 48);
-    let mut pts = [[0.0; 2]; 64];
-    let direct = pos.attr_type as u32 == GX_DIRECT;
-    let le = !direct && pos.le;
-    for v in 0..d.vtx_count as usize {
-        let o = v * vsize + off;
-        let src: &[u8] = if direct {
-            d.verts.get(o..o + ncomp * csize)?
-        } else {
-            let idx = if pos.attr_type as u32 == GX_INDEX8 { *d.verts.get(o)? as usize } else { u16::from_be_bytes([*d.verts.get(o)?, *d.verts.get(o + 1)?]) as usize };
-            let a = d.arrays[0].as_ref()?;
-            let stride = if pos.stride == 0 { ncomp * csize } else { pos.stride as usize };
-            let o = idx * stride;
-            if o + ncomp * csize > a.needed as usize {
-                return None;
-            }
-            let o = o + a.offset as usize;
-            a.data.get(o..o + ncomp * csize)?
-        };
-        let comp = |i: usize| -> f32 {
-            let b = &src[i * csize..i * csize + csize];
-            let sc = (1u32 << frac.min(31)) as f32;
-            match ty {
-                GX_F32 => {
-                    let w = [b[0], b[1], b[2], b[3]];
-                    f32::from_bits(if le { u32::from_le_bytes(w) } else { u32::from_be_bytes(w) })
-                }
-                GX_S16 => (if le { i16::from_le_bytes([b[0], b[1]]) } else { i16::from_be_bytes([b[0], b[1]]) }) as f32 / sc,
-                GX_U16 => (if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) }) as f32 / sc,
-                GX_S8 => b[0] as i8 as f32 / sc,
-                _ => b[0] as f32 / sc,
-            }
-        };
-        let x = [comp(0), comp(1), if ncomp == 3 { comp(2) } else { 0.0 }];
-        let e = [0, 1, 2].map(|r| m[r][0] * x[0] + m[r][1] * x[1] + m[r][2] * x[2] + m[r][3]);
-        let cw = p[3][0] * e[0] + p[3][1] * e[1] + p[3][2] * e[2] + p[3][3];
-        if !(cw > 1e-6) {
-            return None;
-        }
-        let cx = (p[0][0] * e[0] + p[0][1] * e[1] + p[0][2] * e[2] + p[0][3]) / cw;
-        let cy = (p[1][0] * e[0] + p[1][1] * e[1] + p[1][2] * e[2] + p[1][3]) / cw;
-        pts[v] = [cx, cy];
-    }
-    Some((pts, d.vtx_count as usize))
-}
-
-/// Whether the points' convex hull holds all four corners of the 4:3 frustum. Their bounding box is not enough: the
-/// cardboard strip behind the tear in Yoshi's Story's sky runs diagonally across the whole screen.
-fn covers_screen(pts: &[[f32; 2]]) -> bool {
-    [[-0.995, -0.995], [0.995, -0.995], [-0.995, 0.995], [0.995, 0.995f32]].iter().all(|c| {
-        // inside: the directions to the points leave no gap of half a turn
-        let mut a = [0.0; 64];
-        for (a, q) in a.iter_mut().zip(pts) {
-            *a = (q[1] - c[1]).atan2(q[0] - c[0]);
-        }
-        let a = &mut a[..pts.len()];
-        a.sort_by(f32::total_cmp);
-        let wrap = a.first().zip(a.last()).map_or(f32::INFINITY, |(f, l)| f + std::f32::consts::TAU - l);
-        a.windows(2).map(|w| w[1] - w[0]).fold(wrap, f32::max) < std::f32::consts::PI
-    })
-}
-
-/// Per draw: whether the widening applies.
-fn widen_class(d: &DrawCmd) -> bool {
-    let Some(p) = proj_of(d) else { return false };
-    if d.copy.is_some() {
-        return false;
-    }
-    if is_ortho(&p) {
-        return nametag_layer(&p);
-    }
-    if !full_viewport(d) || fullscreen_4x3(&p) || corner_pinned(&p) {
-        return false;
-    }
-    // a backdrop plane that covers the whole 4:3 frustum keeps covering the screen
-    !ndc_points(d, &p).is_some_and(|(pts, n)| covers_screen(&pts[..n]))
-}
-
-/// The x factor of the picture the copy `draws[i]` reads: a copy that does not clear grabs the finished picture (Pokemon
-/// Stadium's screen, lbRefract_80022560, the snapshots) in authored coordinates, which the widening moved toward the
-/// middle. A render-to-texture pass, which its copy clears, is never widened.
-pub(crate) fn copy_factor(draws: &[DrawCmd], i: usize, factor: f32) -> f32 {
-    let clears = |d: &DrawCmd| d.copy.as_deref().is_some_and(|c| c.clear);
-    let widened = factor != 1.0 && !clears(&draws[i]) && draws[..i].iter().rev().take_while(|d| !clears(d)).any(widen_class);
-    if widened { factor } else { 1.0 }
-}
-
 // ---------------------------------------------------------------- the solver
 
 /// The plan for one (previous, current) frame pair, and the per-present evaluation buffers.
@@ -434,7 +263,6 @@ pub struct Solver {
     cams: Vec<CamPlan>,
     joints: Vec<JointPlan>,
     primary: u32,
-    widen_ok: Vec<bool>,
     /// Per present.
     views: Vec<Option<Mtx34>>,
     inv_views: Vec<Option<Mtx34>>,
@@ -451,15 +279,11 @@ impl Solver {
     }
 
     /// Pair `cur` with `prev` (a new frame became current).
-    pub fn plan(&mut self, prev: Option<&Frame>, cur: &Frame, widen: bool) {
+    pub fn plan(&mut self, prev: Option<&Frame>, cur: &Frame) {
         self.planned = true;
         self.cut = false;
         self.cams.clear();
         self.joints.clear();
-        self.widen_ok.clear();
-        if widen {
-            self.widen_ok.extend(cur.draws.iter().map(widen_class));
-        }
         let Some(cp) = cur.pose.as_deref() else {
             self.cut = prev.is_none();
             return;
@@ -731,9 +555,9 @@ impl Solver {
         Some(self.views.get(i).copied().flatten().unwrap_or(cp.cams.get(i)?.view))
     }
 
-    /// Rewrite draw `i`'s uniform block `out` (already a copy of the draw's own) for the evaluated phase, plus the
-    /// widening. Writes only what it changes, from its own inputs.
-    pub fn patch(&mut self, cur: &Frame, i: usize, out: &mut [u8], widen: Option<Widen>, posed: bool) {
+    /// Rewrite draw `i`'s uniform block `out` (already a copy of the draw's own) for the evaluated phase.
+    /// Writes only what it changes, from its own inputs.
+    pub fn patch(&mut self, cur: &Frame, i: usize, out: &mut [u8], posed: bool) {
         let d = &cur.draws[i];
         if d.copy.is_some() {
             return;
@@ -746,9 +570,6 @@ impl Solver {
         }
         self.stats.draws += 1;
         let ortho = rd(out, b + 60) == 1.0;
-        // whether this call wrote the projection rows from the solver (else `out` may still hold the previous
-        // present's widened values: the renderer copies the uniforms once per prepared frame)
-        let mut proj_set = false;
         if posed && !self.cut && !ortho && !self.slots.is_empty() || (posed && !self.cut && !ortho && d.cam != 0) {
             let cam = d.cam.checked_sub(1).map(|c| c as usize);
             let held = cam.is_some_and(|c| self.cams.get(c).is_some_and(|x| x.held));
@@ -787,7 +608,6 @@ impl Solver {
                     self.stats.posed += 1;
                 }
                 if let Some(Some(p)) = cam.and_then(|c| self.projs.get(c)) {
-                    proj_set = true;
                     for r in 0..4 {
                         for c in 0..4 {
                             // row 2 is the depth row the uniform stores reversed (state::USE_REVERSED_Z): keep it
@@ -797,18 +617,6 @@ impl Solver {
                         }
                     }
                 }
-            }
-        }
-        if let Some(w) = widen {
-            if self.widen_ok.get(i).copied().unwrap_or(false) {
-                // from the draw's own row (never `out`'s: a frame presented N times would be widened N times, the
-                // picture shrinking toward a vertical line between ticks at high frame rates)
-                for c in 0..4 {
-                    let o = b + c * 4;
-                    let v = if proj_set { rd(out, o) } else { rd(&d.uniform, o) };
-                    wr(out, o, v * w.factor);
-                }
-                self.stats.widened += 1;
             }
         }
     }
@@ -835,21 +643,5 @@ mod tests {
         assert!(!view_cut(&a, &b));
         let c = srt([1.0; 3], [0.1, 0.3, 0.0], [500.0, 0.0, -110.0], None);
         assert!(view_cut(&a, &c));
-    }
-
-    #[test]
-    fn only_a_covering_plane_is_a_backdrop() {
-        assert!(covers_screen(&[[-1.2, -1.0], [1.2, -1.1], [1.1, 1.3], [-1.0, 1.0]]));
-        // a diagonal strip whose bounding box covers the screen
-        assert!(!covers_screen(&[[-1.2, -1.2], [-1.0, -1.3], [1.2, 1.2], [1.0, 1.3]]));
-        assert!(!covers_screen(&[[-1.0, -0.5], [1.0, -0.5], [1.0, 1.0], [-1.0, 1.0]]));
-        assert!(!covers_screen(&[]));
-    }
-
-    #[test]
-    fn widen_factor() {
-        let w = Widen::for_aspect(16.0 / 9.0).unwrap();
-        assert!((w.factor - 219.0 / 320.0).abs() < 1e-6);
-        assert!(Widen::for_aspect(4.0 / 3.0).is_none());
     }
 }

@@ -27,10 +27,6 @@ display options (flag > MELEE_<KEY> env > settings.cfg key > default):
   --anisotropy 1|2|4|8|16          anisotropic filtering of the game's textures (presentation only; capped at what the
                                    GPU supports; off in low-spec mode). Key `anisotropy`, default 16.
   --vsync on|off                   Key `vsync`, default on.
-  --widescreen-mode renderer|camera
-                                   how widescreen widens: `renderer` (default) widens perspective draws in the
-                                   renderer only, so the simulation is exactly a 4:3 run's; `camera` scales every
-                                   camera's aspect as the C build does. Key `widescreen_mode`.
   --fps-cap N|off                  present at most N frames a second (the simulation stays at 60 Hz). Key `fps_cap`,
                                    default off (vsync on: the refresh rate; off: uncapped).
   --vrr auto|on|off                variable refresh (G-Sync / FreeSync): with vsync on, frames are capped a little
@@ -63,8 +59,6 @@ pub struct Display {
     /// Anisotropic filtering, 1 (off) / 2 / 4 / 8 / 16.
     pub anisotropy: u32,
     pub vsync: bool,
-    /// Widescreen through the cameras (the C build's) instead of the renderer.
-    pub camera_widescreen: bool,
     /// 0: no cap.
     pub fps_cap: u32,
     /// "auto" | "on" | "off".
@@ -185,14 +179,6 @@ impl Display {
             Some(v) => parse_bool(&v).ok_or_else(|| bad("vsync", &v))?,
             None => true,
         };
-        let camera_widescreen = match get("--widescreen-mode").or_else(|| lookup("widescreen_mode")) {
-            Some(v) => match v.trim().to_ascii_lowercase().as_str() {
-                "renderer" | "true" => false,
-                "camera" | "c" => true,
-                _ => return Err(bad("widescreen-mode", &v)),
-            },
-            None => false,
-        };
         let fps_cap = match get("--fps-cap").or_else(|| lookup("fps_cap")) {
             Some(v) if matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0" | "none" | "") => 0,
             Some(v) => v.trim().parse::<u32>().ok().filter(|&n| (20..=1000).contains(&n)).ok_or_else(|| bad("fps-cap", &v))?,
@@ -222,7 +208,7 @@ impl Display {
             Some(v) => v.trim().parse::<u32>().ok().filter(|n| (1..=3).contains(n)).ok_or_else(|| bad("frame-latency", &v))?,
             None => 2,
         };
-        Ok(Display { aspect, widescreen, fullscreen, window, render_scale, msaa, anisotropy, vsync, camera_widescreen, fps_cap, vrr, interp, extrapolate, frame_latency })
+        Ok(Display { aspect, widescreen, fullscreen, window, render_scale, msaa, anisotropy, vsync, fps_cap, vrr, interp, extrapolate, frame_latency })
     }
 
     /// Resolve against the real environment and settings.cfg.
@@ -249,7 +235,6 @@ impl Display {
             ("msaa", self.msaa.to_string()),
             ("anisotropy", self.anisotropy.to_string()),
             ("vsync", if self.vsync { "on" } else { "off" }.to_string()),
-            ("widescreen_mode", if self.camera_widescreen { "camera" } else { "renderer" }.to_string()),
             ("fps_cap", if self.fps_cap == 0 { "off".to_string() } else { self.fps_cap.to_string() }),
             ("vrr", self.vrr.clone()),
             ("interp", if self.interp { "on" } else { "off" }.to_string()),
@@ -273,11 +258,10 @@ impl Display {
         for (k, v) in self.rows() {
             std::env::set_var(format!("MELEE_RUN_{}", k.to_ascii_uppercase()), v);
         }
-        melee_engine::view::set_camera_mode(self.camera_widescreen);
         melee_engine::view::set_widescreen(self.widescreen);
         melee_engine::view::set_window(self.window.0, self.window.1);
-        // the session's sim view, decided now from the options (not the live window); netplay / a replay may replace it
-        melee_engine::view::set_sim_view(melee_engine::view::local_sim_view());
+        // the logic's view is the console's 4:3; a netplay host's or a replay's may replace it
+        melee_engine::view::set_sim_view(0);
     }
 
     /// `--save-display`: write [`Display::rows`] to settings.cfg.
@@ -570,11 +554,11 @@ mod tests {
     fn defaults_and_precedence() {
         let none = |_: &str| None;
         let d = Display::resolve(&a(&[]), &mut { none }).unwrap();
-        assert_eq!(d, Display { aspect: melee_gx::render::PresentAspect::Wide, widescreen: true, fullscreen: FullscreenMode::Off, window: (1280, 720), render_scale: None, msaa: 1, anisotropy: 16, vsync: true, camera_widescreen: false, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
+        assert_eq!(d, Display { aspect: melee_gx::render::PresentAspect::Wide, widescreen: true, fullscreen: FullscreenMode::Off, window: (1280, 720), render_scale: None, msaa: 1, anisotropy: 16, vsync: true, fps_cap: 0, vrr: "auto".into(), interp: false, extrapolate: false, frame_latency: 2 });
         // an old saved "auto" reads as off
         assert!(!Display::resolve(&a(&["--interp", "auto"]), &mut { none }).unwrap().interp);
-        let d = Display::resolve(&a(&["--fps-cap", "144", "--vrr", "on", "--interp", "on", "--interp-mode", "extrapolate", "--widescreen-mode", "camera", "--frame-latency", "1"]), &mut { none }).unwrap();
-        assert!(d.fps_cap == 144 && d.vrr == "on" && d.interp && d.extrapolate && d.camera_widescreen && d.frame_latency == 1);
+        let d = Display::resolve(&a(&["--fps-cap", "144", "--vrr", "on", "--interp", "on", "--interp-mode", "extrapolate", "--frame-latency", "1"]), &mut { none }).unwrap();
+        assert!(d.fps_cap == 144 && d.vrr == "on" && d.interp && d.extrapolate && d.frame_latency == 1);
         assert!(Display::resolve(&a(&["--fps-cap", "5"]), &mut { none }).is_err());
         // the file / env says wide + exclusive + 4x; the flags win
         let mut file = |k: &str| match k {
@@ -614,7 +598,7 @@ mod tests {
 
     #[test]
     fn rows_round_trip() {
-        let d = Display { aspect: melee_gx::render::PresentAspect::Wide, widescreen: true, fullscreen: FullscreenMode::Borderless, window: (1600, 900), render_scale: Some(2), msaa: 4, anisotropy: 16, vsync: false, camera_widescreen: false, fps_cap: 240, vrr: "off".into(), interp: true, extrapolate: true, frame_latency: 1 };
+        let d = Display { aspect: melee_gx::render::PresentAspect::Wide, widescreen: true, fullscreen: FullscreenMode::Borderless, window: (1600, 900), render_scale: Some(2), msaa: 4, anisotropy: 16, vsync: false, fps_cap: 240, vrr: "off".into(), interp: true, extrapolate: true, frame_latency: 1 };
         let rows = d.rows();
         let mut lk = |k: &str| rows.iter().find(|(r, _)| *r == k).map(|(_, v)| v.clone());
         assert_eq!(Display::resolve(&[], &mut lk).unwrap(), d);
